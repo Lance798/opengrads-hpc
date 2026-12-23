@@ -7571,6 +7571,89 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
 
 }
 
+/* A station report as OACRES uses it.  The reports are in the order of the
+   grid cells that hold them, so that a grid point looks at the ones that its
+   radius can reach, and not at all of them. */
+
+struct oarpt {
+  gadouble x,y;          /* place on the grid, counted from zero */
+  gadouble dx,dy;        /* place within the cell */
+  gadouble val;          /* the value reported */
+  gadouble diff;         /* how far that is from the analysis so far */
+  gaint cell;            /* the grid point below and to the left */
+};
+
+/* Sort the usable reports by cell.  The reports of cell c are the ones from
+   (*pfirst)[c] up to, but not including, (*pfirst)[c+1].  Returns NULL if
+   there is no memory for them. */
+
+static struct oarpt *oasort (struct gastn *stn, gaint icnt, gaint siz, gaint **pfirst) {
+struct oarpt *reps,*o;
+struct garpt *rpt;
+gaint *first,c;
+
+  reps = (struct oarpt *)galloc(sizeof(struct oarpt)*((size_t)icnt+1),"oacrrpt");
+  first = (gaint *)galloc(sizeof(gaint)*((size_t)siz+2),"oacrcell");
+  if (reps==NULL || first==NULL) {
+    if (reps) gree(reps,"f434a");
+    if (first) gree(first,"f434b");
+    return (NULL);
+  }
+  /* count them two places up, so that filling the cells leaves the starts */
+  for (c=0; c<siz+2; c++) first[c] = 0;
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) if (rpt->work!=-999) first[rpt->work+2]++;
+  for (c=2; c<siz+2; c++) first[c] += first[c-1];
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) {
+    if (rpt->work==-999) continue;
+    o = reps + first[rpt->work+1]++;
+    o->x = rpt->lon;  o->dx = rpt->lev;
+    o->y = rpt->lat;  o->dy = rpt->tim;
+    o->val = rpt->val;
+    o->cell = rpt->work;
+  }
+  *pfirst = first;
+  return (reps);
+}
+
+/* One pass of OACRES over row j of the grid: move each point by the weighted
+   mean difference of the reports within the radius.  Points that have no such
+   report are marked in far, if it is given. */
+
+static void oarow (struct oarpt *reps, gaint *first, gaint ni, gaint nj, gaint j,
+                   gadouble rad, gadouble *gr, gadouble *nw, gaint *far) {
+gadouble rad2,d,w,sum,wsum;
+gaint i,jj,i0,i1,j0,j1,k,kend;
+
+  rad2 = rad*rad;
+  j0 = (gaint)ceil(j-rad-1.0);         /* a report is up to one box beyond its cell */
+  if (j0<0) j0 = 0;
+  j1 = (gaint)floor(j+rad);
+  if (j1>nj-1) j1 = nj-1;
+  for (i=0; i<ni; i++) {
+    i0 = (gaint)ceil(i-rad-1.0);
+    if (i0<0) i0 = 0;
+    i1 = (gaint)floor(i+rad);
+    if (i1>ni-1) i1 = ni-1;
+    sum = 0.0;
+    wsum = 0.0;
+    for (jj=j0; jj<=j1; jj++) {
+      kend = first[jj*ni+i1+1];
+      for (k=first[jj*ni+i0]; k<kend; k++) {
+        d = hypot(i-reps[k].x,j-reps[k].y);
+        if (d>rad) continue;
+        w = (rad2-d*d)/(rad2+d*d);
+        sum += reps[k].diff*w;
+        wsum += w;
+      }
+    }
+    if (wsum>1e-6) nw[i] = gr[i] + sum/wsum;
+    else {
+      nw[i] = gr[i];
+      if (far) far[i] = 1;
+    }
+  }
+}
+
 /* Given a grid and a set of stations, interpolate to the
    grid using cressman technique and return the grid.             */
 
@@ -7581,17 +7664,18 @@ struct gastat pst2;
 struct gagrid *pgr;
 struct gastn *stn;
 struct garpt *rpt;
+struct oarpt *reps=NULL, *o;
 gadouble (*iconv) (gadouble *, gadouble);
 gadouble (*jconv) (gadouble *, gadouble);
-gadouble *ivars, *jvars, *gr, *nw, *newbuf, *p1, *p2, *p3, *p4;
+gadouble *ivars, *jvars, *gr, *newbuf=NULL, *p1, *p2;
 gadouble lon,lat,lnmin,lnmax,lnscl,ltmin,ltmax,ltscl;
 gadouble sum;
-gadouble e1,e2,e,wsum,x,y,xmin,xmax,ymin,ymax,d,d2,rad,rad2,w;
-gaint *flgbuf, *ii;
-gaint rc,i,j,p,siz,icnt,irad,radflg;
+gadouble e1,e2,rad;
+gaint *flgbuf=NULL, *first=NULL;
+gaint rc,i,j,k,p,siz,icnt,irad,radflg,ni,nj,up;
 gadouble fgsum=-1e20;
 gadouble radii[30];
-char sumu,*gru,*nwu,*newbufu;
+char sumu,*gru;
 size_t sz;
 
   if (pfc->argnum<2) {
@@ -7735,135 +7819,77 @@ size_t sz;
     sumu = 1;
   }
 
-  /* Need some buffer space */
-  siz = pgr->isiz * pgr->jsiz;
-  sz = sizeof(gadouble)*siz;
-  newbuf = (gadouble *)galloc(sz,"oacrbuf");
-  if (newbuf==NULL) {
-    goto err;
-  }
-  sz = sizeof(char)*siz;
-  newbufu = (char *)galloc(sz,"oacrbufu");
-  if (newbufu==NULL) {
-    gree(newbuf,"f434");
-    goto err;
-  }
-  sz = sizeof(gaint)*siz;
-  flgbuf = (gaint *)galloc(sz,"oacrbuff");
-  if (flgbuf==NULL) {
-    gree(newbuf,"f435");
-    gree(newbufu,"f436");
-    goto err;
-  }
-
   /* Initial grid values are average of station reports */
   if (fabs(fgsum) < 1e20 ) {
     sum=fgsum;
     sumu=1;
   }
+  ni = pgr->isiz;
+  nj = pgr->jsiz;
+  siz = ni * nj;
   gr = pgr->grid;
   gru = pgr->umask;
-  nw = newbuf;
-  nwu = newbufu;
-  ii = flgbuf;
   for (i=0; i<siz; i++) {
-    if (sumu==1) {
-      *gr = sum; *gru = 1;
-      *nw = sum; *nwu = 1;
-    }
-    else {
-      *gru = 0;
-      *nwu = 0;
-    }
-    *ii = 0;
-    ii++;
-    gr++; gru++;
-    nw++; nwu++;
+    gru[i] = sumu;
+    if (sumu) gr[i] = sum;
   }
-  if (sumu==0) goto retrn;
+  if (sumu==0) {
+    gafree (&pst2);
+    return (0);
+  }
+
+  /* Need some buffer space */
+  sz = sizeof(gadouble)*siz;
+  newbuf = (gadouble *)galloc(sz,"oacrbuf");
+  sz = sizeof(gaint)*siz;
+  flgbuf = (gaint *)galloc(sz,"oacrbuff");
+  reps = oasort(stn,icnt,siz,&first);
+  if (newbuf==NULL || flgbuf==NULL || reps==NULL) goto err;
+  for (i=0; i<siz; i++) flgbuf[i] = 0;
 
   /* Perform the objective analysis */
   for (p=0; p<irad; p++) {
     if (radflg) rad = radii[p];
     else rad = rads[p];
-    rad2 = rad*rad;
-    gr = pgr->grid;
-    nw = newbuf;
-    nwu = newbufu;
-    ii = flgbuf;
-    for (j=0; j<pgr->jsiz; j++) {
-      y = (gadouble)j;
-      ymin = y - rad;
-      ymax = y + rad;
-      for (i=0; i<pgr->isiz; i++) {
-        x = (gadouble)i;
-        xmin = x - rad;
-        xmax = x + rad;
-        sum = 0.0; wsum = 0.0;
-        rpt = stn->rpt;
-        while (rpt) {
-          if (rpt->work==-999 ||
-	      rpt->lon < xmin || rpt->lon > xmax ||
-              rpt->lat < ymin || rpt->lat > ymax ||
-              (d = hypot(x-rpt->lon,y-rpt->lat)) > rad ) rpt = rpt->rpt;
-          else {
-            d2 = d*d;
-            p1 = pgr->grid + rpt->work;
-            p2 = p1+1;
-            p4 = p1 + pgr->isiz;
-            p3 = p4 + 1;
-            e1 = *p1 + ( (*p2 - *p1)*rpt->lev );
-            e2 = *p4 + ( (*p3 - *p4)*rpt->lev );
-            e = e1 + ( (e2 - e1)*rpt->tim );
-            e = rpt->val - e;
-            w = (rad2-d2)/(rad2+d2);
-            sum += e*w;
-            wsum += w;
-            rpt = rpt->rpt;
-          }
-        }
-        if (wsum>1e-6) {
-	  *nw = *gr + sum/wsum;
-	  *nwu = 1;
-	}
-        else if (p==2) *ii = 1;
-        nw++; nwu++; gr++; ii++;
-      }
-    }
-    nw  = newbuf;
-    nwu = newbufu;
-    gr = pgr->grid;
-    gru = pgr->umask;
-    for (i=0; i<siz; i++) {
-      if (*nwu==1) {
-	*gr = *nw;
-	*gru = 1;
-      }
-      else {
-	*gru = 0;
-      }
-      gr++; gru++; nw++; nwu++;
-    }
-  }
-  ii = flgbuf;
-  gru = pgr->umask;
-  for (i=0; i<siz; i++) {
-    if (*ii) *gru = 0;
-    gru++; ii++;
-  }
 
-  gr  = pgr->grid;
-  gru = pgr->umask;
+    /* How far is the analysis from each report?  A report beyond the last
+       column or row has no grid points on its other side. */
+    for (k=0; k<icnt; k++) {
+      o = reps + k;
+      p1 = gr + o->cell;
+      p2 = (o->cell%ni<ni-1) ? p1+1 : p1;
+      up = (o->cell/ni<nj-1) ? ni : 0;
+      e1 = *p1 + ( (*p2 - *p1)*o->dx );
+      e2 = *(p1+up) + ( (*(p2+up) - *(p1+up))*o->dx );
+      o->diff = o->val - ( e1 + ( (e2 - e1)*o->dy ) );
+    }
 
-retrn:
+    /* Points without a report within the third radius will be missing */
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(dynamic,8) if(ga_omp_parallelize(siz))
+#endif
+    for (j=0; j<nj; j++)
+      oarow(reps,first,ni,nj,j,rad,gr+(size_t)j*ni,newbuf+(size_t)j*ni,
+            (p==2) ? flgbuf+(size_t)j*ni : NULL);
+    for (i=0; i<siz; i++) gr[i] = newbuf[i];
+  }
+  for (i=0; i<siz; i++) if (flgbuf[i]) gru[i] = 0;
+
   gafree (&pst2);
   gree(newbuf,"f437");
-  gree(newbufu,"f438");
   gree(flgbuf,"f439");
+  gree(reps,"f434a");
+  gree(first,"f434b");
   return(0);
 
 err:
   gaprnt (0,"Error in OACRES:  Unable to allocate memory\n");
+  if (newbuf) gree(newbuf,"f435");
+  if (flgbuf) gree(flgbuf,"f436");
+  if (reps) {
+    gree(reps,"f434a");
+    gree(first,"f434b");
+  }
   gafree (&pst2);
   gafree (pst);
   return (1);

@@ -486,6 +486,14 @@ calculation as usual.
 `GA_PROGRESS=off` turns the line off; a number sets how many seconds a
 calculation runs before it appears (default 1).
 
+## Memory list for debugging
+
+GrADS can keep a list of the memory it uses, which `q mem` prints. The list is
+searched from its start for each piece, so it is off by default: it took more
+than half of the time of a `grfill` with a million boxes. `GA_MEMTRACK=1`
+before starting GrADS turns it on; with `GA_MEMTRACK=2`, GrADS also reports
+memory that was overrun or was not in the list when it is released.
+
 ## Accelerated calculations
 
 The implementation parallelizes independent cells in the hot, thread-safe
@@ -495,7 +503,8 @@ parts of expression evaluation, including:
 - `sqrt`, trigonometric functions, `abs`, `exp`, `log`, and `log10`;
 - `mean`, `ave`, `sum`, `sumg`, `min`, `max`, `minloc`, and `maxloc`;
 - `amean`, `aave`, `asum`, and `atot` area reductions;
-- `gint`, `vint`, `const`, `cdiff`, and `smth9`.
+- `gint`, `vint`, `const`, `cdiff`, and `smth9`;
+- `oacres`, which also looks only at the stations that a radius can reach.
 
 Small grids remain serial because creating a thread team costs more than it
 saves. The current crossover is 32,768 cells. File reads, expression parsing,
