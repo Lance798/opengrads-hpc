@@ -125,13 +125,11 @@ gaint rcols[13] = {9,14,4,11,5,13,3,10,7,12,8,2,6};
    the field's largest magnitude; lab holds 20 characters. */
 
 /* Half the range shown for a field that is one value throughout: 5, as
-   always, or for a value so large that 5 is lost in it (1e20 + 5 is
-   1e20), a hundredth of it. */
+   always, or from 1e6 on, where 5 no longer shows in a label and is lost
+   in the end (1e20 + 5 is 1e20), a hundredth of the value. */
 
 static gadouble gaconstw (gadouble v) {
-gadouble w;
-  w = fabs(v)*0.01;
-  return (w>5.0 ? w : 5.0);
+  return (fabs(v)<1e6 ? 5.0 : fabs(v)*0.01);
 }
 
 static gaint gadigsig (gaint dignum, gadouble big) {
@@ -692,9 +690,10 @@ char lab[20];
       /* gacsel gives 0 for a constant field; an interval of 1e-13 for
          data of 1e-12 is no constant */
       if (!(cint>0.0) || dequal(cint,pgr->undef,1e-12)==0) {
-        cmin = pgr->rmin-gaconstw(pgr->rmin);
-        cmax = pgr->rmax+gaconstw(pgr->rmax);
-        cint = gaconstw(pgr->rmin)/5.0;
+        dum = gaconstw(gcnt ? pgr->rmin : 0.0);
+        cmin = pgr->rmin-dum;
+        cmax = pgr->rmax+dum;
+        cint = dum/5.0;
       }
       snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
       gaprnt(2,pout);
@@ -726,7 +725,8 @@ char lab[20];
       }
       gaprnt(2,pout);
     } else {
-      snprintf(pout,1255,"Min, Max = %g %g\n",pgr->rmin,pgr->rmin);
+      dum = gcnt ? pgr->rmin : pgr->undef;   /* as for a grid without values */
+      snprintf(pout,1255,"Min, Max = %g %g\n",dum,dum);
       gaprnt(2,pout);
     }
 
@@ -797,9 +797,10 @@ char lab[20];
       cmax = cmax + cint*2.0;
     }
     if (!(cint>0.0) || dequal(cint,stn->undef,1e-12)==0) {
-      cmin = rmin-gaconstw(rmin);
-      cmax = rmax+gaconstw(rmax);
-      cint = gaconstw(rmin)/5.0;
+      dum = gaconstw(gcnt ? rmin : 0.0);
+      cmin = rmin-dum;
+      cmax = rmax+dum;
+      cint = dum/5.0;
     }
     snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
     gaprnt(2,pout);

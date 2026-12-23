@@ -106,6 +106,10 @@ Functions and commands that did not do what they say:
   last row and column, which had gaps; `set gxout scatter` leaves out the
   points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
   `oacres` accepts its 30 radii; `q gxout` reports the general type.
+- A field that has one value everywhere is drawn from 5 below it to 5 above,
+  as in the original, also when the value is over 500; since 1.0.10 the range
+  was 1% of the value. `set gxout stat` prints a missing value at a single
+  point as missing instead of what was in memory.
 - Long messages in color were cut off after about 245 characters, and the
   paths given to `open`, `gxprint`, and `printim` after 255. Paths may have
   4095 characters now.
