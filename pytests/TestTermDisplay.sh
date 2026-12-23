@@ -667,6 +667,7 @@ else:
         subprocess.run(tm + ['send-keys', '-t', 'k:0.0', c, 'Enter'], env=env, check=True)
 out = bytearray()
 asked = []
+answered = {}                               # where the last question of each kind ended
 def pump(most, idle):
     end = time.time() + most
     last = time.time()
@@ -683,12 +684,15 @@ def pump(most, idle):
         n = len(out)
         out.extend(chunk)
         last = time.time()
-        new = bytes(out[max(0, n - 40):])
         for q, what in ((b'\x1b_Gi=31,', 'kitty'), (b'\x1b[>0q', 'version'), (b'\x1b[>q', 'version'),
                         (b'\x1b[16t', 'cell'), (b'\x1b[18t', 'chars'), (b'\x1b[14t', 'area'),
                         (b'\x1b[c', 'da')):
-            if q not in new or (where == 'direct' and what in asked):
+            # A question may lie across two reads. It gets one answer: tmux
+            # takes a second one for typing, and the next command goes with it.
+            at = out.find(q, max(n - 40, answered.get(q, 0)))
+            if at < 0 or (where == 'direct' and what in asked):
                 continue
+            answered[q] = at + len(q)
             asked.append(what)
             if P is None:
                 continue
