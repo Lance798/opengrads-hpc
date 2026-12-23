@@ -693,6 +693,7 @@ struct gavar {
   gaint recoff;                /* Record (XY grid) offset of the start
                                   of this variable within a time group */
   gaint ncvid;                 /* netcdf vid for this variable         */
+  gaint cachegen;              /* state of "set cachesf" when its chunk cache was set */
   gaint sdvid;                 /* hdf vid for this variable            */
   gah5id h5vid;                /* hdf5 dataset id for this variable    */
   gaint levels;                /* Number of levels for this variable.
@@ -912,6 +913,8 @@ void cleanup (char *);
 void mygreta(char *);
 struct gastat *getpst (struct gacmn *);
 void gaprnt (gaint, char *);
+void gaopnote (const char *);
+void gaopnotes (struct gafile *);
 gaint prntgaattr (struct gafile *, char *, gaint, gaint);
 
 /* Functions in GAUTIL.C: progress of long calculations */

@@ -26,6 +26,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #if USENETCDF == 1
 #include "netcdf.h"
 #endif
@@ -291,7 +292,10 @@ void gaiomg () {
 /* Routine to change the value of the cache scale factor */
 long getcachesf (void) { return cachesf; }
 
+static gaint cachegen;            /* counts the changes of the scale factor */
+
 void setcachesf (long sf) {
+  if (sf!=cachesf) cachegen++;
   cachesf = sf;
 }
 
@@ -3459,35 +3463,108 @@ gaint gaprow (gaint x, gaint y, gaint z, gaint t, gaint e, gaint tt,
 }
  
 
+#if HAVENETCDF4==1 || USEHDF5==1
+#define MAXCHUNKDIMS 16
+
+/* Bytes for the chunk cache of the current variable. NetCDF-4 and HDF5 files
+   keep a variable in chunks, which are read and unpacked as a whole. What is
+   read at a time is a grid in two of the dimensions, and then the next one
+   beside it, which is mostly in the same chunks. With room for all of these
+   each chunk is unpacked once, with less room again and again. CACHESIZE in
+   the descriptor and "set cachesf" can ask for more than what is found here.
+   shape is the size of each dimension, least what the library provides. */
+
+static size_t gachunkcache (const size_t *chunk, const size_t *shape, gaint rank,
+			    size_t width, size_t least) {
+  gadouble one=(gadouble)width,cap,avail,want,pair,n[MAXCHUNKDIMS];
+  gaint i,j;
+
+  if (rank<1 || rank>MAXCHUNKDIMS) return (least);
+  for (i=0; i<rank; i++) {
+    if (chunk[i]<1) return (least);
+    one *= (gadouble)chunk[i];
+    n[i] = shape[i]<1 ? 1.0 : ceil((gadouble)shape[i]/(gadouble)chunk[i]);
+  }
+  /* there may be several variables, and several processes that read for this one */
+  if (ga_time_is_worker()) cap = ga_worker_chunk_cache();
+  else {
+    cap = 128.0*1024*1024;
+    avail = ga_available_memory()/8.0;
+    if (cap>avail) cap = avail;
+  }
+  want = (gadouble)cachesf*pfi->cachesize;
+  if (want<least) want = (gadouble)least;
+  for (i=0; i<rank; i++) {
+    for (j=i; j<rank; j++) {
+      pair = i==j ? one*n[i] : one*n[i]*n[j];
+      if (pair<=cap && pair>want) want = pair;
+    }
+  }
+  if (one<=cap && one>want) want = one;
+  return ((size_t)want);
+}
+
+static void chunkwarning (const size_t *chunk, gaint rank, size_t width, size_t cache) {
+  size_t bytes=width;
+  gaint i;
+
+  for (i=0; i<rank; i++) bytes *= chunk[i];
+  if (bytes<=cache) return;
+  gaprnt(1,"*** WARNING! ***\n");
+  gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
+  gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
+  snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)bytes);
+  gaprnt(1,pout);
+  for (i=rank-1; i>=0; i--) { 
+    snprintf(pout,1255,"%ld * ",(long)chunk[i]);
+    gaprnt(1,pout); 
+  }
+  snprintf(pout,1255,"%ld bytes)\n",(long)width);
+  gaprnt(1,pout);
+  snprintf(pout,1255,"*** cache size = %ld bytes \n",(long)cache);
+  gaprnt(1,pout);
+  gaprnt(1,"*** There are two ways to control the cache size: \n");
+  gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
+  gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
+  gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
+}
+#endif
+
+#if HAVENETCDF4==1
+/* Give the current NetCDF variable its chunk cache */
+
+static void ganccache (gaint ndims, gaint warn) {
+  size_t chunk[NC_MAX_VAR_DIMS],shape[MAXCHUNKDIMS],width,size,nelems,want;
+  gafloat preemption;
+  nc_type type;
+  gaint storage,i,ids[NC_MAX_VAR_DIMS];
+
+  if (ndims<1 || ndims>MAXCHUNKDIMS || nc_inq_vardimid(pfi->ncid, pvr->ncvid, ids)!=NC_NOERR) return;
+  for (i=0; i<ndims; i++) if (nc_inq_dimlen(pfi->ncid, ids[i], shape+i)!=NC_NOERR) return;
+  if (nc_inq_var_chunking(pfi->ncid, pvr->ncvid, &storage, chunk)!=NC_NOERR || storage!=NC_CHUNKED) return;
+  if (nc_inq_vartype(pfi->ncid, pvr->ncvid, &type)!=NC_NOERR ||
+      nc_inq_type(pfi->ncid, type, NULL, &width)!=NC_NOERR ||
+      nc_get_var_chunk_cache(pfi->ncid, pvr->ncvid, &size, &nelems, &preemption)!=NC_NOERR) return;
+  want = gachunkcache(chunk,shape,ndims,width,size);
+  if (want>size) {
+    if (nc_set_var_chunk_cache(pfi->ncid, pvr->ncvid, want, 51203, preemption)==NC_NOERR) size = want;
+    else gaprnt(1,"Warning: Unable to change the NetCDF cache parameters \n");
+  }
+  if (warn) chunkwarning(chunk,ndims,width,size);
+}
+#endif
+
 /* Set up variable ID, undef value, and unpacking values for NetCDF variables */
 gaint gancsetup (void) {
 #if USENETCDF == 1
-  gaint vid,error,rc,oldncopts,storage;
+  gaint vid,error,rc,oldncopts;
   gadouble val;
-  gaint ndims,i;
-  size_t *chsize,nelems,size,newsize;
-  nc_type type;
+  gaint ndims;
 
   /* Turn off automatic error handling. */
   ncopts = NC_VERBOSE ;
   oldncopts = ncopts ;
   ncopts = 0;
-
-#if HAVENETCDF4==1
-  /* Here is where we set the cache size -- it is here at the top, outside of the 
-     code block that sets the varid and gets other metadata and checks whether the 
-     cache size will be big enough. If the user must change the cachesf after seeing
-     the dire warnings, the cache size will be reset based on the new cachesf. */
-
-  gafloat preemption;
-  /* Get the cache size, nelems, and preemption policy. Also get the global cachesf */
-  rc = nc_get_chunk_cache(&size, &nelems, &preemption);
-  nelems = 51203;
-  /* Set the new cache size and nelems, recycle preemption policy. */
-  newsize = cachesf*pfi->cachesize;
-  rc = nc_set_chunk_cache(newsize, nelems, preemption);
-  if (rc != NC_NOERR) gaprnt(1,"Warning: Unable to change the NetCDF cache parameters \n");
-#endif
 
   /* Get the varid if we haven't already done that for this file */
   if (pvr->ncvid == -888) {
@@ -3515,6 +3592,16 @@ gaint gancsetup (void) {
       ncopts = oldncopts ;
       return (1);
     }
+    /* Reading takes a start and a length for every dimension that the file has */
+    if (nc_inq_varndims(pfi->ncid, vid, &ndims)!=NC_NOERR || ndims>pvr->nvardims) {
+      snprintf(pout,1255,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
+	       pvr->longnm[0]!='\0' ? pvr->longnm : pvr->abbrv,ndims,pvr->nvardims);
+      gaprnt (0,pout);
+      pvr->ncvid = -888;
+      ncopts = oldncopts ;
+      return (1);
+    }
+
     /* No errors, so we can set the varid in the gavar structure, set cache size, and get metadata */
     pvr->ncvid = vid;
     
@@ -3577,41 +3664,18 @@ gaint gancsetup (void) {
     }  
 
 #if HAVENETCDF4 == 1
-    /* Check the chunk size */
-    ndims = pvr->nvardims;
-    if ((chsize = (size_t*)galloc(ndims*sizeof(size_t),"chsize"))!=NULL) {
-      if ((nc_inq_var_chunking(pfi->ncid, pvr->ncvid, &storage, chsize)) == NC_NOERR) {
-	if (storage == NC_CHUNKED) {
-	  if ((nc_inq_vartype(pfi->ncid, pvr->ncvid, &type)) == NC_NOERR) {
-	    if ((nc_inq_type(pfi->ncid, type, NULL, &size)) == NC_NOERR) {
-	      nelems = 1;
-	      for (i=0; i<ndims; i++) nelems *= chsize[i];
-	      if (nelems*size > cachesf*pfi->cachesize) {
-		gaprnt(1,"*** WARNING! ***\n");
-		gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
-		gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
-		snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)(nelems*size));
-		gaprnt(1,pout);
-		for (i=ndims-1; i>=0; i--) { 
-		  snprintf(pout,1255,"%ld * ",(long)chsize[i]); gaprnt(1,pout); 
-		}
-		snprintf(pout,1255,"%ld bytes)\n",(long)size);
-		gaprnt(1,pout);
-		snprintf(pout,1255,"*** cache size = %ld bytes  (scale factor)*(file cachesize) \n",cachesf*pfi->cachesize);
-		gaprnt(1,pout);
-		gaprnt(1,"*** There are two ways to control the cache size: \n");
-		gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
-		gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
-		gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
-	      }
-	    }
-	  }
-	}
-      }
-      gree(chsize,"f274");
-    }
+    /* Set the cache size, and check it against the chunk size */
+    ganccache(ndims,1);
+    pvr->cachegen = cachegen;
 #endif
   }   /* matches if (pvr->ncvid == -999)   */
+#if HAVENETCDF4 == 1
+  else if (pvr->cachegen != cachegen) {       /* "set cachesf" since then */
+    if (nc_inq_varndims(pfi->ncid, pvr->ncvid, &ndims)==NC_NOERR) ganccache(ndims,0);
+    pvr->cachegen = cachegen;
+  }
+#endif
+  ncopts = oldncopts ;
   return(0); 
 #endif
   return(0); 
@@ -4561,6 +4625,10 @@ return (0);
 }
 
 
+#if USEHDF5==1
+static gaint h5chunks (hid_t, size_t *, size_t *);
+#endif
+
 /* Sets up an hdf5 variable:
      makes sure the variable exists in the file
      gets the undef value
@@ -4569,12 +4637,11 @@ return (0);
 
 gaint h5setup(void) {
 #if USEHDF5 == 1
-  hid_t vid=0, dsid, plid, tid;
-  gadouble val;
+  hid_t vid=0, dsid, plid;
+  gadouble val,preemption;
   char *vname;
-  gaint i,ndims,rank; 
-  size_t size;
-  hsize_t *chsize=NULL,nelems;
+  gaint rank; 
+  size_t size,nslots,cache,chunk[H5S_MAX_RANK];
 
   if (pvr->h5vid == -888) return(1);  /* already tried and failed */
   if (pvr->h5varflg > 0) vid = pvr->h5varflg;
@@ -4632,39 +4699,9 @@ gaint h5setup(void) {
   }
   
   /* Check the chunk size */
-  ndims = pvr->nvardims;
-  if ((plid = H5Dget_create_plist(vid)) > 0) {
-    if ((H5Pget_layout(plid)) == H5D_CHUNKED) {
-      if ((chsize = (hsize_t*)galloc(ndims*sizeof(hsize_t),"chsize"))!=NULL) {
-        if ((rank = H5Pget_chunk(plid,ndims,chsize)) > 0) {
-	  if ((tid  = H5Dget_type(vid)) > 0) {
-	    if ((size = H5Tget_size(tid)) > 0) {
-	      nelems = 1;
-              for (i=0; i<ndims; i++) nelems *= chsize[i];
-                if (nelems*size > cachesf*pfi->cachesize) {
-                gaprnt(1,"*** WARNING! ***\n");
-                gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
-                gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
-                snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)(nelems*size));
-                gaprnt(1,pout);
-                for (i=ndims-1; i>=0; i--) { 
-                	snprintf(pout,1255,"%ld * ",(long)chsize[i]); gaprnt(1,pout); 
-                }
-                snprintf(pout,1255,"%ld bytes)\n",(long)size);
-                gaprnt(1,pout);
-		snprintf(pout,1255,"*** cache size = %ld bytes  (scale factor)*(file cachesize) \n",cachesf*pfi->cachesize);
-                gaprnt(1,pout);
-                gaprnt(1,"*** There are two ways to control the cache size: \n");
-                gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
-		gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
-                gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
-              }
-            }
-          }
-        }
-        gree(chsize,"f274");
-      }
-    }
+  if ((rank = h5chunks(vid,chunk,&size)) > 0 && (plid = H5Dget_access_plist(vid)) > 0) {
+    if (H5Pget_chunk_cache(plid,&nslots,&cache,&preemption) >= 0) chunkwarning(chunk,rank,size,cache);
+    H5Pclose(plid);
   }
 #endif
   return(0); 
@@ -4678,8 +4715,41 @@ gaint h5setup(void) {
 #if USEHDF5==1
 static gaint h5opencache (gah5id, char *, hid_t *, hid_t *, long);
 
+/* The chunks of a variable: returns their rank, or 0 if it has none */
+
+static gaint h5chunks (hid_t vid, size_t *chunk, size_t *width) {
+  hsize_t dims[H5S_MAX_RANK];
+  hid_t plid,tid;
+  gaint i,rank=0;
+
+  if ((plid = H5Dget_create_plist(vid)) < 0) return (0);
+  if (H5Pget_layout(plid) == H5D_CHUNKED) rank = H5Pget_chunk(plid,H5S_MAX_RANK,dims);
+  H5Pclose(plid);
+  if (rank < 1 || (tid = H5Dget_type(vid)) < 0) return (0);
+  *width = H5Tget_size(tid);
+  H5Tclose(tid);
+  for (i=0; i<rank; i++) chunk[i] = (size_t)dims[i];
+  return (*width>0 ? rank : 0);
+}
+
 gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
-  return (h5opencache(h5id,vname,dataspace,h5varflg,cachesf*pfi->cachesize));
+  size_t chunk[H5S_MAX_RANK],shape[H5S_MAX_RANK],width,want;
+  hsize_t dims[H5S_MAX_RANK];
+  long cache=cachesf*pfi->cachesize;
+  gaint rank,i;
+
+  if (h5opencache(h5id,vname,dataspace,h5varflg,cache)) return (1);
+  /* its cache can only be set while it is opened, and depends on its chunks */
+  rank = h5chunks(*h5varflg,chunk,&width);
+  if (rank>0 && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {
+    for (i=0; i<rank; i++) shape[i] = (size_t)dims[i];
+    want = gachunkcache(chunk,shape,rank,width,0);
+    if (want>(size_t)(cache>0 ? cache : 0)) {
+      h5closevar(*dataspace,*h5varflg);
+      return (h5opencache(h5id,vname,dataspace,h5varflg,(long)want));
+    }
+  }
+  return (0);
 }
 
 /* cache: bytes of chunk cache, or 0 for the library default */
@@ -6047,6 +6117,51 @@ char *fn=NULL;
   return (t);
 }
 
+#if USENETCDF == 1
+/* The library returns zeros for what a NetCDF-3 file should hold beyond its
+   end, as after a download or a copy that stopped. The sum of the variables,
+   without the header, tells a file that is certainly too short. */
+static void ganccheck (gaint ncid, const char *filename, gaint note) {
+  struct stat status;
+  gaint nvars,i,d,ndims,unlimited,format,ids[NC_MAX_VAR_DIMS],records=0;
+  size_t length,width;
+  gadouble fixed=0.0,record=0.0,packed=0.0,bytes,needed;
+  nc_type type;
+
+  if (stat(filename,&status) || nc_inq_format(ncid,&format)!=NC_NOERR ||
+      format==NC_FORMAT_NETCDF4 || format==NC_FORMAT_NETCDF4_CLASSIC ||
+      nc_inq_nvars(ncid,&nvars)!=NC_NOERR || nc_inq_unlimdim(ncid,&unlimited)!=NC_NOERR) return;
+  for (i=0; i<nvars; i++) {
+    if (nc_inq_varndims(ncid,i,&ndims)!=NC_NOERR || nc_inq_vardimid(ncid,i,ids)!=NC_NOERR ||
+	nc_inq_vartype(ncid,i,&type)!=NC_NOERR || nc_inq_type(ncid,type,NULL,&width)!=NC_NOERR) return;
+    bytes = (gadouble)width;
+    for (d=0; d<ndims; d++) {
+      if (ids[d]==unlimited) continue;
+      if (nc_inq_dimlen(ncid,ids[d],&length)!=NC_NOERR) return;
+      bytes *= (gadouble)length;
+    }
+    if (ndims>0 && ids[0]==unlimited) {       /* one after the other in each record */
+      records++;
+      packed = bytes;
+      record += 4.0*ceil(bytes/4.0);
+    }
+    else fixed += 4.0*ceil(bytes/4.0);
+  }
+  if (records==1) record = packed;            /* a single one is not padded */
+  if (fixed>0.0) fixed -= 3.0;                /* nor is the last one always */
+  if (records>0) {
+    if (nc_inq_dimlen(ncid,unlimited,&length)!=NC_NOERR) return;
+    record = length<1 ? 0.0 : record*(gadouble)length-3.0;
+  }
+  needed = fixed+record;
+  if ((gadouble)status.st_size>=needed) return;
+  snprintf(pout,1255,"Warning: %.900s is cut short: %.0f bytes instead of %.0f. What is missing reads as zero.\n",
+	   filename,(gadouble)status.st_size,needed);
+  if (note) gaopnote(pout);
+  else gaprnt(1,pout);
+}
+#endif
+
 /* Open a netcdf file */
 gaint gaopnc (struct gafile *pfil, gaint tflag, gaint eflag) {
 #if  USENETCDF == 1
@@ -6071,6 +6186,7 @@ char *filename;
   }
   /* set the ncid in the gafile structure */
   pfil->ncid = i;     
+  if (!ga_time_is_worker()) ganccheck(i,filename,!tflag);
 #endif
   return (0);
 }

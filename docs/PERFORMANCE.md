@@ -573,6 +573,21 @@ The 3-D `define` evaluates the average one level at a time, so it remains
 bounded by reading 300 separate planes per batch of steps; with one thread it
 takes 4.0 s.
 
+## Chunk cache of NetCDF-4 and HDF5 files
+
+These files keep a compressed variable in chunks, which are read and unpacked
+as a whole. GrADS reads one grid after another, and neighbours are mostly in
+the same chunks, so each variable gets a cache with room for the chunks of one
+grid, whichever two dimensions it has. The most is 128 MB, or an eighth of the
+free memory if that is less; in the processes that read times in parallel it
+is 32 MB, or 1/128 of the free memory.
+A variable with chunks that are too large for that is reported when it is
+first read, as before.
+
+`CACHESIZE` in the descriptor, in bytes, and `set cachesf`, a factor for it,
+can ask for more. For NetCDF files both now apply to the file that is open;
+they used to take effect for files opened later only.
+
 ## Averages over x, y and z
 
 An average over x, y or z also evaluates its expression once per position:
@@ -592,6 +607,23 @@ map or section as the result, still reads a position at a time.
 On a BP5 dataset of 256 × 256 × 100, the profile
 `d ave(ave(th,x=1,x=256),y=1,y=256)` with `set z 1 100` took 12.8 s at one
 thread and at four; it now takes 0.6 s, start-up included.
+
+An average inside of an average over the other horizontal axis, with an
+expression of the kinds listed above, is evaluated for the whole plane at
+once: `ave(th*qv,x=...)` for every Y and level in one pass over the volume,
+and the outer average from the result. One row after the other, it read all
+levels again for each row. That is slow where the smallest piece that can be
+read is large, a BP5 block or a compressed chunk. The results are the same to
+the last bit (`pytests/TestSpatialReductions.sh`). With four threads, start-up
+included:
+
+| `ave(ave(th,x=1,x=nx),y=1,y=ny)` | Before | Now |
+|---|---:|---:|
+| BP5, 1024 x 1024 x 50, one block, a profile | over 120 s | 0.8 s |
+| BP5, 1024 x 1024 x 50, 16 blocks, a profile | 8.3 s | 0.6 s |
+| NetCDF-4, compressed by level, 1024 x 1024 x 50, a profile | over 25 s | 1.8 s |
+| NetCDF-4, compressed by level, 256 x 256 x 48, a profile | 11.5 s | 0.1 s |
+| the same grid, one level at 48 times | 4.3 s | 0.6 s |
 
 For a time-mean profile, average over time first and over the plane after:
 

@@ -4,8 +4,8 @@
 # What a script used to get wrong without a word, or crash on: names of array
 # variables longer than 16 characters, a last line without a line end, tabs,
 # empty scripts, commands without their argument, math_format and math_acosh,
-# the text that read() and write() return, and script folders with a blank in
-# their name.
+# the text that read() and write() return, script folders with a blank in
+# their name, and function calls with several arguments within another call.
 set -euo pipefail
 repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build_root="${OPENGRADS_BUILD_ROOT:-$repo_root/build}"
@@ -111,6 +111,23 @@ say 'not reached'
         self.assertAlmostEqual(float(said[0]), math.acosh(2), places=5)
         self.assertEqual(said[1:], ['5', ' 3.14', '007', 'ff', '12.3%', 't 6h', '-3', '5'])
         self.assertIn('math_format', '\n'.join(self.script("say math_format('%s',5)\nsay 'not reached'\n")))
+
+    def test_calls_within_calls(self):
+        text = self.script("""function main(args)
+r='one two three'
+say subwrd(sublin(r,1),2)
+say 'a, 'subwrd(sublin(r,1),2)', b'subwrd(sublin(r,1),3)', (c'
+say f(f(2,3),f(math_mod(7,4),(1+1)*2))
+say subwrd(substr('(x, y) z',5,4),2)subwrd('p, q)',2)
+i=2
+if(subwrd(sublin(r,1),i)='two' & math_int(math_pow(2,3))=8)
+say 'nested in if'
+endif
+return
+function f(a,b)
+return(a*10+b)
+""")
+        self.assertEqual(text, ['two', 'a, two, bthree, (c', '264', 'zq)', 'nested in if'])
 
     def test_read_and_write(self):
         """The status is a line, the record is the next one, and nothing follows them."""

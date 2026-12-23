@@ -1116,7 +1116,8 @@ size_t sz;
     if(pvar) {
       if(!pvar->levels && i == 2) dotest=0;
     }
-    if (( dequal(dmin[i],d1,1e-8)!=0 || dequal(dmax[i],d2,1e-8)!=0) && dotest ) {
+    /* A coordinate as "q dims" prints it, with six digits, is on the grid */
+    if (( dequal(dmin[i],d1,i<3 ? 0.01 : 1e-8)!=0 || dequal(dmax[i],d2,i<3 ? 0.01 : 1e-8)!=0) && dotest ) {
       gaprnt (0,"Data Request Error: Invalid grid coordinates\n");
       gaprnt (0,"  World coordinates convert to non-integer");
       gaprnt (0,"  grid coordinates\n");

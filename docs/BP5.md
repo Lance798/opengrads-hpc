@@ -138,6 +138,14 @@ The open reports each of these decisions, for example:
 
 A field is skipped, with a warning naming it, when its BP variable name cannot be written into a GrADS descriptor: a name holding whitespace, a `~`, an `=>`, a non-printable byte, more than 256 characters, or starting with anything other than a letter, a digit, or `/`. Such a dataset needs an explicit descriptor, or a writer that names its variables differently.
 
+### Datasets that are not finished
+
+A model writes the data of a step first and the index last, so a dataset can be opened while the model runs; `close` and open it again to see the steps written since. A copy made while the model runs is another matter: its index can promise steps that the copied data files do not hold. The open says so,
+
+    Warning: the data files hold 19 of the 40 time steps in the index of run/output.bp
+
+and a step that is not there gives an error, while the others can be read. ADIOS2 by itself waits for such data, for good if the writer never closed the dataset. A dataset without any step yet, or with an index that is cut short, does not open.
+
 ## Use an explicit descriptor
 
 Use this path when automatic shape inference is ambiguous, when selecting only some fields, or when aliases, axes, calendar time, or missing-value rules need exact control:

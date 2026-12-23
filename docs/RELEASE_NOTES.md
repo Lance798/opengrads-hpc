@@ -17,6 +17,18 @@ use fewer objects for filled grids and text. The GrADS baseline remains
   a file. `sdfopen` now says so when the file's own times do not follow that
   count, with the first time that is labelled wrongly. Months of different
   length and a few minutes of jitter are not reported.
+- **More warnings when a file is opened:** a NetCDF-3 file that is cut short,
+  as after a download that stopped, which reads as zeros beyond its end; and
+  latitudes beyond 90 degrees, as in a descriptor in metres, where averages
+  and sums over Y leave out all that is beyond. Remarks about a file now
+  follow the usual lines, so that scripts which take the number of the file
+  from the second line of the result keep working.
+- **`sdfopen` opens files without values for levels or times.** Such a
+  dimension counts from 1, as X and Y already did. WRF output opens this way
+  for a quick look, without its variables on staggered points.
+- **Function calls within function calls in scripts.** The inner one may have
+  several arguments, as in `subwrd(sublin(result,2),8)`. This used to end with
+  "Unmatched parens on function call".
 - **Longer names in scripts.** A compound variable such as `temp.id` may have
   up to 255 characters once `id` is filled in. Names over 16 characters used
   to be cut off, so that `temp.202301010010` and `temp.202301010019` shared
@@ -24,6 +36,17 @@ use fewer objects for filled grids and text. The GrADS baseline remains
 
 ### Improved since 1.0.16 (not yet released)
 
+- **Averages over the whole horizontal plane** read each level once.
+  `ave(ave(th,x=1,x=nx),y=1,y=ny)` as a profile, over time, or as a
+  height-time section went through all levels again for every row. For
+  1024x1024x50 points a profile takes 0.6 seconds instead of 8 with BP5 in 16
+  blocks, and less than one instead of over two minutes in a single block;
+  for compressed NetCDF-4 with 256x256x48 points 0.1 seconds instead of 11.
+  The results are the same to the last bit.
+- **Compressed NetCDF-4 and HDF5 files** get a cache that suits the way each
+  variable is stored. `CACHESIZE` and `set cachesf` did nothing for the first
+  NetCDF file, and made the cache of later ones too small. See
+  [PERFORMANCE.md](PERFORMANCE.md#chunk-cache-of-netcdf-4-and-hdf5-files).
 - **`oacres` looks at the stations within reach of a grid point** instead of
   all of them, and uses the calculation threads. For 3000 stations on a
   0.25-degree global grid it takes 0.3 seconds instead of 46, with the same
@@ -72,6 +95,12 @@ Results that were wrong without a message:
   level when height varies, also in an expression like `d theta/ts`. It was
   missing or not depending on the file format, the number of times, and the
   number of threads. A `define` always worked this way.
+- An average over the time or height that is displayed, such as `ave(ts,t=1,t=12)`
+  after `set t 1 12`, gave its one value for every time or level with NetCDF,
+  HDF5, and BP5. It is a single value, as in the original and for binary files.
+- `q time` gave `???` as the day of the week for years after 2020 and before
+  1950.
+- `q pos` without a mouse, as in batch mode, printed whatever was in memory.
 - In a script: `math_acosh` returned another number, `math_format('%d',5)`
   returned 0, and a last line without a line end was not run. The bundled
   `mconv` and `sweat_index` therefore drew nothing.
@@ -107,9 +136,17 @@ Crashes, and commands that never came back:
   without their argument.
 - A script waiting for a click in the terminal display when its picture pane
   was closed.
+- A BP5 dataset without any step yet. One whose data files hold less than its
+  index promises, such as a copy of a run that has not ended, made GrADS wait
+  for good. It now says how many steps are complete, and reads those.
+- A descriptor that lists fewer dimensions than the NetCDF-4 file has for a
+  variable. The error names both numbers now.
 
 Functions and commands that did not do what they say:
 
+- `ts(lon=...)`, `ts(lat=...)`, and `ts(lev=...)` take a coordinate as `q dims`
+  prints it. With six digits it missed the grid point of a fine grid by a
+  trace, and was refused.
 - `ts(stid=...)` and `ts(r=...)` of station data, the documented way to draw
   the time series of a station, always failed.
 - Height-time plots of `min`, `max`, or `sum` over X or Y of an expression

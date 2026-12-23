@@ -4961,7 +4961,13 @@ gadouble minvals[4], maxvals[4],dval;
     if ((arg = nxtwrd (arg)) != NULL) {
       if (cmpwrd(arg,"nowait")) i = 0;
     }
-    dsubs->gxdbtn (i, &x, &y, &i, &etype, info, rinfo);
+    /* what a display without a mouse, or in batch mode, leaves alone */
+    j = i;
+    x = y = -999.9;
+    i = etype = -1;
+    memset (info,0,sizeof(info));
+    memset (rinfo,0,sizeof(rinfo));
+    dsubs->gxdbtn (j, &x, &y, &i, &etype, info, rinfo);
     if (etype<1) {
       snprintf(pout,1255,"Position = %g %g %i %i\n",
 	       x,y,i,etype);
@@ -8499,6 +8505,7 @@ gaint  gaopen (char *name, struct gacmn *pcm) {
 struct gafile *pfi, *pfio;
 gaint rc;
 
+  gaopnotes (NULL);
   pfi = getpfi();
   if (pfi==NULL) {
     gaprnt (0,"Memory Allocation Error: On File Open\n");
@@ -8639,7 +8646,8 @@ gaint rc;
       gaprnt (1," Updated documentation is at http://cola.gmu.edu/grads/gadoc/pdef.html\n");
     }
   }
-  
+  gaopnotes (pfi);
+
   return (0);
 }
 
@@ -8754,6 +8762,45 @@ err:
 
 }
 
+
+/* Remarks about a file while it is being opened. Scripts take the number of
+   the file from the second line that OPEN or SDFOPEN prints, and the ranges
+   from the lines after it, so that these come last. */
+
+static char opnotes[2048];
+
+void gaopnote (const char *text) {
+size_t len=strlen(opnotes);
+  if (len+strlen(text)<sizeof(opnotes)) strcpy(opnotes+len,text);
+}
+
+/* Print the remarks for a file that is open now, or drop them (NULL). */
+
+void gaopnotes (struct gafile *pfi) {
+char *line,*end;
+gadouble lo,hi,step;
+
+  if (pfi!=NULL && pfi->type==1 && pfi->dnum[1]>1) {
+    lo = pfi->gr2ab[1](pfi->grvals[1],1.0);
+    hi = pfi->gr2ab[1](pfi->grvals[1],(gadouble)pfi->dnum[1]);
+    step = hi-pfi->gr2ab[1](pfi->grvals[1],pfi->dnum[1]-1.0);
+    if (lo<-90.0-step || hi>90.0+step) {
+      snprintf(pout,1255,"Warning: latitude goes from %g to %g in this file. Averages and sums over Y (ave, mean,\n",lo,hi);
+      gaopnote (pout);
+      gaopnote ("  sum, aave, amean, asum, atot) leave out what lies beyond 90 degrees. Coordinates in metres\n"
+                "  can be written as degrees of GrADS's sphere: 1000 m are 0.00899463 degrees.\n");
+    }
+  }
+  if (pfi!=NULL) {
+    for (line=opnotes; *line; line=end) {
+      end = strchr(line,'\n');
+      end = end==NULL ? line+strlen(line) : end+1;
+      snprintf(pout,1255,"%.*s",(int)(end-line),line);
+      gaprnt (strncmp(line,"Warning",7)==0 || line[0]==' ' ? 1 : 2,pout);
+    }
+  }
+  opnotes[0] = '\0';
+}
 
 void gaprnt (gaint level, char *msg) {
 gaint len;

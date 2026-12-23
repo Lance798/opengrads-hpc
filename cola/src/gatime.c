@@ -111,6 +111,14 @@ double ga_available_memory(void) {
   return 32.0*1024*1024*1024;
 }
 
+/* The most that a process which reads for another one keeps of the chunks of a
+   NetCDF-4 or HDF5 variable, unless CACHESIZE or "set cachesf" ask for more:
+   a small part of the memory, as there may be a hundred of them. */
+double ga_worker_chunk_cache(void) {
+  double bytes=ga_available_memory()/128;
+  return bytes<32.0*1024*1024 ? bytes : 32.0*1024*1024;
+}
+
 static size_t time_definition_count(const int *size) {
   size_t count=1,limit=TIME_DEFINITION_BUDGET/(sizeof(double)+1);int d;
   if(size[3]!=1 || size[4]!=1)return 0;
@@ -617,6 +625,12 @@ void ga_time_prepare_worker(void) {
 #endif
 }
 
+/* What a worker may keep of the chunks of one variable in this file */
+static double time_chunk_cache(struct gafile *file,long cachesf) {
+  double bytes=(double)cachesf*file->cachesize,most=ga_worker_chunk_cache();
+  return (file->ncflg==1 || file->ncflg==3) && bytes<most ? most : bytes;
+}
+
 static int time_workers(struct time_config *c,int nt,double *workspace,double *budget) {
   double available=8.0*1024*1024*1024,memory=ga_available_memory()/4,per;
   int n=ga_omp_get_threads();const char *v=getenv("GA_TIME_WORKERS");
@@ -657,7 +671,7 @@ static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *va
     }
     for(j=1;j<sources.count;j++) {
       if(!time_source_path(paths+j-1,sources.files[j]))return -1;
-      c->cache_bytes+=(double)c->cachesf*sources.files[j]->cachesize;
+      c->cache_bytes+=time_chunk_cache(sources.files[j],c->cachesf);
       if(sources.files[j]->adios2flg)c->cache_bytes+=64.0*1024*1024;
     }
     c->sources=sources.count-1;
@@ -879,7 +893,7 @@ gaint ga_time_readsteps(struct gagrid *grid,gaint t0,gaint n,gaint incr,
   c.idim=c.ri=grid->idim;c.jdim=c.rj=grid->jdim;
   c.nx=grid->isiz;c.ny=grid->jsiz;c.undef=grid->undef;
   c.z1=c.z2=grid->pvar->levels ? grid->dimmin[2] : 1;
-  c.e=grid->dimmin[4];c.cachesf=(int)cachesf;c.cache_bytes=(double)cachesf*file->cachesize;
+  c.e=grid->dimmin[4];c.cachesf=(int)cachesf;c.cache_bytes=time_chunk_cache(file,cachesf);
   if(c.z1<1 || c.z1>file->dnum[2])return -1;
   for(d=0;d<5;d++) {
     c.lo[d]=grid->dimmin[d];c.hi[d]=grid->dimmax[d];
@@ -922,7 +936,7 @@ gaint ga_time_evaluatesteps(char *expr,struct gastat *pst,struct gagrid *shape,
   c.opener=f->sdfopener;
   c.idim=pst->idim;c.jdim=pst->jdim;c.ri=shape->idim;c.rj=shape->jdim;
   c.nx=shape->isiz;c.ny=shape->jsiz;c.undef=shape->undef;
-  c.z1=c.z2=1;c.e=1;c.cachesf=(int)cachesf;c.cache_bytes=(double)cachesf*f->cachesize;
+  c.z1=c.z2=1;c.e=1;c.cachesf=(int)cachesf;c.cache_bytes=time_chunk_cache(f,cachesf);
   for(d=0;d<5;d++) {
     c.lo[d]=shape->dimmin[d];c.hi[d]=shape->dimmax[d];
     c.dmin[d]=pst->dmin[d];c.dmax[d]=pst->dmax[d];
@@ -941,7 +955,7 @@ static int time_configure(struct time_config *c,char *expr,struct gacmn *pcm,
   c->jdim=pcm->vdim[0] && pcm->vdim[1] ? 1 : -1;
   c->ri=shape->idim;c->rj=shape->jdim;c->nx=shape->isiz;c->ny=shape->jsiz;c->undef=pcm->undef;
   c->cachesf=pcm->cachesf;
-  c->cache_bytes=(double)pcm->cachesf*pst->pfid->cachesize;
+  c->cache_bytes=time_chunk_cache(pst->pfid,pcm->cachesf);
   if(!time_supported(expr,pst) || z1<1 || z2>pst->pfid->dnum[2] ||
      (double)c->nx*c->ny*(z2-z1+1)>128.0*1024*1024/9)return 0;
   if(!time_open_path(c,pst->pfid))return 0;
@@ -964,12 +978,9 @@ gaint ga_time_define(char *expr,struct gacmn *pcm,gaint z1,gaint z2,gaint t1,gai
   gree(pst,"timepst");return rc;
 }
 
-/* Fixing an axis before evaluating a reduction over that varying axis can
-   change its result shape or make an invalid relative bound look valid.
-   Keep those DISPLAY expressions in the ordinary evaluator. DEFINE already
-   fixes Z/T for each evaluation by its established command semantics. */
-static int time_display_reduces_axis(const char *expr,int z,int t) {
-  const char *p=expr;
+/* Functions that need fixed Z/T, in an expression that is not one of the
+   established profiles below. */
+static int time_display_fixed_axis(const char *expr,int z,int t) {
   /* These native functions require fixed Z/T. Only the established outer
      profile paths explicitly supply their per-level/per-time environment. */
   if((z || t) && (strstr(expr,"aave(") || strstr(expr,"amean(") ||
@@ -979,12 +990,23 @@ static int time_display_reduces_axis(const char *expr,int z,int t) {
      strstr(expr,"amaxlocx(") || strstr(expr,"amaxlocy(") ||
      strstr(expr,"hdivg(") || strstr(expr,"hcurl(") ||
      strstr(expr,"vint(") || strstr(expr,"zslice(")))return 1;
+  return 0;
+}
+
+/* Fixing an axis before evaluating a reduction over that varying axis can
+   change its result shape or make an invalid relative bound look valid.
+   Keep those DISPLAY expressions in the ordinary evaluator. DEFINE already
+   fixes Z/T for each evaluation by its established command semantics.
+   The established profiles take relative bounds, as in a running mean, which
+   leave the axis in the result. */
+static int time_display_reduces_axis(const char *expr,int z,int t,int relative) {
+  const char *p=expr;
   while((p=strchr(p,','))) {
     const char *name=++p;size_t length;
     while(isalpha((unsigned char)*p))p++;
     length=(size_t)(p-name);
-    if(!strchr("=+-",*p) || !*p)continue;
-    if((t && length==1 && *name=='t') ||
+    if(!strchr(relative ? "=" : "=+-",*p) || !*p)continue;
+    if((t && ((length==1 && *name=='t') || (length==4 && !strncmp(name,"time",4)))) ||
        (z && ((length==1 && *name=='z') || (length==3 && !strncmp(name,"lev",3)))))return 1;
   }
   return 0;
@@ -1010,11 +1032,11 @@ gaint ga_time_display(char *expr,struct gastat *pst,struct gacmn *pcm) {
   if(strstr(expr,"smth9(") || strstr(expr,"cdiff("))return -1;
   if(!time_supported(expr,pst) || pcm->vdim[0] || pcm->vdim[1] || pcm->vdim[4] ||
      (pst->idim!=2 && pst->idim!=3) || (pst->jdim!=-1 && pst->jdim!=3))return -1;
-  /* Preserve the established profile path. New compound expressions that
-     reduce a displayed axis need a separate shape plan, not Z/T expansion. */
+  /* Expressions that reduce a displayed axis need a separate shape plan,
+     not Z/T expansion: the result has no such axis. */
   generic=!time_profile_expression(expr);
-  if(generic &&
-     time_display_reduces_axis(expr,pcm->vdim[2],pcm->vdim[3]))return -1;
+  if(time_display_reduces_axis(expr,pcm->vdim[2],pcm->vdim[3],!generic) ||
+     (generic && time_display_fixed_axis(expr,pcm->vdim[2],pcm->vdim[3])))return -1;
   if(pst->idim==2 && pst->jdim<0 && strncmp(expr,"aave(",5) &&
      strncmp(expr,"amean(",6) && strncmp(expr,"asum(",5))return -1;
   z1=(int)floor(f->ab2gr[2](f->abvals[2],pst->dmin[2])+0.001);

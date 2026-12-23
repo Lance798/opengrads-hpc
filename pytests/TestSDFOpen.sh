@@ -252,6 +252,85 @@ check_text 'Undef count = 0  Valid count = 6'
 check_text 'Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.'
 check_text 't=3 is labelled 02:00Z01JAN2020, but is 05:00Z01JAN2020 in the file.'
 
+# Levels and times without coordinate variables count, as X and Y do. A file
+# that is cut short reads as zeros beyond its end, which is said, and one that
+# is whole is not suspected. A descriptor with fewer dimensions than the file
+# has for a variable used to write past the end of a list, and crash.
+head -c 1200000 "$netcdf_fixture" > "$test_root/cut.nc"
+cat > "$test_root/dimensions.ctl" <<CTL
+dset $netcdf_fixture
+dtype netcdf
+undef 1e+20
+xdef 72 linear 0 5
+ydef 46 linear -90 4
+zdef 1 levels 1000
+tdef 5 linear 00z02jan1987 1dy
+vars 2
+ta=>few 0 y,x temperature
+ps=>ps 0 t,y,x pressure
+endvars
+CTL
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+sdfopen $sdf_fixtures/no_levels.nc
+q file
+set gxout print
+set prnopts %g 3 1
+set y 2
+set z 3
+set t 2
+d v
+q time
+close 1
+sdfopen $netcdf_fixture
+close 1
+sdfopen $test_root/cut.nc
+close 1
+open $test_root/dimensions.ctl
+set gxout stat
+d few
+d ps
+quit
+GRADS_COMMANDS
+)"
+check_text 'SDF file has no coordinate variable for Z dimension lev -- Z counts grid points, 1 to 3.'
+check_text 'SDF file has no time values for dimension time -- T counts its steps, 1 to 2, labelled in 1-minute intervals from 00Z01JAN2000.'
+check_text 'Xsize = 3  Ysize = 2  Zsize = 3  Tsize = 2  Esize = 1'
+check_text '124 125 126'
+check_text 'Time = 00:01Z01JAN2000'
+check_text 'cut.nc is cut short: 1200000 bytes instead of 25'
+if [[ "$(grep -c 'is cut short' <<< "$output")" -ne 1 ]]; then
+  printf 'SDF regression test: a whole file was called short.\n%s\n' "$output" >&2
+  exit 1
+fi
+check_text 'Error: Variable ta has 4 dimensions in the file, but 2 in the descriptor'
+check_text 'Undef count = 0  Valid count = 3358'
+
+# Scripts take the number of the file from the second line of the result, so
+# that remarks about its axes come after the lines that all files have.
+printf 'dset %s\n' "$sdf_fixtures/uneven_times.nc" > "$test_root/uneven.xdf"
+cat > "$test_root/lines.gs" <<GRADS_SCRIPT
+function main(args)
+'sdfopen $sdf_fixtures/zonal_mean.nc'
+say 'second line, 'subwrd(sublin(result,2),8)' ,'subwrd(sublin(result,8),1)' 'subwrd(sublin(result,8),6)
+'sdfopen $sdf_fixtures/cartesian.nc'
+say 'second line, 'subwrd(sublin(result,2),8)' ,'subwrd(sublin(result,3),1)' 'subwrd(sublin(result,3),5)
+'sdfopen $sdf_fixtures/uneven_times.nc'
+say 'second line, 'subwrd(sublin(result,2),8)' ,'subwrd(sublin(result,3),1)' 'subwrd(sublin(result,3),3)
+'xdfopen $test_root/uneven.xdf'
+say 'second line, 'subwrd(sublin(result,2),8)' ,'subwrd(sublin(result,3),1)' 'subwrd(sublin(result,3),3)
+'quit'
+GRADS_SCRIPT
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -blc "run $test_root/lines.gs" -d gxdummy -h gxdummy 2>&1 < /dev/null
+)"
+check_text 'second line, 1 ,SDF coordinate'
+check_text 'second line, 2 ,X Cartesian;'
+check_text 'second line, 3 ,Warning: times'
+check_text 'second line, 4 ,Warning: times'
+
 # An attribute for sdfwrite may be as long as the command, and comes back
 # from the file whole; over 511 characters it was written past its buffer.
 long_text="$(printf 'start%01500dend' 0)"

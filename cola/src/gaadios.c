@@ -50,12 +50,148 @@
 
 #define GA_ADIOS_MAX_DIMS 8
 
+static char pout[1256];
+
 struct gaadios_state {
   adios2_adios *adios;
   adios2_io *io;
   adios2_engine *engine;
   size_t maxsteps;   /* most ADIOS2 steps of any variable without a T dimension */
+  gaint failed;      /* a read failed: the dataset has to be opened anew */
 };
+
+/* The index of a BP5 dataset tells where the data of each step begin in the
+   data files. A model writes the data first and the index last, but a copy
+   made while it runs, or a full disk, leaves an index that promises more than
+   the data files hold. ADIOS2 waits for such data, for good if the dataset was
+   never closed. */
+
+struct gaadios_index {
+  size_t steps;            /* in the index */
+  size_t complete;         /* those whose data are there for certain */
+  gaint doubtful;          /* data that the index promises may be missing */
+  gaint cut;               /* the index itself ends in the middle of a record */
+};
+
+static uint64_t gaadios_number (const unsigned char *at) {
+  uint64_t value;
+  memcpy(&value,at,sizeof(value));
+  return value;
+}
+
+/* 0 if the index was read, else nothing is known about the dataset */
+
+static gaint gaadios_read_index (const char *path, struct gaadios_index *info) {
+  static const gaint one=1;
+  char name[4400];
+  struct stat status;
+  unsigned char *data=NULL;
+  const unsigned char *map=NULL,*rec;
+  uint64_t *begin=NULL,*last=NULL,*size=NULL,writers=0,files=0,length,flushes,value,w,f,k;
+  size_t bytes,pos;
+  gaint rc=1,short_step;
+  FILE *file;
+
+  memset(info,0,sizeof(*info));
+  snprintf(name,sizeof(name),"%s/md.idx",path);
+  if (*(const char *)&one!=1 || (file = fopen(name,"rb"))==NULL) return 1;
+  if (fstat(fileno(file),&status) || status.st_size<0 || status.st_size>1024L*1024*1024) goto done;
+  bytes = (size_t)status.st_size;
+  if (bytes==0) { rc = 0; goto done; }                   /* nothing written yet */
+  if (bytes<64 || (data = (unsigned char *)malloc(bytes))==NULL ||
+      fread(data,1,bytes,file)!=bytes) goto done;
+  if (data[36]!=0 || data[37]!=5) goto done;             /* byte order, BP version */
+
+  for (pos=64; pos+9<=bytes; pos+=length) {
+    rec = data+pos+9;
+    length = gaadios_number(data+pos+1);
+    if (length>bytes-pos-9) { info->cut = 1; break; }
+    if (data[pos]=='w') {                                /* which file each process writes to */
+      if (length<24) goto done;
+      writers = gaadios_number(rec);
+      files = gaadios_number(rec+16);
+      if (writers<1 || writers>length/8-3 || files<1 || files>writers) goto done;
+      map = rec+24;
+      free(begin); free(last); free(size);
+      begin = calloc(files,sizeof(*begin));
+      last = calloc(files,sizeof(*last));
+      size = calloc(files,sizeof(*size));
+      if (!begin || !last || !size) goto done;
+      for (f=0; f<files; f++) {
+        snprintf(name,sizeof(name),"%s/data.%lu",path,(unsigned long)f);
+        size[f] = stat(name,&status) || status.st_size<0 ? 0 : (uint64_t)status.st_size;
+      }
+    }
+    else if (data[pos]=='s') {                           /* a step */
+      if (map==NULL || length<24) goto done;
+      flushes = gaadios_number(rec+16);
+      if (flushes>length || (3+(2*flushes+1)*writers)*8>length) goto done;
+      for (f=0; f<files; f++) { last[f] = begin[f]; begin[f] = UINT64_MAX; }
+      short_step = 0;
+      for (w=0; w<writers; w++) {
+        f = gaadios_number(map+8*w);
+        if (f>=files) goto done;
+        rec = data+pos+9+24+8*w*(2*flushes+1);
+        for (k=0; k<flushes; k++, rec+=16) {
+          value = gaadios_number(rec);
+          if (value<begin[f]) begin[f] = value;
+          if (value+gaadios_number(rec+8)>size[f]) short_step = 1;
+        }
+        value = gaadios_number(rec);
+        if (value<begin[f]) begin[f] = value;
+      }
+      /* The step before ends where this one begins. The end of the last step
+         is not known: one that is shorter than the step before is doubtful. */
+      for (f=0; f<files; f++) {
+        if (begin[f]==UINT64_MAX) begin[f] = last[f];
+        if (begin[f]>size[f]) short_step = 1;
+      }
+      if (!short_step && info->complete==info->steps) info->complete = info->steps+1;
+      if (info->steps>0 && short_step && info->complete==info->steps) {
+        for (f=0; f<files; f++) if (begin[f]>size[f]) break;
+        if (f<files) info->complete--;                   /* the end of the step before is missing */
+      }
+      info->steps++;
+    }
+    length += 9;
+  }
+  for (f=0; f<files && begin && info->steps>0; f++) {
+    if (info->complete<info->steps || size[f]<=begin[f] ||
+        (info->steps>1 && size[f]-begin[f]<begin[f]-last[f])) info->doubtful = 1;
+  }
+  rc = 0;
+done:
+  fclose(file);
+  free(data); free(begin); free(last); free(size);
+  return rc;
+}
+
+/* Open a dataset for reading. Reads through "stdio" report an error where the
+   data end, instead of waiting for more. */
+
+static adios2_engine *gaadios_engine (adios2_io *io, const char *path, gaint note) {
+  struct gaadios_index info;
+  size_t transport;
+
+  if (!gaadios_read_index(path,&info)) {
+    if (info.steps==0 || info.cut) {
+      snprintf(pout,1255,info.cut ? "BP5 Open Error: the index of %.1100s is cut short\n" :
+                                    "BP5 Open Error: %.1100s has no time steps yet\n",path);
+      gaprnt(0,pout);
+      return NULL;
+    }
+    if (info.doubtful) {
+      if (adios2_add_transport(&transport,io,"File")!=adios2_error_none ||
+          adios2_set_transport_parameter(io,transport,"library","stdio")!=adios2_error_none) return NULL;
+      if (note && info.complete<info.steps) {
+        snprintf(pout,1255,"Warning: the data files hold %lu of the %lu time steps in the index of %.900s\n",
+                 (unsigned long)info.complete,(unsigned long)info.steps,path);
+        gaopnote(pout);
+      }
+    }
+  }
+  return adios2_open(io,path,adios2_mode_readRandomAccess);
+}
 
 struct gaadios_meta_var {
   const char *name;
@@ -76,7 +212,6 @@ static const char *gaadios_time_names[] = {
   "time", "coordinates/time", "Time", "TIME", "times", NULL
 };
 
-static char pout[1256];
 
 static const char *gaadios_varname (struct gavar *pvar) {
   if (pvar->longnm[0] != '\0') return pvar->longnm;
@@ -936,7 +1071,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
      (adios2_set_parameter(io,"Threads","1")!=adios2_error_none ||
       adios2_set_parameter(io,"MetadataThreads","1")!=adios2_error_none))goto metadata_error;
   if (!io) goto metadata_error;
-  engine = adios2_open(io,pathname,adios2_mode_readRandomAccess);
+  engine = gaadios_engine(io,pathname,0);
   if (!engine) goto metadata_error;
   names = adios2_available_variables(io,&name_count);
   if (!names || name_count==0) {
@@ -1408,7 +1543,38 @@ static void gaadios_note_static (struct gafile *pfi, struct gaadios_state *state
   else {
     snprintf(pout,1255,"Written once, so the same at every time: %s\n",names);
   }
-  gaprnt(2,pout);
+  gaopnote(pout);
+}
+
+/* Start ADIOS2 and open the dataset, 0 on success */
+
+static gaint gaadios_start (struct gafile *pfi, struct gaadios_state *state, gaint note) {
+  state->failed = 0;
+  state->engine = NULL;
+  state->io = NULL;
+  state->adios = adios2_init_serial();
+  if (state->adios==NULL) {
+    gaprnt(0,"BP5 Open Error: adios2_init_serial failed\n");
+    return 1;
+  }
+  state->io = adios2_declare_io(state->adios,"opengrads_bp5_reader");
+  if (state->io==NULL) {
+    gaprnt(0,"BP5 Open Error: adios2_declare_io failed\n");
+    return 1;
+  }
+  if (ga_time_is_worker() &&
+      (adios2_set_parameter(state->io,"Threads","1")!=adios2_error_none ||
+       adios2_set_parameter(state->io,"MetadataThreads","1")!=adios2_error_none)) {
+    gaprnt(0,"BP5 Open Error: unable to set worker reader threads\n");
+    return 1;
+  }
+  state->engine = gaadios_engine(state->io,pfi->name,note);
+  if (state->engine==NULL) {
+    snprintf(pout,1255,"BP5 Open Error: Unable to open %.1100s\n",pfi->name);
+    gaprnt(0,pout);
+    return 1;
+  }
+  return 0;
 }
 
 gaint gaadios_open (struct gafile *pfi) {
@@ -1423,35 +1589,9 @@ gaint gaadios_open (struct gafile *pfi) {
     gaprnt(0,"BP5 Open Error: Unable to allocate ADIOS2 state\n");
     return 1;
   }
-  state->adios = NULL;
-  state->io = NULL;
-  state->engine = NULL;
   state->maxsteps = 0;
   pfi->adios2 = state;
-
-  state->adios = adios2_init_serial();
-  if (state->adios==NULL) {
-    gaprnt(0,"BP5 Open Error: adios2_init_serial failed\n");
-    gaadios_close(pfi);
-    return 1;
-  }
-  state->io = adios2_declare_io(state->adios,"opengrads_bp5_reader");
-  if (state->io==NULL) {
-    gaprnt(0,"BP5 Open Error: adios2_declare_io failed\n");
-    gaadios_close(pfi);
-    return 1;
-  }
-  if (ga_time_is_worker() &&
-      (adios2_set_parameter(state->io,"Threads","1")!=adios2_error_none ||
-       adios2_set_parameter(state->io,"MetadataThreads","1")!=adios2_error_none)) {
-    gaprnt(0,"BP5 Open Error: unable to set worker reader threads\n");
-    gaadios_close(pfi);
-    return 1;
-  }
-  state->engine = adios2_open(state->io,pfi->name,adios2_mode_readRandomAccess);
-  if (state->engine==NULL) {
-    snprintf(pout,1255,"BP5 Open Error: Unable to open %.1100s\n",pfi->name);
-    gaprnt(0,pout);
+  if (gaadios_start(pfi,state,!ga_time_is_worker())) {
     gaadios_close(pfi);
     return 1;
   }
@@ -1471,10 +1611,41 @@ void gaadios_close (struct gafile *pfi) {
   struct gaadios_state *state;
   state = (struct gaadios_state *)pfi->adios2;
   if (state==NULL) return;
-  if (state->engine) adios2_close(state->engine);
+  if (state->engine && !state->failed) adios2_close(state->engine);
   if (state->adios) adios2_finalize(state->adios);
   gree(state,"adios2state");
   pfi->adios2 = NULL;
+}
+
+/* The state of an open dataset, or NULL. ADIOS2 keeps a request that has
+   failed and repeats it with every later one, and when it closes the dataset.
+   Data that can be read would be out of reach, so start over after an error. */
+
+static struct gaadios_state *gaadios_ready (struct gafile *pfi) {
+  struct gaadios_state *state = (struct gaadios_state *)pfi->adios2;
+
+  if (state && state->failed) {
+    if (state->adios) adios2_finalize(state->adios);
+    gaadios_start(pfi,state,0);
+  }
+  if (state==NULL || state->engine==NULL) {
+    gaprnt(0,"BP5 I/O Error: Dataset is not open\n");
+    return NULL;
+  }
+  return state;
+}
+
+static adios2_error gaadios_get (struct gaadios_state *state, adios2_variable *variable,
+                                 void *data, adios2_mode mode) {
+  adios2_error error = adios2_get(state->engine,variable,data,mode);
+  if (error!=adios2_error_none) state->failed = 1;
+  return error;
+}
+
+static adios2_error gaadios_perform (struct gaadios_state *state) {
+  adios2_error error = adios2_perform_gets(state->engine);
+  if (error!=adios2_error_none) state->failed = 1;
+  return error;
 }
 
 gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
@@ -1492,11 +1663,8 @@ gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
   gadouble value;
   const char *name;
 
-  state = (struct gaadios_state *)pfi->adios2;
-  if (state==NULL || state->engine==NULL) {
-    gaprnt(0,"BP5 I/O Error: Dataset is not open\n");
-    return 1;
-  }
+  state = gaadios_ready(pfi);
+  if (state==NULL) return 1;
   name = gaadios_varname(pvar);
   variable = adios2_inquire_variable(state->io,name);
   if (variable==NULL) {
@@ -1575,7 +1743,7 @@ gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
     gaprnt(0,"BP5 I/O Error: Unable to allocate row buffer\n");
     return 1;
   }
-  error = adios2_get(state->engine,variable,native,adios2_mode_sync);
+  error = gaadios_get(state,variable,native,adios2_mode_sync);
   if (error!=adios2_error_none) {
     snprintf(pout,1255,"BP5 I/O Error: Read failed for variable '%s'\n",name);
     gaprnt(0,pout);
@@ -1651,11 +1819,8 @@ static gaint gaadios_plan_grid(struct gafile *pfi, struct gavar *pvar,
   idim = pgrid->idim;
   jdim = pgrid->jdim;
   if (idim>2 || jdim>2 || pfi->ppflag || pfi->tmplat || pgrid->toff) return -1;
-  state = (struct gaadios_state *)pfi->adios2;
-  if (state==NULL || state->engine==NULL) {
-    gaprnt(0,"BP5 I/O Error: Dataset is not open\n");
-    return 1;
-  }
+  state = gaadios_ready(pfi);
+  if (state==NULL) return 1;
   name = gaadios_varname(pvar);
   plan->variable = adios2_inquire_variable(state->io,name);
   rank = gaadios_rank(pvar);
@@ -1876,7 +2041,7 @@ gaint gaadios_read_zslice(struct gafile *pfi, struct gavar *pvar,
     native=galloc(bytes,"adios2slice");
     if (!native) { rc=1; break; }
     if (gaadios_plan_select(&part,t,status)!=adios2_error_none ||
-        adios2_get(state->engine,part.variable,native,adios2_mode_sync)!=adios2_error_none) {
+        gaadios_get(state,part.variable,native,adios2_mode_sync)!=adios2_error_none) {
       gree(native,"adios2slice"); rc=1; break;
     }
     for (j=jmin; j<=jmax; j++) for (i=imin; i<=imax; i++) {
@@ -1989,7 +2154,7 @@ gaint gaadios_read_zint(struct gafile *pfi, struct gavar *pvar,
     native=galloc(nvalues*type_size,"adios2zint");
     if (!native) { rc=1; break; }
     if (gaadios_plan_select(&part,t,status)!=adios2_error_none ||
-        adios2_get(state->engine,part.variable,native,adios2_mode_sync)!=adios2_error_none) {
+        gaadios_get(state,part.variable,native,adios2_mode_sync)!=adios2_error_none) {
       gree(native,"adios2zint"); rc=1; break;
     }
     lo[0]=grid->dimmin[0]; hi[0]=grid->dimmax[0];
@@ -2082,7 +2247,7 @@ gaint gaadios_read_volume(struct gafile *pfi, struct gavar *pvar,
   if (gaadios_plan_select(&plan,t,status)!=adios2_error_none) return 1;
   native=galloc(n*type_size,"adiosvolume");
   if (!native) return 1;
-  if (adios2_get(((struct gaadios_state *)pfi->adios2)->engine,plan.variable,native,adios2_mode_sync)!=adios2_error_none) {
+  if (gaadios_get((struct gaadios_state *)pfi->adios2,plan.variable,native,adios2_mode_sync)!=adios2_error_none) {
     gree(native,"adiosvolume"); return 1;
   }
   gaadios_missing_bounds(pvar,&missing);
@@ -2197,7 +2362,7 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
     gaprnt(0,"BP5 I/O Error: Unable to allocate grid buffer\n");
     return 1;
   }
-  error = adios2_get(state->engine,plan.variable,native,adios2_mode_sync);
+  error = gaadios_get(state,plan.variable,native,adios2_mode_sync);
   if (error!=adios2_error_none) {
     snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
     gaprnt(0,pout);
@@ -2259,7 +2424,7 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
       if (gaadios_plan_select(&plan,t0,1)!=adios2_error_none ||
           adios2_set_step_selection(plan.variable,(size_t)(t0-1),(size_t)n)
             !=adios2_error_none ||
-          adios2_get(state->engine,plan.variable,native,adios2_mode_sync)
+          gaadios_get(state,plan.variable,native,adios2_mode_sync)
             !=adios2_error_none) {
         snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
         gaprnt(0,pout);
@@ -2280,7 +2445,7 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
     }
     else if (status[k]>0) {
       if (gaadios_plan_select(&plan,t,status[k])!=adios2_error_none ||
-          adios2_get(state->engine,plan.variable,
+          gaadios_get(state,plan.variable,
                      native+(size_t)k*plan.nvalues*type_size,
                      adios2_mode_deferred)!=adios2_error_none) {
         snprintf(pout,1255,"BP5 I/O Error: Invalid grid selection for variable '%s'\n",name);
@@ -2292,7 +2457,7 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
   }
   /* Complete whatever was queued even after an error: the engine writes into
      these buffers when the gets are performed, so they must outlive that. */
-  if (queued && adios2_perform_gets(state->engine)!=adios2_error_none && !rc) {
+  if (queued && gaadios_perform(state)!=adios2_error_none && !rc) {
     snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
     gaprnt(0,pout);
     rc = 1;

@@ -1515,7 +1515,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   /* Set the default netcdf/hdf5 cache size to be big enough to contain 
      a global 2D grid of 8-byte data values */
   if (pfi->cachesize == (long)-1) {
-    sf = 8 * pfi->dnum[0] * pfi->dnum[1];
+    sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
     pfi->cachesize = (long)floor(sf) ;
   }
 
@@ -2126,7 +2126,15 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 
   /* Grid data */
   if (pfi->type==1) {
-    pfi->gsiz = pfi->dnum[0] * pfi->dnum[1];
+    if ((gadouble)pfi->dnum[0]*pfi->dnum[1] > 2147483647.0 && pfi->ncflg==0 && !pfi->adios2flg) {
+      /* the places of the grids in the file count from this product */
+      snprintf(pout,1255,"Open Error: A grid of %d x %d points is too large for this kind of file\n",
+	       pfi->dnum[0],pfi->dnum[1]);
+      gaprnt(0,pout);
+      err=1;
+      goto retrn;
+    }
+    pfi->gsiz = (gaint)((gadouble)pfi->dnum[0]*pfi->dnum[1] > 2147483647.0 ? 2147483647 : pfi->dnum[0]*(long)pfi->dnum[1]);
     if (pfi->ppflag) pfi->gsiz = pfi->ppisiz * pfi->ppjsiz;
     /* add the XY header/trailer to gsiz */
     if (pfi->xyhdr) {

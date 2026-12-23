@@ -1954,11 +1954,11 @@ gaint len, rc, i, cflg, pcnt;
     cflg = 0;
     len = 0;
     while (*pos) {
-      if (!cflg && (*pos==',' || (*pos==')'&&pcnt==0))) break;
+      /* a comma inside of parentheses belongs to a call within the argument */
+      if (!cflg && pcnt==0 && (*pos==',' || *pos==')')) break;
       if (!cflg) {
         if (*pos=='(') pcnt++;
         if (*pos==')') pcnt--;
-        if (pcnt<0) break;
       }
       if (*pos =='\'') {
         if (cflg==1) cflg = 0;

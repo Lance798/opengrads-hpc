@@ -12,6 +12,7 @@ void ga_time_shutdown(void);
 gaint ga_time_active_workers(void);
 gaint ga_time_is_worker(void);
 double ga_available_memory(void);
+double ga_worker_chunk_cache(void);
 gaint ga_time_worker(struct gacmn *, int);
 gaint ga_time_define(char *, struct gacmn *, gaint, gaint, gaint, gaint,
                      gaint, struct gagrid *, gadouble *, char *, gadouble);

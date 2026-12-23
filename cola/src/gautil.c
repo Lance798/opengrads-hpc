@@ -2143,22 +2143,18 @@ void gahswp (struct rpthdr *hdr) {
   gabswp((gafloat *)(&(hdr->lat)),5);
 }
 
-/* Return day of week for date/time  0=sunday, 6=saturday */
+/* Return day of week for date/time  0=sunday, 6=saturday, 7=not a date */
 
 gaint dayweek (struct dt *dtime) {
-struct dt anch;
-gaint i,j;
-  if (dtime->yr<1950 || dtime->yr>2020) return(7);
-  anch.yr = 1950;
-  anch.mo = 1;
-  anch.dy = 1;
-  anch.hr = 0;
-  anch.mn = 0;
-  i = timdif(&anch,dtime,0);
-  i = i/1440;
-  j = i/7;
-  i = i - j*7;
-  return(i);
+static const gaint shift[12] = {0,3,2,5,0,3,5,1,4,6,2,4};
+gaint yr,days;
+  if (dtime->yr<1 || dtime->mo<1 || dtime->mo>12) return(7);
+  if (mfcmn.cal365==1) {          /* no leap days: counts from a Sunday, 1jan1950 */
+    days = ((dtime->yr-1950)*365 + mnacum[dtime->mo]/1440 + dtime->dy-1)%7;
+    return(days<0 ? days+7 : days);
+  }
+  yr = dtime->yr - (dtime->mo<3 ? 1 : 0);
+  return((yr + yr/4 - yr/100 + yr/400 + shift[dtime->mo-1] + dtime->dy)%7);
 }
 
 /*

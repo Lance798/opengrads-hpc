@@ -1,0 +1,20 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Dimensions lev and time with no coordinate variables: sdfopen counts them.
+netcdf no_levels {
+dimensions:
+  time = UNLIMITED ;
+  lev = 3 ;
+  lat = 2 ;
+  lon = 3 ;
+variables:
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(time, lev, lat, lon) ;
+data:
+  lat = 10, 20 ;
+  lon = 100, 110, 120 ;
+  v = 1, 2, 3,  4, 5, 6,    11, 12, 13,  14, 15, 16,    21, 22, 23,  24, 25, 26,
+      101, 102, 103,  104, 105, 106,    111, 112, 113,  114, 115, 116,    121, 122, 123,  124, 125, 126 ;
+}

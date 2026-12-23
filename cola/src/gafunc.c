@@ -1979,7 +1979,7 @@ struct globe {
 static void globe_add (struct globe *g, struct gafile *pfi, gadouble edge, gaint axis) {
 gadouble (*ab2gr) (gadouble *, gadouble);
 gadouble (*gr2ab) (gadouble *, gadouble);
-gadouble first,last,lo,hi;
+gadouble first,last,lo,hi,a,b,box;
 gaint i;
 
   if (pfi==NULL || pfi->type==2 || pfi->type==3) return;     /* stations have no grid */
@@ -1993,19 +1993,24 @@ gaint i;
     lo = gr2ab(pfi->grvals[i],first-edge);
     hi = gr2ab(pfi->grvals[i],last+edge);
     if (i==0) {
+      a = ab2gr(pfi->abvals[0],0.0);
+      b = ab2gr(pfi->abvals[0],360.0);
       if ((pfi->type!=4 && pfi->wrap) ||                     /* DEFINE does not set wrap */
-          (ab2gr(pfi->abvals[0],0.0)>=first-1.0 && ab2gr(pfi->abvals[0],360.0)<=last+1.0)) {
+          (fabs(a-first)<=1.0 && fabs(b-last)<=1.0)) {       /* 0 to 360, one meridian twice */
         g->round++;
         continue;
       }
-      if (gr2ab(pfi->grvals[0],last+0.5)-gr2ab(pfi->grvals[0],first-0.5)>360.0001) {
-        lo = gr2ab(pfi->grvals[0],first);                    /* -180 to 180: one meridian twice */
+      a   = gr2ab(pfi->grvals[0],first-0.5);
+      b   = gr2ab(pfi->grvals[0],last+0.5);
+      box = gr2ab(pfi->grvals[0],last)-gr2ab(pfi->grvals[0],last-1.0);
+      if (b-a>360.0001 && b-a<360.0+1.5*box) {               /* the same from -180 to 180 */
+        lo = gr2ab(pfi->grvals[0],first);
         hi = lo+360.0;
       }
       g->limited++;
-    } else {
-      if (ab2gr(pfi->abvals[1],-90.0)>=first-1.0) g->pole[0] = 1;
-      if (ab2gr(pfi->abvals[1], 90.0)<=last+1.0)  g->pole[1] = 1;
+    } else {                                                 /* metres go beyond 90 */
+      if (fabs(ab2gr(pfi->abvals[1],-90.0)-first)<=1.0) g->pole[0] = 1;
+      if (fabs(ab2gr(pfi->abvals[1], 90.0)-last)<=1.0)  g->pole[1] = 1;
     }
     if (lo<g->lo[i]) g->lo[i] = lo;
     if (hi>g->hi[i]) g->hi[i] = hi;
@@ -2064,7 +2069,7 @@ gadouble lo=0.0,hi=360.0;
 
   if (g.limited && (!g.round || g.lo[0]<0.0 || g.hi[0]>360.0)) {
     pst->dmin[0] = g.lo[0];                                  /* with a grid around the globe: one turn */
-    pst->dmax[0] = (g.round || g.hi[0]>g.lo[0]+360.0) ? g.lo[0]+360.0 : g.hi[0];
+    pst->dmax[0] = g.round ? g.lo[0]+360.0 : g.hi[0];
   } else {
     pst->dmin[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],lo));
     pst->dmax[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],hi));
@@ -3414,10 +3419,12 @@ static gaint spatial_enabled(void) {
 /* Small full-plane reductions already amortize their reads. NetCDF uses the
    established per-level reader, so staging a volume adds copies there too.
    FORCE exercises these paths in numerical tests without enabling them by
-   default. Strip reductions still benefit from sections at small sizes. */
+   default. Strip reductions still benefit from sections at small sizes.
+   strips is 2 for a result with two dimensions, a level and X or Y: with one
+   position after the other, compressed NetCDF levels are unpacked for each. */
 static gaint spatial_bulk_worthwhile(struct gafile *file, size_t plane, gaint strips) {
   const char *value=getenv("GA_SPATIAL_BATCH");
-  return (value && !strcmp(value,"force")) ||
+  return (value && !strcmp(value,"force")) || (file->ncflg==1 && strips==2) ||
          ((file->adios2flg || file->ncflg==3) && (strips || plane>=262144));
 }
 #define SPATIAL_FIELDS 8
@@ -3635,6 +3642,30 @@ static gaint spatial_cross_section(struct gafunc *,struct gastat *,gaint,gaint);
 
 #define AVE_SECTION_MAX 33554432.0     /* values in one read, 256 MiB */
 
+/* An average inside of an average, over the other horizontal axis. One
+   position of the outer one after the other, it reads each level once for
+   every row, and unpacks compressed data as often; for all of them together
+   a single pass will do. Returns the inner call, its function (1 to 6), and
+   its axis. */
+static gaint reduction_call(char *,char *,struct gafunc *);
+static gaint ave_nested(char *expr, struct gastat *pst, gaint dim, gaint r,
+                        struct gafunc *call, gaint *which, gaint *axis) {
+  static const char *names[]={"ave","mean","sum","sumg","min","max",NULL};
+  static const char *axes[]={"x=","lon=","y=","lat=",NULL};
+  struct spatial_plan plan;
+  char name[9];
+  gaint i;
+  if (!reduction_call(expr,name,call) || call->argnum<3 || call->argnum>4) return 0;
+  for (i=0;names[i] && strcmp(names[i],name);i++);
+  if (!names[i]) return 0;
+  *which=i+1;
+  for (i=0;axes[i] && strncmp(axes[i],call->argpnt[1],strlen(axes[i]));i++);
+  if (!axes[i]) return 0;
+  *axis=i/2;
+  return *axis!=dim && *axis!=r && spatial_plan(call->argpnt[0],pst,&plan) && plan.count &&
+         !(plan.fixed_axes&(1<<dim)) && (r<0 || !(plan.fixed_axes&(1<<r)));
+}
+
 /* Plan a complete section before evaluating its first positions. The
    section supplies the result's metadata too: no duplicate native reads
    are needed just to discover its shape. */
@@ -3643,8 +3674,9 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   struct gastat sample=*pst;
   struct gagrid *sec;
   struct gafile *source=file;
-  gaint r=pst->idim,rc,k;
+  gaint r=pst->idim,rc,k,nested=0,which=0,axis=0;
   struct spatial_plan plan;
+  struct gafunc inner;
   gadouble length=1,lo,hi;
   /* Time and ensemble axes do not use spatial ab2gr/gr2ab callbacks.
      Keep those output axes on the position-at-a-time evaluator. */
@@ -3652,7 +3684,8 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   if (!ave_plain_var(pfc->argpnt[0],pst,NULL)) {
     source=reduction_defined(pfc->argpnt[0],pst);
     if (!source) {
-      if (!spatial_plan(pfc->argpnt[0],pst,&plan) || (plan.fixed_axes&(1<<dim))) return NULL;
+      nested=ave_nested(pfc->argpnt[0],pst,dim,r,&inner,&which,&axis);
+      if (!nested && (!spatial_plan(pfc->argpnt[0],pst,&plan) || (plan.fixed_axes&(1<<dim)))) return NULL;
       source=file;
     }
     if (source->climo || source->dnum[dim]<=1 || (r>=0 && source->dnum[r]<=1)) return NULL;
@@ -3671,7 +3704,7 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   sample.dmax[dim]=file->gr2ab[dim](file->grvals[dim],last);
   if (r<0) { sample.idim=dim; sample.jdim=-1; }
   else { sample.idim=r<dim ? r : dim; sample.jdim=r<dim ? dim : r; }
-  rc=gaexpr(pfc->argpnt[0],&sample);
+  rc=nested && r>=0 ? spatial_cross_section(&inner,&sample,which,axis) : gaexpr(pfc->argpnt[0],&sample);
   if (rc) return NULL;
   if (sample.type!=1) { gafree(&sample); return NULL; }
   sec=sample.result.pgr;
@@ -4590,7 +4623,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
   gaint d,i,k,z,count,chunk,dim,wflag=0,bounded=0,rc=-1,started=0;
   if (last<=first || first<1 || last>file->dnum[2] || shape->idim>1 || shape->jdim>=0 ||
       file->type!=1 || file->ppflag || file->idxflg || file->climo ||
-      !spatial_bulk_worthwhile(file,0,1) ||
+      !spatial_bulk_worthwhile(file,0,shape->idim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
   for (i=0;i<plan.count;i++) if (plan.fields[i].var->levels<last) return -1;
   memset(&box,0,sizeof(box)); box.pfile=file; box.undef=file->undef;
@@ -4635,7 +4668,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
       box.dimmin[4]<1 || box.dimmax[4]>file->dnum[4]) return -1;
   box.isiz=box.dimmax[0]-box.dimmin[0]+1; box.jsiz=box.dimmax[1]-box.dimmin[1]+1;
   plane=(size_t)box.isiz*box.jsiz;
-  if (!spatial_bulk_worthwhile(file,plane,family==0)) return -1;
+  if (!spatial_bulk_worthwhile(file,plane,family==0 ? (shape->idim>=0 ? 2 : 1) : 0)) return -1;
   chunk=SPATIAL_BYTES/((sizeof(*values)+1)*(plan.count+1))/plane;
   if (chunk<1) return -1;
   if (chunk>32) chunk=32;
@@ -4695,7 +4728,7 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   gaint first,last,r,rc=-1;
   size_t n;
   if (dim>1 || (pst->idim!=2 && pst->jdim!=2) || pst->idim>2 || pst->jdim>2 ||
-      !spatial_bulk_worthwhile(file,0,1) ||
+      !spatial_bulk_worthwhile(file,0,pst->idim>=0 && pst->jdim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
   gr=file->ab2gr[2](file->abvals[2],pst->dmin[2]);
   if (!isfinite(gr) || gr<1 || gr>file->dnum[2]) return -1;

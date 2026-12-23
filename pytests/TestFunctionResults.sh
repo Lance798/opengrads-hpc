@@ -13,6 +13,7 @@ launcher="${OPENGRADS_LAUNCHER:-$repo_root/opengrads}"
 test_root="$(mktemp -d /tmp/opengrads-function-results.XXXXXX)"
 trap 'rm -rf -- "$test_root"' EXIT
 cat > "$test_root/check.py" <<'PY'
+import datetime
 import math
 import os
 from pathlib import Path
@@ -200,6 +201,7 @@ class Functions(unittest.TestCase):
         """g is the globe, or the whole grid when that covers a part of the globe only."""
         self.same(show(OPEN, 'aave(u,g)')[0], show(OPEN, 'aave(u,lon=0,lon=360,lat=-90,lat=90)')[0], 9)
         grids = {'small': (24, 'linear -0.0036 0.000314812', 16, 'linear -0.0024 0.000314812'),   # a point every 35 m
+                 'metre': (24, 'linear 0 35', 16, 'linear 0 35'),
                  'africa': (41, 'linear -20 1', 21, 'linear -10 1'),
                  'east': (30, 'linear 100 1', 21, 'linear -10 1')}
         for name, (nx, x, ny, y) in grids.items():
@@ -235,6 +237,33 @@ class Functions(unittest.TestCase):
                 text = grads('open tiny.ctl\nset x 1\nset y 1\n'+commands+'\nset x 3\nset y 2\nd v+100')
                 self.assertIn('too many for', text)
                 self.assertIn('Result value = 103', text)
+
+    def test_latitudes_beyond_the_poles(self):
+        """Averages stop at 90 degrees, which OPEN says after its usual lines, where scripts look for them."""
+        for name, axis, expected in ('metres', 'linear 0 35', True), ('polar', 'linear -90 15', False), \
+                                    ('halo', 'linear -105 15', False), ('levels', 'levels -89 0 89 120 500', True):
+            ny = 5 if axis.startswith('levels') else 15 if name == 'halo' else 13
+            write_grid(name, {'x': (4, 'linear 0 35'), 'y': (ny, axis), 'z': (1, 'levels 1000'),
+                              't': (1, 'linear 00z01jan2020 1hr')}, [('v', 0)], lambda name, t, z, y, x: float(y))
+            lines = grads('open %s.ctl' % name).splitlines()
+            first = next(i for i, line in enumerate(lines) if line.startswith('Scanning'))
+            with self.subTest(grid=name):
+                self.assertTrue(lines[first+1].startswith('Data file %s.dat is open as file 1' % name), lines)
+                self.assertTrue(lines[first+6].startswith('E set to'), lines)
+                self.assertEqual(lines[first+7].startswith('Warning: latitude goes from'), expected, lines)
+
+    def test_day_of_the_week(self):
+        """The original knows the years 1950 to 2020 only."""
+        write_grid('days', {'x': (2, 'linear 0 1'), 'y': (2, 'linear 0 1'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan1850 1dy')}, [('v', 0)], lambda *place: 0.0)
+        text = (ROOT/'days.ctl').read_text()
+        (ROOT/'days.ctl').write_text(text.replace('tdef 1 ', 'tdef 150000 '))
+        chosen = random.Random(3)
+        days = [datetime.date(1850, 1, 1)+datetime.timedelta(chosen.randrange(150000)) for _ in range(20)]
+        days += [datetime.date(*day) for day in ((1900, 2, 28), (1900, 3, 1), (2000, 2, 29), (2020, 12, 31), (2021, 1, 1), (2024, 2, 29))]
+        text = grads('open days.ctl\n'+'\n'.join('set time 00z%s\nq time' % day.strftime('%d%b%Y').lower() for day in days))
+        self.assertEqual(re.findall(r'^Time = (\S+) to \S+ +(\w+) to', text, re.M),
+                         [(day.strftime('00Z%d%b%Y').upper(), day.strftime('%a')) for day in days])
 
     def test_cubic_interpolation(self):
         """lterp(...,bessel) has a cubic term, so a cubic field comes back at the points in between."""

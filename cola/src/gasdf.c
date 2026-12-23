@@ -47,10 +47,13 @@ char *gxgnam(char *) ;     /* This is also in gx.h */
 static char pout[1256];    /* Build error msgs here */
 gaint utISinit = 0 ;
 
-/* Dimension names that identify X and Y when the coordinate variable carries
+/* Dimension names that identify an axis when the coordinate variable carries
    no recognised units, axis, or standard_name, or when there is none */
 static char *sdf_xnames[] = {"x","xc","xt","xh","lon","longitude","west_east",NULL};
 static char *sdf_ynames[] = {"y","yc","yt","yh","lat","latitude","south_north",NULL};
+static char *sdf_znames[] = {"z","zc","zt","zh","lev","level","levels","plev","height","altitude","depth",
+			     "bottom_top",NULL};
+static char *sdf_tnames[] = {"time","t","times",NULL};
 
 /* GrADS's earth radius in metres. Cartesian X and Y are mapped to degrees on
    it, centred on 0, the way a descriptor for a Cartesian model writes them and
@@ -59,10 +62,11 @@ static char *sdf_ynames[] = {"y","yc","yt","yh","lat","latitude","south_north",N
 #define SDF_EARTH_RADIUS 6.37e6
 
 /* Returns the id of the first dimension named in names (case-insensitive) and
-   sets *coord to its coordinate variable, or NULL when it has none.
-   Returns -1 when none of the names is a dimension. */
+   sets *coord to its coordinate variable, or NULL when it has none with
+   values that differ. Returns -1 when none of the names is a dimension. */
 static gaint sdf_named_axis(struct gafile *pfi, char **names, struct gavar **coord) {
   struct gavar *var;
+  gadouble first,second;
   gaint i,j;
 
   *coord = NULL;
@@ -70,14 +74,31 @@ static gaint sdf_named_axis(struct gafile *pfi, char **names, struct gavar **coo
     for (i=0; i<pfi->nsdfdims; i++) {
       if (strcasecmp(pfi->sdfdimnam[i], names[j])) continue;
       var = find_var(pfi, pfi->sdfdimnam[i]);
-      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdimids[i]) *coord = var;
+      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdimids[i] &&
+	  read_one_dimension(pfi, var, 0, 1, &first)!=Failure &&
+	  (pfi->sdfdimsiz[i]<2 ||
+	   (read_one_dimension(pfi, var, 1, 1, &second)!=Failure && first!=second))) *coord = var;
       return pfi->sdfdimids[i];
     }
   }
   return -1;
 }
 
-/* Sets up an X or Y axis the file gives no values for. With a dimension
+/* The dimension that counts the times of a file without a time coordinate:
+   one with such a name, else the one that can grow. -1 if there is none. */
+static gaint sdf_time_axis(struct gafile *pfi, gaint xdimid, gaint ydimid, gaint zdimid) {
+  struct gavar *var;
+  gaint dimid;
+
+  dimid = sdf_named_axis(pfi, sdf_tnames, &var);
+#if USENETCDF==1
+  if (dimid<0 && pfi->ncflg==1 && nc_inq_unlimdim(pfi->ncid, &dimid)!=NC_NOERR) dimid = -1;
+#endif
+  if (dimid==xdimid || dimid==ydimid || dimid==zdimid) dimid = -1;
+  return dimid;
+}
+
+/* Sets up an X, Y, or Z axis the file gives no values for. With a dimension
    (dimid >= 0) the axis counts its grid points, 1 to the dimension size;
    without one it is a single point at 0, the equivalent of "xdef 1 linear 0 1",
    so data with no X (a zonal mean, a y-z section) or no Y still opens. */
@@ -86,7 +107,7 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
   gaint i,size;
   char *axis,*name=NULL;
 
-  axis = (dim==XINDEX) ? "X" : "Y";
+  axis = (dim==XINDEX) ? "X" : (dim==YINDEX ? "Y" : "Z");
   size = 1;
   first = 0.0;
   if (dimid >= 0) {
@@ -124,7 +145,7 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
     snprintf(pout,1255,"SDF file has no %s coordinate -- %s is a single point, as with %sDEF 1 LINEAR 0 1.\n",
 	     axis,axis,axis);
   }
-  gaprnt(2,pout);
+  gaopnote(pout);
   return Success;
 }
 
@@ -267,9 +288,9 @@ static void sdf_check_times(struct gafile *pfi, struct gavar *Tcoord, utUnit *ti
     gat2ch(&label, 5, chl, 24);
     gat2ch(&real, 5, chr, 24);
     snprintf(pout,1255,"Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.\n");
-    gaprnt(1,pout);
+    gaopnote(pout);
     snprintf(pout,1255,"  t=%d is labelled %s, but is %s in the file. Select times with t=, not time=.\n",i+1,chl,chr);
-    gaprnt(1,pout);
+    gaopnote(pout);
     break;
   }
   mfcmn.cal365 = savcal;
@@ -331,6 +352,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
     gaprnt (0,"sdfopen: Memory Allocation Error (getpfi failed)\n");
     return Failure;
   }
+  gaopnotes(NULL);
   getwrd(pathname, args, 4095) ;
   gaprnt (2, "Scanning self-describing file:  ");
   gaprnt (2, pathname);
@@ -392,6 +414,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
+  gaopnotes(pfi);
   freeparms(&parms);
   return Success;
 }
@@ -406,7 +429,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
 gaint gaxdfopen (char *args, struct gacmn *pcm) {
   struct gafile *pfi, *pfio;
   gaint rc, idummy,len ;
-  char pathname[256];
+  char pathname[4096];
   char *fileone;
   struct dt tdefi;
   gaint flag;
@@ -418,7 +441,8 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
     gaprnt (0,"xdfopen: Memory Allocation Error (getpfi failed)\n");
     return Failure;
   }
-  getwrd(pathname, args, 255) ;
+  gaopnotes(NULL);
+  getwrd(pathname, args, 4095) ;
   gaprnt (2, "Scanning Descriptor File:  ");
   gaprnt (2, pathname);
   gaprnt (2, "\n");
@@ -511,6 +535,7 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
+  gaopnotes(pfi);
   freeparms(&parms);
   return Success;
 }
@@ -534,7 +559,7 @@ gaint len,noname,notinit,nolength;
 gaint i,j,c,rc,flag,fwflg,numdvars,e,t;
 gaint iyr,imo,idy,ihr,imn,isec,ispress,isDatavar ;
 gaint xdimid,ydimid,zdimid,tdimid,edimid ;
-gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,xcart,ycart;
+gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,zbare=-1,tbare=-1,xcart,ycart;
 char *ch,*utname,*pos=NULL,*pos1=NULL,*pos2=NULL; 
 char *time_units=NULL,*trunc_units=NULL,*temp_str ;
 utUnit timeunit ;
@@ -814,7 +839,7 @@ utUnit timeunit ;
   if (xcart || ycart) {
     snprintf(pout,1255,"%s Cartesian; mapped to degrees on GrADS's %g km sphere, centred on 0, as a descriptor for a Cartesian model writes them.\n",
 	     (xcart && ycart) ? "X and Y are" : (xcart ? "X is" : "Y is"), SDF_EARTH_RADIUS/1000.0);
-    gaprnt(2,pout);
+    gaopnote(pout);
   }
 
   /* Set up the Z coordinate */
@@ -822,6 +847,14 @@ utUnit timeunit ;
     /* find a Z axis */
     if (parms.zsrch) {
       (void) findZ(pfi, &Zcoord, &ispress, xdimid, ydimid);
+      if (!Zcoord) {
+	/* as for X and Y: by dimension name */
+	zbare = sdf_named_axis(pfi, sdf_znames, &Zcoord);
+	if (zbare>=0 && (zbare==xdimid || zbare==ydimid)) {
+	  zbare = -1;
+	  Zcoord = NULL;
+	}
+      }
     }
     else {
       /* find the axis named in the descriptor file */
@@ -832,7 +865,10 @@ utUnit timeunit ;
 	return Failure ;
       }
     }
-    if (!Zcoord) {
+    if (!Zcoord && zbare>=0) {
+      if (sdf_index_axis(pfi, ZINDEX, zbare) == Failure) return Failure;
+    }
+    else if (!Zcoord) {
       /* set up a dummy zaxis; the equivalent of "zdef 1 linear 0 1" */
       pfi->dnum[ZINDEX] = 1 ;
       sz = sizeof(gadouble)*6;
@@ -910,7 +946,7 @@ utUnit timeunit ;
     if (Zcoord) {
       zdimid = find_dim(pfi, Zcoord->longnm) ;
     } else {
-      zdimid = -1 ;
+      zdimid = zbare ;
     }
   }
 
@@ -932,6 +968,7 @@ utUnit timeunit ;
     if (!Tcoord) {
       /* initialize a dummy time coordinate */
       pfi->dnum[TINDEX] = 1 ;
+      if (parms.tsrch) tbare = sdf_time_axis(pfi, xdimid, ydimid, zdimid);
       sz = sizeof(gadouble)*8;
       if ((tvals = (gadouble *) galloc(sz,"tvals1")) == NULL) {
 	gaprnt(0, "gadsdf: memory allocation failed for dummy time coordinate info.\n") ;
@@ -948,7 +985,17 @@ utUnit timeunit ;
       pfi->grvals[TINDEX] = tvals ;
       pfi->abvals[TINDEX] = tvals ;
       pfi->linear[TINDEX] = 1 ;
-      gaprnt(2, "SDF file has no discernable time coordinate -- using default values.\n") ;
+      if (tbare>=0) {
+	for (i=0; i<pfi->nsdfdims; i++) {
+	  if (pfi->sdfdimids[i]!=tbare) continue;
+	  if (pfi->sdfdimsiz[i]>1) pfi->dnum[TINDEX] = pfi->sdfdimsiz[i];
+	  tvals[0] = 2000.0;         /* as bpopen labels them */
+	  snprintf(pout,1255,"SDF file has no time values for dimension %.60s -- T counts its steps, 1 to %d, labelled in 1-minute intervals from 00Z01JAN2000.\n",
+		   pfi->sdfdimnam[i],pfi->dnum[TINDEX]);
+	  gaopnote(pout);
+	}
+      }
+      else gaprnt(2, "SDF file has no discernable time coordinate -- using default values.\n") ;
     }
     else {
       /* GrADS has the standard calendar and a 365-day one */
@@ -1299,7 +1346,7 @@ utUnit timeunit ;
     if (Tcoord) {
       tdimid = find_dim(pfi, Tcoord->longnm) ;
     } else {
-      tdimid = -1 ;
+      tdimid = tbare ;
     }
   }
 
@@ -1652,11 +1699,11 @@ utUnit timeunit ;
   /* Set the default netcdf/hdf5 cache size to be big enough to contain 
      a global 2D grid of 8-byte data values */
   if (pfi->cachesize == (long)-1) {
-    sf = 8 * pfi->dnum[0] * pfi->dnum[1];
+    sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
     pfi->cachesize = (long)floor(sf) ;
   }
 
-  if (pfi->calendar == 1) gaprnt(2,"The time axis uses the 365-day calendar.\n");
+  if (pfi->calendar == 1) gaopnote("The time axis uses the 365-day calendar.\n");
 
   return Success;
 
