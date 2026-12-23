@@ -90,7 +90,7 @@ gaint ga_time_is_worker(void) { return time_child; }
 /* Linux's free-page count excludes reclaimable file cache. Use the kernel's
    available-memory estimate so warm input files do not artificially shrink
    worker pools. Keep the conservative free-page fallback on other hosts. */
-static double time_available_memory(void) {
+double ga_available_memory(void) {
 #ifdef __linux__
   FILE *file=fopen("/proc/meminfo","r");char line[256];unsigned long long kib;
   if(file) {
@@ -618,7 +618,7 @@ void ga_time_prepare_worker(void) {
 }
 
 static int time_workers(struct time_config *c,int nt,double *workspace,double *budget) {
-  double available=8.0*1024*1024*1024,memory=time_available_memory()/4,per;
+  double available=8.0*1024*1024*1024,memory=ga_available_memory()/4,per;
   int n=ga_omp_get_threads();const char *v=getenv("GA_TIME_WORKERS");
   if(time_child)return 0;
   if(!time_executable[0]) { ga_perf_note("worker executable unavailable");return 0; }
@@ -854,7 +854,7 @@ gaint ga_time_can_read(struct gafile *file) {
 gadouble ga_time_batch_bytes(struct gafile *file) {
   double bytes=64.0*1024*1024;
   if(ga_time_can_read(file)) {
-    double memory=time_available_memory()/4;
+    double memory=ga_available_memory()/4;
     bytes=8.0*1024*1024*ga_omp_get_threads();
     if(bytes<64.0*1024*1024)bytes=64.0*1024*1024;
     if(bytes>1024.0*1024*1024)bytes=1024.0*1024*1024;

@@ -339,6 +339,22 @@ size_t pos=0;
    structure is passed to this routine.  The storage for the
    grid is obtained and the grid is filled with data.                 */
 
+/* A request for more points than an int counts, or than fit in memory, ends
+   with a message. The range of the dimensions does not suit the file then:
+   all longitudes and latitudes are 6x10^11 points for a model with a point
+   every 35 m. */
+static gaint gagsize (gadouble ni, gadouble nj, gaint nx, gaint ny) {
+gadouble n = ni*nj;
+  if (n<=(gadouble)INT_MAX &&
+      (n<1e8 || n*(sizeof(gadouble)+sizeof(char))<=ga_available_memory())) return (0);
+  snprintf(pout,1255,"Data Request Error:  The range has %.0f x %.0f grid points, too many for %s\n",
+           ni,nj, n<=(gadouble)INT_MAX ? "the memory of this computer" : "a grid");
+  gaprnt (0,pout);
+  snprintf(pout,1255,"  The file has %d x %d points in longitude and latitude.\n",nx,ny);
+  gaprnt (0,pout);
+  return (1);
+}
+
 gaint gaggrd (struct gagrid *pgrid) {
   gadouble *gr;
   char *gru;
@@ -397,6 +413,9 @@ gaint gaggrd (struct gagrid *pgrid) {
   /* Calc sizes and get storage for the grid */
   id = pgr->idim;
   jd = pgr->jdim;
+  pgr->isiz = pgr->jsiz = 1;
+  if (gagsize (id>-1 ? (gadouble)pgr->dimmax[id]-pgr->dimmin[id]+1 : 1,
+               jd>-1 ? (gadouble)pgr->dimmax[jd]-pgr->dimmin[jd]+1 : 1, pfi->dnum[0], pfi->dnum[1])) return (1);
   if (id > -1)  pgr->isiz = pgr->dimmax[id] - pgr->dimmin[id] + 1;
   else pgr->isiz = 1;
   if (jd > -1)  pgr->jsiz = pgr->dimmax[jd] - pgr->dimmin[jd] + 1;
@@ -2352,6 +2371,7 @@ size_t sz;
 
   pgr->isiz = 1;
   pgr->jsiz = 1;
+  if (gagsize (id>-1 ? 1.0 + d1max - d1min : 1, jd>-1 ? 1.0 + d2max - d2min : 1, pfi->dnum[0], pfi->dnum[1])) return (2);
   if (id>-1) pgr->isiz = 1 + d1max - d1min;
   if (jd>-1) pgr->jsiz = 1 + d2max - d2min;
   siz = pgr->isiz * pgr->jsiz;

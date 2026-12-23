@@ -196,6 +196,46 @@ class Functions(unittest.TestCase):
         self.same(got[2]+got[3], [5, 7])
         self.same(got[4], got[5])
 
+    def test_global_area(self):
+        """g is the globe, or the whole grid when that covers a part of the globe only."""
+        self.same(show(OPEN, 'aave(u,g)')[0], show(OPEN, 'aave(u,lon=0,lon=360,lat=-90,lat=90)')[0], 9)
+        grids = {'small': (24, 'linear -0.0036 0.000314812', 16, 'linear -0.0024 0.000314812'),   # a point every 35 m
+                 'africa': (41, 'linear -20 1', 21, 'linear -10 1'),
+                 'east': (30, 'linear 100 1', 21, 'linear -10 1')}
+        for name, (nx, x, ny, y) in grids.items():
+            write_grid(name, {'x': (nx, x), 'y': (ny, y), 'z': (3, 'levels 1000 850 700'),
+                              't': (3, 'linear 00z01jan2020 1hr')}, [('v', 3), ('w', 0)], lambda variable, t, z, y, x: float(x+2*y))
+            whole = 'x=1,x=%d,y=1,y=%d' % (nx, ny)
+            functions = ['aave', 'amean', 'asum', 'asumg', 'atot', 'amin', 'amax', 'amaxlocx', 'amaxlocy']
+            for setup, expressions in ([], ['v', 'v*w+1', '3']), (['define d=v*2'], ['d', 'd-v']), \
+                                      (['set x 1', 'define d=ave(v,x=1,x=%d)' % nx], ['d']), \
+                                      (['set y 1', 'define d=v'], ['d']):
+                for expression in expressions:
+                    with self.subTest(grid=name, expression=expression):
+                        got = show(['open %s.ctl' % name]+setup+['set x 1', 'set y 1'],
+                                   *['%s(%s,%s)' % (f, expression, region) for region in ('g', whole) for f in functions])
+                        self.assertTrue(all(isinstance(result, list) for result in got), got)
+                        half = len(functions)
+                        self.same([result[0] for result in got[:half]], [result[0] for result in got[half:]], 9)
+        # The date line at both ends, and the area that another open file needs
+        write_grid('dateline', {'x': (361, 'linear -180 1'), 'y': (3, 'linear -1 1'), 'z': (1, 'levels 1000'),
+                                't': (1, 'linear 00z01jan2020 1hr')}, [('v', 0)], lambda name, t, z, y, x: x-180.0)
+        self.same(show(['open dateline.ctl'], 'amean(v,g)', 'amin(v,g)')[0], [0])
+        self.same(show(['open small.ctl', 'open globe.ctl'], 'aave(u.2,g)')[0], show(OPEN, 'aave(u,g)')[0])
+
+    def test_areas_that_are_too_large(self):
+        """All longitudes of a grid with a point every 35 m are 10^11 points: refused, not a crash."""
+        write_grid('tiny', {'x': (24, 'linear -0.0036 0.000314812'), 'y': (16, 'linear -0.0024 0.000314812'),
+                            'z': (1, 'levels 1000'), 't': (2, 'linear 00z01jan2020 1hr')}, [('v', 0)],
+                   lambda name, t, z, y, x: float(x+y))
+        for commands in 'd aave(v,lon=0,lon=360,lat=-90,lat=90)', 'set lon 0 360\nset lat -90 90\nd v', \
+                        'set lon 0 360\nset lat -90 90\ndefine q=v', 'set lon 0 360\nset lat -90 90\nd lon', \
+                        'd amax(v,lon=-1e9,lon=1e9,lat=-90,lat=90)', 'set x -900000000 900000000\nset y 1 16\nd v':
+            with self.subTest(commands=commands):
+                text = grads('open tiny.ctl\nset x 1\nset y 1\n'+commands+'\nset x 3\nset y 2\nd v+100')
+                self.assertIn('too many for', text)
+                self.assertIn('Result value = 103', text)
+
     def test_cubic_interpolation(self):
         """lterp(...,bessel) has a cubic term, so a cubic field comes back at the points in between."""
         write_grid('fine', {'x': (45, 'linear 0 7.5'), 'y': (NY, 'linear -90 30'), 'z': (1, 'levels 1000'),

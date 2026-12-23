@@ -1024,6 +1024,11 @@ size_t sz;
     if (i==pst->idim || i==pst->jdim) {
       dmin[i] = floor(dmin[i]+0.0001);
       dmax[i] = ceil(dmax[i]-0.0001);
+      if (dmin[i]<-1e9 || dmax[i]>1e9) {      /* they become ints */
+        snprintf(pout,1255,"Data Request Error:  The range of dimension %i has %g grid points, too many for a grid\n",i,dmax[i]-dmin[i]+1);
+        gaprnt (0,pout);
+        return (NULL);
+      }
       if (dmax[i]<=dmin[i]) {
         gaprnt (0,"Data Request Error: Invalid grid coordinates\n");
         snprintf(pout,1255,"  Varying dimension %i decreases: %g to %g\n",i,dmin[i],dmax[i]);
@@ -1181,6 +1186,7 @@ size_t sz;
     pgr->jlinr  = pfi->linear[jdim];
   }
   pgr->grid = NULL;
+  pgr->umask = NULL;
 
   if (pfi && pvar && pfi->ppflag && pfi->ppwrot && pvar->vecpair>0) {
     pgr2 = NULL; 

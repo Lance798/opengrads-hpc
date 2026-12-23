@@ -1323,12 +1323,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 32) {
+  if (istrt<0 || istrt+num > 32) {
     gaprnt (0,"Open Error: Invalid MOM32 scaling.\n");
     gaprnt (0,"  Maximum 32 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gamo32");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: MOM32 Grid Scaling\n");
@@ -1349,12 +1349,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 102) {
+  if (istrt<0 || istrt+num > 102) {
     gaprnt (0,"Open Error: Invalid GAUSR40 scaling.\n");
     gaprnt (0,"  Maximum 102 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gagaus");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1375,12 +1375,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 80) {
+  if (istrt<0 || istrt+num > 80) {
     gaprnt (0,"Open Error: Invalid GAUSR30 scaling.\n");
     gaprnt (0,"  Maximum 80 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags30");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1401,12 +1401,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 52) {
+  if (istrt<0 || istrt+num > 52) {
     gaprnt (0,"Open Error: Invalid GAUSR20 scaling.\n");
     gaprnt (0,"  Maximum 52 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags20");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1427,12 +1427,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 40) {
+  if (istrt<0 || istrt+num > 40) {
     gaprnt (0,"Open Error: Invalid GAUSR15 scaling.\n");
     gaprnt (0,"  Maximum 40 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags15");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1454,12 +1454,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 94) {
+  if (istrt<0 || istrt+num > 94) {
     gaprnt (0,"Open Error: Invalid GAUST62 scaling.\n");
     gaprnt (0,"  Maximum 94 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gagst62");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");

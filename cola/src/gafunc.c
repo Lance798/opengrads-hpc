@@ -1958,6 +1958,126 @@ static char doaave_stride(struct gagrid *, gadouble, gadouble, gadouble, gadoubl
                            gaint, size_t, gadouble *);
 static gaint aave_defined(char *,struct gastat *,gaint,gadouble *,char *);
 
+/* "g" in the area functions. On grids that go around the globe it is
+   longitude 0 to 360 and latitude -90 to 90. A grid of a limited area is on
+   the globe as a whole, so there it is every grid box that the grid has:
+   its longitudes may be negative, and with a point every 35 m it takes
+   6x10^11 points to fill the globe. The grids are those of the files and
+   defined variables that the expression reads; outside of them all data is
+   missing. */
+
+struct globe {
+  gadouble lo[2],hi[2];         /* longitude and latitude of the limited grids */
+  gaint limited,round;          /* grids of a limited area in longitude, and others */
+  gaint pole[2];                /* a grid reaches the South Pole, the North Pole */
+};
+
+/* Add the grid of one file, or its longitudes (axis 0) or latitudes (axis 1)
+   only. edge is 0.5 for the edges of the outer boxes, or 0 for the outer
+   points. */
+
+static void globe_add (struct globe *g, struct gafile *pfi, gadouble edge, gaint axis) {
+gadouble (*ab2gr) (gadouble *, gadouble);
+gadouble (*gr2ab) (gadouble *, gadouble);
+gadouble first,last,lo,hi;
+gaint i;
+
+  if (pfi==NULL || pfi->type==2 || pfi->type==3) return;     /* stations have no grid */
+  for (i=0; i<2; i++) {
+    if (axis>=0 && i!=axis) continue;
+    if (pfi->type==4 && pfi->dnum[i]==1) continue;           /* fixed in a defined variable */
+    ab2gr = pfi->ab2gr[i];
+    gr2ab = pfi->gr2ab[i];
+    first = pfi->dimoff[i]+1.0;
+    last  = pfi->dimoff[i]+pfi->dnum[i];
+    lo = gr2ab(pfi->grvals[i],first-edge);
+    hi = gr2ab(pfi->grvals[i],last+edge);
+    if (i==0) {
+      if ((pfi->type!=4 && pfi->wrap) ||                     /* DEFINE does not set wrap */
+          (ab2gr(pfi->abvals[0],0.0)>=first-1.0 && ab2gr(pfi->abvals[0],360.0)<=last+1.0)) {
+        g->round++;
+        continue;
+      }
+      if (gr2ab(pfi->grvals[0],last+0.5)-gr2ab(pfi->grvals[0],first-0.5)>360.0001) {
+        lo = gr2ab(pfi->grvals[0],first);                    /* -180 to 180: one meridian twice */
+        hi = lo+360.0;
+      }
+      g->limited++;
+    } else {
+      if (ab2gr(pfi->abvals[1],-90.0)>=first-1.0) g->pole[0] = 1;
+      if (ab2gr(pfi->abvals[1], 90.0)<=last+1.0)  g->pole[1] = 1;
+    }
+    if (lo<g->lo[i]) g->lo[i] = lo;
+    if (hi>g->hi[i]) g->hi[i] = hi;
+  }
+}
+
+/* Add the grids that an expression reads, by the names in it: th, th.2,
+   qv.3*rhobar.4, or a defined variable. */
+
+static void globe_scan (struct globe *g, const char *ch, struct gastat *pst, gadouble edge) {
+struct gafile *pfi;
+struct gavar *pvar;
+char name[20];
+gaint i,num;
+
+  while (*ch) {
+    if ((*ch>='0' && *ch<='9') || *ch=='.') {                /* a number, 1.5e-3 */
+      while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
+      if (*ch=='e') ch++;
+      continue;
+    }
+    if (*ch<'a' || *ch>'z') { ch++; continue; }
+    for (i=0; (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_'; ch++) {
+      if (i<(gaint)sizeof(name)-1) name[i++] = *ch;
+    }
+    name[i] = '\0';
+    if (*ch=='.') {
+      num = 0;
+      for (ch++; *ch>='0' && *ch<='9'; ch++) if (num<100000) num = num*10+(*ch-'0');
+      pfi = pst->pfi1;
+      for (i=1; i<num && pfi!=NULL; i++) pfi = pfi->pforw;
+    } else {
+      pfi = getdfn(name,pst);
+      if (pfi==NULL && pst->pfid!=NULL) {
+        pvar = pst->pfid->pvar1;
+        for (i=0; i<pst->pfid->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
+        if (i<pst->pfid->vnum) pfi = pst->pfid;
+      }
+    }
+    globe_add (g,pfi,edge,-1);
+  }
+}
+
+/* Set the limits of pst to the region that "g" is for one or two expressions. */
+
+static void globe_limits (const char *exp1, const char *exp2, struct gastat *pst, gadouble edge) {
+struct gafile *pfi=pst->pfid;
+struct globe g = {{1e30,1e30},{-1e30,-1e30},0,0,{0,0}};
+gadouble lo=0.0,hi=360.0;
+
+  globe_scan (&g,exp1,pst,edge);
+  if (exp2!=NULL) globe_scan (&g,exp2,pst,edge);
+  /* Constants, lon, lat, and what was defined at one longitude or latitude */
+  if (!g.limited && !g.round) globe_add (&g,pfi,edge,0);
+  if (g.lo[1]>1e29) globe_add (&g,pfi,edge,1);
+
+  if (g.limited && (!g.round || g.lo[0]<0.0 || g.hi[0]>360.0)) {
+    pst->dmin[0] = g.lo[0];                                  /* with a grid around the globe: one turn */
+    pst->dmax[0] = (g.round || g.hi[0]>g.lo[0]+360.0) ? g.lo[0]+360.0 : g.hi[0];
+  } else {
+    pst->dmin[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],lo));
+    pst->dmax[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],hi));
+  }
+  lo = -90.0; hi = 90.0;
+  if (g.pole[0]) lo = pfi->gr2ab[1](pfi->grvals[1],pfi->ab2gr[1](pfi->abvals[1],lo));
+  else lo = g.lo[1];
+  if (g.pole[1]) hi = pfi->gr2ab[1](pfi->grvals[1],pfi->ab2gr[1](pfi->abvals[1],hi));
+  else hi = g.hi[1];
+  pst->dmin[1] = lo;
+  pst->dmax[1] = hi;
+}
+
 gaint aave (struct gafunc *pfc, struct gastat *pst, int sel) {
 gadouble (*iconv) (gadouble *, gadouble);
 gadouble (*jconv) (gadouble *, gadouble);
@@ -1991,18 +2111,7 @@ char *ch,*fnam,resu;
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x1 = x1 - 0.5;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x2 = x2 + 0.5;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y1 = y1 - 0.5;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y2 = y2 + 0.5;
+    globe_limits (pfc->argpnt[0],NULL,pst, sel==4 ? 0.0 : 0.5);
   } else {
     pfi = pst->pfid;
     ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
@@ -2017,16 +2126,15 @@ char *ch,*fnam,resu;
     ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
     if (!wflag && sel!=4) y2 = y2 + 0.5;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grid */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
-
   pst->idim = 0;
   pst->jdim = 1;
 
@@ -2159,14 +2267,7 @@ gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
+    globe_limits (pfc->argpnt[0],NULL,pst,0.0);
   } else {
     pfi = pst->pfid;
     ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
@@ -2177,16 +2278,15 @@ gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
     if (ch==NULL || dim!=1) goto err1;
     ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grid */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
-
   pst->idim = 0;
   pst->jdim = 1;
 
@@ -2293,18 +2393,7 @@ size_t sz;
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x1 = x1 - 0.5;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x2 = x2 + 0.5;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y1 = y1 - 0.5;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y2 = y2 + 0.5;
+    globe_limits (pfc->argpnt[0],pfc->argpnt[1],pst,0.5);
   } else {
     ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x1, 1, &wflag);
     if (ch==NULL || dim!=0) goto err1;
@@ -2318,15 +2407,15 @@ size_t sz;
     ch = dimprs (pfc->argpnt[5], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
     if (!wflag) y2 = y2 + 0.5;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grids */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
   pst->idim = 0;
   pst->jdim = 1;
   pst2 = *pst;

@@ -43,6 +43,12 @@ Results that were wrong without a message:
 - `1dy` as the time increment of `ave`, `mean`, `sum`, `min`, `max`, and
   `stnave` counted 1140 minutes instead of 1440. An average every day of
   hourly data took every 19th hour. `24hr` was right.
+- `g` in the area functions, as in `aave(x,g)` and `asum(x,g)`, stood for
+  longitude 0 to 360. On a grid of a limited area with negative longitudes
+  that was the eastern part only: half of a model domain centred on 0, or of
+  a globe from -180 to 180 with both ends. `g` is now every grid box of such
+  a grid. On other grids nothing changes, except that the first column of a
+  limited area that starts at longitude 0 counts in full.
 - `amin`, `amax`, and their `loc` functions included one more row and column
   on each side when the box was given as `x=`, `y=`.
 - `sumg` with a missing second value, `hdivg` next to missing data, `s2g1d`,
@@ -80,10 +86,16 @@ Crashes, and commands that never came back:
 - A command over 1023 characters typed or pasted at the prompt overwrote other
   data; the limit is now 8191, and a longer one is refused. With `-E`, the end
   of the input was not noticed on aarch64.
+- `asum(x,g)` and the other area functions with `g`, for a grid in steps of
+  metres: with a point every 35 m the globe has 6x10^11 points. A request of
+  that size in any other form, as `set lon 0 360` for such a file, now ends
+  with a message instead of the program.
 - Titles and labels over 250 characters, function arguments over 1000
   characters, `vint` with a constant surface pressure or a top within the
   lowest layer, grid functions while the default file holds station data,
   `define` with `set looping on`, and `set gxout imap` without a window.
+- Descriptors with a Gaussian `YDEF` that starts at row 0 or below, and
+  `define` with any Gaussian `YDEF`, which read past the table of latitudes.
 - Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
   type, or with a blank inside a `VECTORPAIRS` pair, as in `u, v`.
 - `set sdfattr` with a value over 511 characters, `set mpdset` with eight map
