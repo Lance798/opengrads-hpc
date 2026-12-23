@@ -5897,9 +5897,13 @@ char lab[30],olab[30],*chlb=NULL;
       else if (axis==0 && pcm->ylstr) 
         snprintf(lab,29,pcm->ylstr,v);
       else if (( axis==1 && pcm->xlabs ) || ( axis==0 && pcm->ylabs)) {
-        snprintf(lab,29,chlb,v);
-        while (*chlb) chlb++;
-        chlb++;
+        /* there may be fewer labels than places for them (set xaxis) */
+        lab[0] = '\0';
+        if (i < (axis ? pcm->ixlabs : pcm->iylabs)) {
+          snprintf(lab,29,"%s",chlb);
+          while (*chlb) chlb++;
+          chlb++;
+        }
       }
       else {
         if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
@@ -6236,11 +6240,9 @@ gaint i;
   mopt.mcol = pcm->mpcols;
   mopt.mstl = pcm->mpstls;
   mopt.mthk = pcm->mpthks;
-  i = 0;
-  while (pcm->mpdset[i]) {
+  for (i=0; i<8 && pcm->mpdset[i]; i++) {     /* there may be all of the eight */
     mopt.mpdset = pcm->mpdset[i];
     gxdmap (&(mopt));
-    i++;
   }
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
 }

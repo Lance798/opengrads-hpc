@@ -84,7 +84,11 @@ Crashes, and commands that never came back:
   `define` with `set looping on`, and `set gxout imap` without a window.
 - Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
   type, or with a blank inside a `VECTORPAIRS` pair, as in `u, v`.
-- `set sdfattr` with a value over 511 characters.
+- `set sdfattr` with a value over 511 characters, `set mpdset` with eight map
+  sets, and `set xaxis` that asks for more labels than `set xlabs` gives.
+- `set xlab`, `ylab`, `clab`, and `prnopts` with a format that is not one for a
+  number, such as `%s`, which they now refuse; `%d` gives whole numbers.
+  Labels of `set xlabs` and `ylabs` may contain a percent sign.
 - Scripts that are empty or hold only comments, and `pull`, `if`, and `while`
   without their argument.
 - A script waiting for a click in the terminal display when its picture pane

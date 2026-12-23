@@ -5894,6 +5894,61 @@ static gaint gasetdimvalue (char *cmd, struct gafile *pfi, gaint axis,
   return 0;
 }
 
+/* A format that the user gives for a number, as in SET CLAB, made fit for the
+   double that is printed with it: %d and %i get whole numbers, and a % that
+   begins no format is a percent sign.  There may be text around it, or no
+   format at all.  Returns a copy, or NULL when it asks for more than one
+   number, or for something else: %s would look for a text in memory.  The
+   format ends with the line, or with the word if there are more arguments. */
+
+static char *ganumfmt (const char *fmt, gaint word) {
+char *copy;
+const char *ch,*end,*conv,*dig;
+gaint n=0,num=0;
+size_t siz;
+
+  end = fmt;
+  while (*end!='\0' && *end!='\n' && !(word && *end==' ')) end++;
+  copy = (char *)galloc(3*(end-fmt)+3,"numfmt");
+  if (copy==NULL) {
+    gaprnt (0,"Memory Allocation Error: format of a number\n");
+    return (NULL);
+  }
+  for (ch=fmt; ch<end; ch++) {
+    copy[n++] = *ch;
+    if (*ch!='%') continue;
+    if (*(ch+1)=='%') {
+      copy[n++] = *(++ch);
+      continue;
+    }
+    siz = strspn(ch+1,"-+ #0123456789.");               /* flags, width, precision */
+    conv = ch+1+siz+strspn(ch+1+siz,"hlLq");            /* and what to print */
+    if (conv>=end || strchr("eEfFgGaAdiuoxXcspn",*conv)==NULL) {
+      copy[n++] = '%';
+      continue;
+    }
+    for (dig=ch+1; dig<conv; dig++) if (strspn(dig,"0123456789")>3) num = 1;
+    if (num || strchr("eEfFgGaAdi",*conv)==NULL) {
+      snprintf (pout,1255,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)(end-fmt),fmt);
+      gaprnt (0,pout);
+      gree (copy,"numfmt");
+      return (NULL);
+    }
+    num = 1;
+    if (*conv=='d' || *conv=='i') siz = strcspn(ch+1,".di");
+    memcpy (copy+n,ch+1,siz);
+    n += siz;
+    if (*conv=='d' || *conv=='i') {
+      memcpy (copy+n,".0f",3);
+      n += 3;
+    }
+    else copy[n++] = *conv;
+    ch = conv;
+  }
+  copy[n] = '\0';
+  return (copy);
+}
+
 gaint gaset (char *cmd, char *com, struct gacmn *pcm) {
 struct dt tdef;
 struct gawgds *wgds;
@@ -7268,24 +7323,12 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     else {
       com = nxtwrd(com);
       com = nxtwrd(com);
-      num = 0;
-      while(*(com+num)!='\0' && *(com+num)!='\n') num++;
+      ch = ganumfmt(com,0);
+      if (ch==NULL) goto err;
       if (strng) gree(strng,"f232");
-      sz = num+2;
-      strng = (char *)galloc(sz,"clab1");
-      if (strng==NULL) {
-        gaprnt(0,"Memory Allocation Error: Set ?LAB\n");
-        goto err;
-      }
-      num = 0;
-      while(*(com+num)!='\0' && *(com+num)!='\n') {
-        *(strng+num) = *(com+num);
-        num++;
-      }
-      *(strng+num) = '\0';
-      gaprnt (2,"Substitution string is: ");
-      gaprnt (2,strng);
-      gaprnt (2,"\n");
+      strng = ch;
+      snprintf (pout,1255,"Substitution string is: %.*s\n",(gaint)strcspn(com,"\n"),com);
+      gaprnt (2,pout);
     }
     if (kwrd==32) {pcm->clstr=strng; pcm->clab=i1;}
     if (kwrd==73) {pcm->xlstr=strng; pcm->xlab=i1;}
@@ -7296,21 +7339,9 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     com = nxtwrd(com);
     com = nxtwrd(com);
-    num = 0;
-    while(*(com+num)!='\0' && *(com+num)!='\n' && *(com+num)!=' ') num++;
+    strng = ganumfmt(com,1);
+    if (strng==NULL) goto err;
     if (pcm->prstr) gree(pcm->prstr,"f233");
-    sz = num+2;
-    strng = (char *)galloc(sz,"prnopts");
-    if (strng==NULL) {
-      gaprnt(0,"Memory Allocation Error: Set PRNOPTS\n");
-      goto err;
-    }
-    num = 0;
-    while(*(com+num)!='\0' && *(com+num)!='\n' && *(com+num)!=' ') {
-      *(strng+num) = *(com+num);
-      num++;
-    }
-    *(strng+num) = '\0';
     pcm->prstr = strng;
     if ((cmd = nxtwrd (cmd)) != NULL) {
       if (intprs(cmd,&itt) == NULL ) goto err;

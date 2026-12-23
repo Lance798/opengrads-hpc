@@ -129,6 +129,26 @@ class Plots(unittest.TestCase):
         self.assertIn('Valid count = 200', text)
         self.assertTrue((deep/'plot.png').exists(), text)
 
+    def test_formats(self):
+        """A format for a number may be %d, may have text and a percent sign, and is refused when it is not one."""
+        setup = 'open grid.ctl\nset gxout print\nset x 1 4\nset y 5\n'
+        for given, line in ('%d', '-10 -8 -8 -6'), ('%5.1f', ' -9.5  -8.5  -7.5  -6.5'), ('%03d', '-10 -08 -08 -06'), \
+                           ('%g%', '-9.5% -8.5% -7.5% -6.5%'):
+            self.assertIn('\n'+line, grads(setup+'set prnopts '+given+' 4 1\nd a'), given)
+        for command in 'xlab', 'ylab', 'clab', 'prnopts':
+            for given in '%s', '%g%g', '%n', '%99999f':
+                text = grads(setup+'set '+command+' '+given+'\nset gxout contour\nset y 1 10\nd a\nq undef')
+                self.assertIn('is not a format for one number', text, command+' '+given)
+                self.assertIn('Output undef value', text, command+' '+given)
+        text = grads(setup+'set gxout contour\nset y 1 10\nset xlabs 50%|%s|%d|%n\nset clab %g m\nd a\nq undef')
+        self.assertIn('Substitution string is: %g m', text)
+        self.assertIn('Output undef value', text)
+
+    def test_more_places_than_labels(self):
+        """set xaxis may ask for more labels than set xlabs gives, and set mpdset may name eight sets."""
+        text = grads('open grid.ctl\nset xaxis 1 30 1\nset xlabs a|b\nd a\nc\nset mpdset'+' lowres'*8+'\nd a\nq undef')
+        self.assertIn('Output undef value', text)
+
     def test_no_display(self):
         """An image needs a window; without one it says so, or draws nothing, but does not hang."""
         self.assertIn('Output undef value', grads('open grid.ctl\nset gxout imap\nd a\nq undef', printing='gxdummy'))
