@@ -2880,7 +2880,8 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
             gxplot(x2,y2,2);
             gxplot(x2,y1,2);
             gxplot(x1,y1,2);
-          } else gxrecf (xz, x, y1, y2);
+          } else if (x1<x2) gxrecf (x1, x2, y1, y2);
+          else gxrecf (x2, x1, y1, y2);
         }
         gr++; gru++;
         if (flag) {
@@ -3413,6 +3414,7 @@ char *r1mask, *r2mask, *cmask=NULL;
   if (pcm->aflag != 0) {
     cmin1 = pcm->rmin;
     cmax1 = pcm->rmax;
+    cint1 = pcm->rint;
   } else {
     cint1 = 0.0;
     gacsel (pgr1->rmin,pgr1->rmax,&cint1,&cmin1,&cmax1);
@@ -3428,6 +3430,7 @@ char *r1mask, *r2mask, *cmask=NULL;
   if (pcm->aflag2 != 0) {
     cmin2 = pcm->rmin2;
     cmax2 = pcm->rmax2;
+    cint2 = pcm->rint2;
   } else {
     cint2 = 0.0;
     gacsel (pgr2->rmin,pgr2->rmax,&cint2,&cmin2,&cmax2);
@@ -3483,7 +3486,9 @@ char *r1mask, *r2mask, *cmask=NULL;
       if (drawthismark) {
 	gxconv (*r1,*r2,&x,&y,1);
 	im = pcm->cmark;
-	gxmark (im,x,y,pcm->digsiz*0.5);
+	/* a point beyond the range asked for (set vrange) is not in the plot */
+	if (x>=pcm->xsiz1-1e-6 && x<=pcm->xsiz2+1e-6 &&
+	    y>=pcm->ysiz1-1e-6 && y<=pcm->ysiz2+1e-6) gxmark (im,x,y,pcm->digsiz*0.5);
       }
     }
     r1++; r2++; r1mask++; r2mask++;
@@ -6358,7 +6363,7 @@ gaint len;
 void gaglin (gadouble *g1, gaint cols, gaint rows, 
 	     gadouble *g2, gaint exp1, gaint exp2, char *g1u, char *g2u) {
 gadouble v1,v2,xoff,yoff,x,y,xscl,yscl;
-gaint i,j,p1,p2,p3,p4,isiz,jsiz;
+gaint i,j,p1,p2,p3,p4,isiz,jsiz,ix,iy;
 
   isiz = (cols-1)*exp1+1;
   jsiz = (rows-1)*exp2+1;
@@ -6370,17 +6375,19 @@ gaint i,j,p1,p2,p3,p4,isiz,jsiz;
     y = (gadouble)j*yscl;
     if (x<0.0) x=0.0;
     if (y<0.0) y=0.0;
-    if (x>=(gadouble)cols) x=(gadouble)cols-0.001;  /* fudge the edges  */ 
-    if (y>=(gadouble)rows) y=(gadouble)rows-0.001;  /* check with bdoty */
-    p1 = (gaint)x + cols*(gaint)y;
-    p2 = p1+1;
-    p4 = p1+cols;
-    p3 = p4+1;
+    ix = (gaint)x;  if (ix>cols-2) ix = cols-2;    /* the last column and row */
+    iy = (gaint)y;  if (iy>rows-2) iy = rows-2;    /*   end the cell before   */
+    if (ix<0) ix = 0;
+    if (iy<0) iy = 0;
+    p1 = ix + cols*iy;
+    p2 = (cols>1) ? p1+1 : p1;
+    p4 = (rows>1) ? p1+cols : p1;
+    p3 = p4+(p2-p1);
     if (g1u[p1]==0 || g1u[p2]==0 || g1u[p3]==0 || g1u[p4]==0) {
       *g2u = 0;
     } else {
-      xoff = x-floor(x);
-      yoff = y-floor(y);
+      xoff = x-(gadouble)ix;
+      yoff = y-(gadouble)iy;
       v1 = g1[p1] + (g1[p2]-g1[p1])*xoff;
       v2 = g1[p4] + (g1[p3]-g1[p4])*xoff;
       *g2 = v1 + (v2-v1)*yoff;

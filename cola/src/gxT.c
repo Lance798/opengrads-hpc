@@ -2845,6 +2845,7 @@ gadouble ca,w,h,a;
 static gaint mousenext (gaint fd, gaint sin, double t, gaint *b, gaint *col, gaint *row) {
 char buf[64],c;
 gaint n=0,cb,cx,cy;
+ssize_t r;
 fd_set rd;
 struct timeval tv;
 double end;
@@ -2866,7 +2867,11 @@ double end;
       if (read(sin,&c,1)!=1 || c=='\n' || c=='\r') return (2);
       continue;
     }
-    if (!FD_ISSET(fd,&rd) || read(fd,&c,1)!=1) continue;
+    if (!FD_ISSET(fd,&rd)) continue;
+    errno = 0;
+    r = read(fd,&c,1);
+    if (r==0 || (r<0 && errno!=EAGAIN && errno!=EINTR)) return (-1);   /* the pane is gone */
+    if (r<0) { if (intr) return (-1); continue; }
     if (n==0 && c!='\033') continue;
     if (n<(gaint)sizeof(buf)-1) buf[n++] = c;
     if (n>=2 && buf[1]!='[') { n = 0; continue; }

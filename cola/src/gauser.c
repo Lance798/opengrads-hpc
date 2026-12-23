@@ -1282,7 +1282,8 @@ FILE *pdefid=NULL;
       for (pos=len; pos>=0; pos--) if (*(cc+pos)=='.') break;
       len = len-pos;
       if (pos>0) {
-	for (i=0;i<len;i++) ext[i] = *(cc+pos+i); 
+	for (i=0;i<len && i<(gaint)sizeof(ext)-1;i++) ext[i] = *(cc+pos+i);
+	ext[i] = '\0';
 	lowcas (ext);
 	if (!strncmp(ext, ".eps",4)) fmtflg = 1;
 	if (!strncmp(ext, ".ps" ,3)) fmtflg = 2;
@@ -1291,6 +1292,7 @@ FILE *pdefid=NULL;
 	if (!strncmp(ext, ".png",4)) fmtflg = 5;
 	if (!strncmp(ext, ".gif",4)) fmtflg = 6;
 	if (!strncmp(ext, ".jpg",4)) fmtflg = 7;
+	if (!strncmp(ext, ".jpeg",5)) fmtflg = 7;
       }
     }
     if (fmtflg == 0) {
@@ -1322,7 +1324,7 @@ FILE *pdefid=NULL;
     }
 
     /* vector formats ps, eps, and pdf get a 5/32" edge by default, all others have no edge */
-    if (border < 1.0) { 
+    if (border < 0.0) {
       border = 0.0;  
       if (fmtflg==1 || fmtflg==2 || fmtflg==3) border = 0.15625;
     }
@@ -1834,7 +1836,7 @@ struct gdmu dmu;
 gadouble *xy, *newxy, llinc;
 gadouble x,y,xlo,xhi,ylo,yhi,cs,swide,shite,ang;
  gaint i,cnt,newcnt,cflg,ipos,len,mk,wx,thk,col;
-char oper[12],chars[250];
+char oper[12],*chars;
 char *c1,*c2,*ccmd;
 size_t sz;
 #if USESHP==1
@@ -2431,6 +2433,11 @@ char shparg[4096];
       return (1);
     }
 
+    chars = (char *)galloc(strlen(cmd)+2,"drawchars");
+    if (chars==NULL) {
+      gaprnt (0,"DRAW error: Memory allocation error\n");
+      return (1);
+    }
     cnt = 1;
     c1 = cmd;
     c2 = chars;
@@ -2505,6 +2512,7 @@ char shparg[4096];
         ipos++;
       }
     }
+    gree(chars,"drawchars");
     return (0);
   }
   gaprnt (0,"DRAW error:  Invalid operand\n");
@@ -2518,8 +2526,8 @@ gaint gaenab (char *cmd, struct gacmn *pcm) {
 gaint rc;
 char cc[256], *ch;
 
-  for (rc=0; rc<190; rc++) cc[rc] = *(cmd+rc);
-  cc[40]='\0';
+  for (rc=0; rc<40 && *(cmd+rc); rc++) cc[rc] = *(cmd+rc);
+  cc[rc]='\0';
   lowcas (cc);
   if ((ch=nxtwrd(cc)) == NULL) {
     gaprnt (0,"ENABLE error: Missing operand\n");
@@ -2964,10 +2972,13 @@ static gaint gadef_run (char *, struct gacmn *, gaint);
 
 /* define, with its progress shown while it runs */
 gaint gadef (char *cmd, struct gacmn *pcm, gaint impf) {
-gaint lv, rc;
+gaint lv, rc, lf;
   ga_perf_start(GA_PERF_EVAL);
   lv = gaprogbeg("define", 0);
+  lf = pcm->loopflg;            /* DEFINE does its own looping */
+  pcm->loopflg = 0;
   rc = gadef_run(cmd, pcm, impf);
+  pcm->loopflg = lf;
   gaprogend(lv);
   ga_perf_stop(GA_PERF_EVAL);
   return (rc);
@@ -4837,7 +4848,7 @@ gadouble minvals[4], maxvals[4],dval;
   }
 
   else if (cmpwrd(arg,"gxout")) {
-    snprintf(pout,1255,"General = %s\n",gxout0D[pcm->gout1]);
+    snprintf(pout,1255,"General = %s\n",gxout0D[pcm->gout0>=0 && pcm->gout0<3 ? pcm->gout0 : 0]);
     gaprnt(2,pout);
     snprintf(pout,1255,"1D Graphic, 1 expr = %s\n",gxout1D[pcm->gout1]);
     gaprnt(2,pout);
@@ -6663,7 +6674,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     i2 = cmd - cmd1;
     for (i1=0; i1<itt; i1++) *(ch+i1) = *(com+i1+i2);
     /* check if user already put ".kml" onto the filename */
-    if (*(ch+itt-4)=='.' &&  *(ch+itt-3)=='k' &&  *(ch+itt-2)=='m' &&  *(ch+itt-1)=='l') {
+    if (itt>=4 && *(ch+itt-4)=='.' &&  *(ch+itt-3)=='k' &&  *(ch+itt-2)=='m' &&  *(ch+itt-1)=='l') {
       *(ch+itt)='\0';      /* make sure it is null-terminated */
       itt = itt-4;         /* shorten the length in case we need the file root for TIFF image */
     }
@@ -6736,7 +6747,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     i2 = cmd - cmd1;
     for (i1=0; i1<itt; i1++) *(ch+i1) = *(com+i1+i2);
     /* check if user already put ".tif" onto the filename */
-    if (*(ch+itt-4)=='.' &&  *(ch+itt-3)=='t' &&  *(ch+itt-2)=='i' &&  *(ch+itt-1)=='f') {
+    if (itt>=4 && *(ch+itt-4)=='.' &&  *(ch+itt-3)=='t' &&  *(ch+itt-2)=='i' &&  *(ch+itt-1)=='f') {
       *(ch+itt)='\0';      /* make sure it is null-terminated */
     }
     else {
@@ -8085,11 +8096,11 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     /* get the first ensemble name */
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     num = 1;
-    getwrd(ename1,cmd,16);
+    getwrd(ename1,cmd,15);
     /* get the second ensemble name */
     if ((cmd = nxtwrd (cmd)) != NULL) {
       num = 2;
-      getwrd(ename2,cmd,16);
+      getwrd(ename2,cmd,15);
       if (strcmp(ename1,ename2) == 0) num=1;
     }
     ens = pfi->ens1;

@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# Details of plots, printing, and messages, added in 2026. GPLv2; see COPYING.
+#
+# Each of these crashed, drew nothing, drew outside of the frame, or was
+# ignored: long titles, bars along the vertical, scatter plots with a range,
+# a page border below one inch, a file name without an extension, and long
+# messages in color.
+set -euo pipefail
+repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+build_root="${OPENGRADS_BUILD_ROOT:-$repo_root/build}"
+launcher="${OPENGRADS_LAUNCHER:-$repo_root/opengrads}"
+if ! find "$build_root/src/.libs" -maxdepth 1 \( -name 'libgxpCairo.so' -o -name 'libgxpCairo.dylib' \) \
+    -print -quit 2> /dev/null | grep -q .; then
+  printf 'SKIP: the plot checks need the Cairo printing plug-in\n'
+  exit 0
+fi
+test_root="$(mktemp -d /tmp/opengrads-plot-details.XXXXXX)"
+trap 'rm -rf -- "$test_root"' EXIT
+cat > "$test_root/check.py" <<'PY'
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import unittest
+
+LAUNCHER, BUILD = sys.argv[1:3]
+ROOT = Path(sys.argv[3])
+sys.path.insert(0, sys.argv[4])
+from vector_export import pdf_content, png_pixels
+
+NX, NY, NZ = 20, 10, 6
+values = []
+for variable in 0, 1:
+    for z in range(NZ):
+        for y in range(NY):
+            for x in range(NX):
+                values.append(float(x-9.5 if variable == 0 else (y-4.5)*2)+z*0.1)
+(ROOT/'grid.dat').write_bytes(struct.pack('<%df' % len(values), *values))
+TITLE = 'a title of three hundred letters '+'t'*260+' its end'
+(ROOT/'grid.ctl').write_text('dset ^grid.dat\noptions little_endian\nundef -9.99e8\ntitle '+TITLE+'\n'
+                             'xdef 20 linear 0 1\nydef 10 linear 0 1\nzdef 6 levels 1000 850 700 500 300 200\n'
+                             'tdef 1 linear 00z01jan2020 1hr\nvars 2\na 6 99 a\nb 6 99 b\nendvars\n')
+
+
+def grads(commands, color='0', printing='Cairo'):
+    env = dict(os.environ, OPENGRADS_BUILD_ROOT=BUILD, OPENGRADS_COLOR=color, OPENGRADS_UPDATE_CHECK='0',
+               OPENGRADS_HISTORY='0')
+    run = subprocess.run([LAUNCHER, '-bl', '-d', 'gxdummy', '-h', printing], input=(commands+'\nquit\n').encode(),
+                         cwd=str(ROOT), env=env, timeout=60, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = run.stdout.decode('latin1')
+    if run.returncode:
+        raise AssertionError('GrADS ended with %d:\n%s' % (run.returncode, text))
+    return text
+
+
+class Plots(unittest.TestCase):
+    def picture(self, name, commands):
+        """A picture at 100 pixels an inch, and the frame of the plot in pixels."""
+        text = grads('open grid.ctl\nset grads off\nset grid off\nset mpdraw off\n'+commands
+                     + '\nq gxinfo\nprintim %s.png x1100 y850 white' % name)
+        limits = [float(value) for axis in 'XY'
+                  for value in re.search(r'^%s Limits = (\S+) to (\S+)' % axis, text, re.M).groups()]
+        self.assertEqual(png_pixels(ROOT/(name+'.png'))[:2], (1100, 850))
+        pixel = png_pixels(ROOT/(name+'.png'))[2]
+        left, right = (int(round(value*100)) for value in limits[:2])
+        top, bottom = (int(round(850-value*100)) for value in reversed(limits[2:]))
+        return pixel, (left, right, top, bottom)
+
+    def test_long_titles(self):
+        words = 'word '*70
+        text = grads('open grid.ctl\nd a\ndraw title '+words+'\ndraw xlab '+words+'\ndraw ylab '+words
+                     + '\ndraw string 1 1 '+words+'\ndraw title one\\'+words+'\ngxprint long.png\nq undef')
+        self.assertIn('Output undef value', text)
+        self.assertTrue((ROOT/'long.png').exists())
+
+    def test_bars_of_a_profile(self):
+        """gxout bar with the levels varying drew the frame only."""
+        def red(kind):
+            pixel, (left, right, top, bottom) = self.picture(
+                'profile_'+kind, 'set x 3\nset y 3\nset z 1 6\nset gxout '+kind+'\nset ccolor 2\nd a*a+1')
+            return sum(pixel(x, y)[0] > 200 and pixel(x, y)[1] < 120
+                       for y in range(top, bottom+1) for x in range(left, right+1))
+        self.assertGreater(red('bar'), 2000)
+
+    def test_scatter_with_a_range(self):
+        """Points beyond the range that was asked for are not in the plot."""
+        pixel, (left, right, top, bottom) = self.picture(
+            'scatter', 'set gxout scatter\nset ccolor 2\nset cmark 3\nset vrange -4 4\nset vrange2 -4 4\nd a;b')
+        margin = 8                                     # half a mark
+        outside = inside = 0
+        for y in range(0, 850):
+            for x in range(0, 1100):
+                red, green, blue = pixel(x, y)[:3]
+                if red > 200 and green < 120 and blue < 120:
+                    if left-margin <= x <= right+margin and top-margin <= y <= bottom+margin:
+                        inside += 1
+                    else:
+                        outside += 1
+        self.assertGreater(inside, 100)
+        self.assertEqual(outside, 0)
+
+    def test_border_of_a_page(self):
+        """gxprint -e below one inch."""
+        for border in 0.2, 0.5, 1.0:
+            grads('set line 1 1 6\ndraw line 0 0 0 8.5\ngxprint border.pdf -e %g' % border)
+            content = pdf_content(ROOT/'border.pdf').decode('latin1')
+            heights = [float(y) for y in re.findall(r'-?[\d.]+ (-?[\d.]+) [ml] ', content)]
+            self.assertAlmostEqual(min(heights), 72*border, delta=1, msg='border %g' % border)
+            self.assertAlmostEqual(max(heights), 72*(8.5-border), delta=1, msg='border %g' % border)
+
+    def test_names_of_printed_files(self):
+        (ROOT/'deep.er').mkdir()
+        """The extension is looked for in the name alone, and .jpeg is .jpg."""
+        text = grads('open grid.ctl\nd a\nprintim deep.er/noextension\nq undef\ngxprint photo.jpeg\ngxprint photo.jpg')
+        first, second = text.split('Output undef value')
+        self.assertRegex(first, 'deep.er/noextension')
+        replies = [part.splitlines()[1] for part in second.split('ga-> gxprint ')[1:]]
+        self.assertEqual(replies[0], replies[1])       # Cairo writes neither, and says the same of both
+
+    def test_no_display(self):
+        """An image needs a window; without one it says so, or draws nothing, but does not hang."""
+        self.assertIn('Output undef value', grads('open grid.ctl\nset gxout imap\nd a\nq undef', printing='gxdummy'))
+
+    def test_long_messages_in_color(self):
+        for color in '0', '1', '2':
+            text = grads('open grid.ctl\nq file\nq undef', color=color)
+            self.assertIn(TITLE, text, 'color '+color)
+
+
+unittest.main(argv=['TestPlotDetails'])
+PY
+python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root" "$repo_root/pytests"
