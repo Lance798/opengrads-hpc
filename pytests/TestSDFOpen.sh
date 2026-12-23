@@ -163,5 +163,114 @@ check_text 'noleap: 365-day calendar in effect | 00Z28FEB2000 00Z01MAR2000 00Z02
 check_text 'SDF Error: this file uses the standard calendar, but the open files use the 365-day one.'
 check_text 'standard: standard calendar in effect | 00Z28FEB2000 00Z29FEB2000 00Z01MAR2000'
 
+if grep -Fq 'not evenly spaced' <<< "$output"; then
+  printf 'SDF regression test: an even time axis was called uneven.\n%s\n' "$output" >&2
+  exit 1
+fi
+
+# The number types that came with NetCDF-4, in the data, in the missing value,
+# and in "q attr"; a long list of whole numbers used to overrun its memory.
+commands="sdfopen $sdf_fixtures/netcdf4_types.nc
+q attr
+set gxout stat"
+for name in ub us ui il ul in; do
+  commands+=$'\n'"q undef"$'\n'"d $name"
+done
+output="$(printf '%s\nquit\n' "$commands" |
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1)"
+if [[ "$(grep -c '^Undef count = 1  Valid count = 5$' <<< "$output")" -ne 6 ]]; then
+  printf 'SDF regression test: a missing value was taken for data.\n%s\n' "$output" >&2
+  exit 1
+fi
+if grep -Fq 'not supported' <<< "$output"; then
+  printf 'SDF regression test: a NetCDF-4 type was not read.\n%s\n' "$output" >&2
+  exit 1
+fi
+check_text 'ub Byte list 1 2 '
+check_text 'us UInt16 _FillValue 65535'
+check_text 'us UInt16 list 40000,2'
+check_text 'ui UInt32 list 4000000000,2'
+check_text 'il Int64 list -5000000000,2'
+check_text 'ul UInt64 list 18446744073709551615,2'
+check_text 'in Int32 many 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20'
+check_text 'in String words alpha'
+check_text 'in String words beta gamma'
+
+# The same file through the HDF5 interface: "q attr" before and after data
+# were read. It used to crash before, and to find nothing after.
+if grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h" 2> /dev/null; then
+  cat > "$test_root/hdf5.ctl" <<CTL
+dset $sdf_fixtures/netcdf4_types.nc
+dtype hdf5_grid
+undef 65535 _FillValue
+xdef 3 linear 100 10
+ydef 2 linear 10 10
+zdef 1 levels 1000
+tdef 1 linear 00z01jan2020 1hr
+vars 1
+us 0 y,x us
+endvars
+CTL
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+open $test_root/hdf5.ctl
+q attr
+set gxout stat
+d us
+q attr
+quit
+GRADS_COMMANDS
+  )"
+  check_text 'Undef count = 1  Valid count = 5'
+  if [[ "$(grep -c '^us UInt16 list 40000 2' <<< "$output")" -ne 2 ]]; then
+    printf 'SDF regression test: the HDF5 attributes are not there.\n%s\n' "$output" >&2
+    exit 1
+  fi
+fi
+
+# Names of up to 256 characters, and a time axis with uneven steps, which
+# GrADS does not have: it says that its times are not the ones of the file.
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+sdfopen $sdf_fixtures/long_names.nc
+q attr
+set gxout stat
+d a_variable_name
+close 1
+sdfopen $sdf_fixtures/uneven_times.nc
+set t 3
+q time
+quit
+GRADS_COMMANDS
+)"
+check_text 'found by its long name'
+check_text 'the long attribute'
+check_text 'Undef count = 0  Valid count = 6'
+check_text 'Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.'
+check_text 't=3 is labelled 02:00Z01JAN2020, but is 05:00Z01JAN2020 in the file.'
+
+# Mistakes in a descriptor are reported; these ended GrADS: a coordinate
+# variable before DTYPE BUFR, a DTYPE without a type, and a blank in a pair.
+descriptor()
+{
+  printf '%s\n' 'dset ^absent.dat' "$@" 'undef -999' 'title mistakes' \
+    'xdef 3 linear 0 1' 'ydef 3 linear 0 1' 'zdef 1 levels 1000' 'tdef 1 linear 00z01jan2020 1hr' \
+    'vars 2' 'u 0 99 u' 'v 0 99 v' 'endvars' > "$test_root/mistakes.ctl"
+  output="$(printf 'open %s\nq undef\nquit\n' "$test_root/mistakes.ctl" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1)"
+  check_text 'Output undef value'
+}
+descriptor 'xvar lon' 'yvar lat' 'tvar hh' 'dtype bufr'
+check_text 'a DTYPE BUFR entry must come first'
+descriptor 'dtype'
+check_text 'Assuming data file type is grid'
+descriptor 'vectorpairs u, v'
+check_text 'VECTORPAIRS entry v is not a pair, such as u,v without a blank'
+
 printf 'SDF regression test passed: NetCDF sdfopen, data read, and xdfopen are available;\n'
-printf '  files without X or Y, Cartesian axes, bare dimensions, and both calendars open.\n'
+printf '  files without X or Y, Cartesian axes, bare dimensions, and both calendars open;\n'
+printf '  NetCDF-4 number types, long names, and uneven times are read or reported.\n'

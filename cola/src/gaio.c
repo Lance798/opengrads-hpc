@@ -4656,7 +4656,15 @@ gaint h5setup(void) {
 */
 
 #if USEHDF5==1
+static gaint h5opencache (gah5id, char *, hid_t *, hid_t *, long);
+
 gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
+  return (h5opencache(h5id,vname,dataspace,h5varflg,cachesf*pfi->cachesize));
+}
+
+/* cache: bytes of chunk cache, or 0 for the library default */
+
+static gaint h5opencache (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg, long cache) {
   hid_t fid,vid,plid,dsid;
   size_t nslots;
   gadouble pp;
@@ -4665,7 +4673,7 @@ gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
   plid = H5Pcreate (H5P_DATASET_ACCESS);
   nslots = 51203;
   pp = 0.75;
-  H5Pset_chunk_cache(plid, nslots, cachesf*pfi->cachesize, pp);
+  if (cache>0) H5Pset_chunk_cache(plid, nslots, cache, pp);
 
   /* now open the variable with the modified property list */
   fid = (hid_t)h5id;
@@ -5219,214 +5227,119 @@ size_t sz;
 }
 
 
+#if USENETCDF == 1
+/* Print a NetCDF attribute that holds numbers, with the name of their type.
+   Every whole number but the largest type fits in a long long.  Returns 0 for
+   a type that is not a number. */
+static gaint ncpnumbers(gaint ncid, gaint varid, char *abbrv, char *name, nc_type type, size_t n) {
+static const struct { nc_type type; const char *label; } kinds[] = {
+  {NC_BYTE,"Byte"},     {NC_UBYTE,"Byte"},   {NC_SHORT,"Int16"},   {NC_USHORT,"UInt16"},
+  {NC_INT,"Int32"},     {NC_UINT,"UInt32"},  {NC_INT64,"Int64"},   {NC_UINT64,"UInt64"},
+  {NC_FLOAT,"Float32"}, {NC_DOUBLE,"Float64"} };
+union { void *any; long long *i; unsigned long long *u; float *f; double *d; } v;
+gaint k,rc;
+size_t i;
+
+  for (k=0; k<(gaint)(sizeof(kinds)/sizeof(kinds[0])); k++) if (kinds[k].type==type) break;
+  if (k==(gaint)(sizeof(kinds)/sizeof(kinds[0]))) return(0);
+  v.any = galloc(n*8,"ncattnum");
+  if (v.any==NULL) {
+    gaprnt(0,"Memory Allocation Error: attribute values\n");
+    return(1);
+  }
+  if      (type==NC_UINT64) rc = nc_get_att_ulonglong(ncid, varid, name, v.u);
+  else if (type==NC_FLOAT)  rc = nc_get_att_float(ncid, varid, name, v.f);
+  else if (type==NC_DOUBLE) rc = nc_get_att_double(ncid, varid, name, v.d);
+  else                      rc = nc_get_att_longlong(ncid, varid, name, v.i);
+  if (rc!=NC_NOERR) {
+    snprintf(pout,1255,"Unable to read attribute %s of %s: %s\n",name,abbrv,nc_strerror(rc));
+    gaprnt(2,pout);
+  }
+  else {
+    snprintf(pout,1255,"%s %s %s ",abbrv,kinds[k].label,name);
+    gaprnt(2,pout);
+    for (i=0; i<n; i++) {
+      if      (type==NC_UINT64) snprintf(pout,1255,"%llu",v.u[i]);
+      else if (type==NC_FLOAT)  snprintf(pout,1255,"%g",v.f[i]);
+      else if (type==NC_DOUBLE) snprintf(pout,1255,"%g",v.d[i]);
+      else                      snprintf(pout,1255,"%lld",v.i[i]);
+      gaprnt(2,pout);
+      if (type==NC_BYTE || type==NC_UBYTE) gaprnt(2," ");
+      else if (i<n-1) gaprnt(2,",");
+    }
+    gaprnt(2,"\n");
+  }
+  gree(v.any,"f141");
+  return(1);
+}
+#endif
+
 /* Subroutine to print out NetCDF attributes */
 gaint ncpattrs(gaint ncid, char *varnam, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USENETCDF == 1
-gadouble *dattr_val;
-gafloat  *fattr_val;
-long   *iattr_val;
-short  *sattr_val;
-char   *cattr_val;
-char  **strattr_val;
-char   *battr_val;
-char attr_name[MAX_NC_NAME];
+char  *cattr_val;
+char **strattr_val;
+char attr_name[MAX_NC_NAME+1];
 nc_type attr_dtype;
-gaint error=0, aindx=-999, rc, i, j, varid, n_atts;
-size_t sz,asize;
+gaint aindx, rc, varid, n_atts;
+size_t i,asize;
 
-/* Get the variable id and number of attributes */
+  /* Get the variable id and number of attributes */
   if (cmpwrd("global",abbrv)) {
     varid = NC_GLOBAL;
     rc = nc_inq_natts(ncid,&n_atts);
-    if (rc != NC_NOERR) error=1;
   }
   else {
     rc = nc_inq_varid(ncid, varnam, &varid);
-    if (rc != NC_NOERR) error=1;
-    if (!error) {
-      rc = nc_inq_varnatts(ncid, varid, &n_atts);
-      if (rc != NC_NOERR) error=1;
-    }
+    if (rc == NC_NOERR) rc = nc_inq_varnatts(ncid, varid, &n_atts);
   }
+  if (rc != NC_NOERR) return(0);  /* zero attributes printed */
 
   /* Print out the header */
-  if (!error) {
-    if (hdrflg) {
-      if (n_atts > 0) {
-	snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-	gaprnt(2,pout);
-      }
-    }
+  if (hdrflg && n_atts > 0) {
+    snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
+    gaprnt(2,pout);
   }
-  else {
-    return(0);  /* zero attributes printed */
-  }
-  
-  /* Loop through list of attributes, print the name of each one */ 
-  for (aindx=0; aindx<n_atts; aindx++) {
 
-    /* Get current attribute's name */
-    if (nc_inq_attname(ncid, varid, aindx, attr_name) == -1) {
-      snprintf(pout,1255,"nc_inq_attname failed for variable %s, attribute number %d\n", abbrv, aindx);
+  /* Loop through list of attributes, print the name, type, and value of each one */
+  for (aindx=0; aindx<n_atts; aindx++) {
+    rc = nc_inq_attname(ncid, varid, aindx, attr_name);
+    if (rc == NC_NOERR) rc = nc_inq_att(ncid, varid, attr_name, &attr_dtype, &asize);
+    if (rc != NC_NOERR) {
+      snprintf(pout,1255,"Unable to retrieve attribute number %d for variable %s: %s\n",aindx,abbrv,nc_strerror(rc));
+      gaprnt(2,pout);
+      continue;
+    }
+    if (asize==0) continue;
+
+    if (attr_dtype==NC_CHAR) {
+      cattr_val = (char *)galloc(asize+1,"cattrval1");
+      if (cattr_val!=NULL && nc_get_att_text(ncid, varid, attr_name, cattr_val) == NC_NOERR) {
+        cattr_val[asize] = '\0';
+        snprintf(pout,1255,"%s String %s ",abbrv,attr_name);
+        gaprnt(2,pout);
+        prntwrap(abbrv, attr_name, cattr_val);
+      }
+      if (cattr_val!=NULL) gree(cattr_val,"f140");
+    }
+    else if (attr_dtype==NC_STRING) {
+      /* an array of strings; one line for each */
+      strattr_val = (char **)galloc(asize*sizeof(char *),"strattrval1");
+      if (strattr_val!=NULL && nc_get_att_string(ncid, varid, attr_name, strattr_val) == NC_NOERR) {
+        for (i=0; i<asize; i++) {
+          snprintf(pout,1255,"%s String %s ",abbrv,attr_name);
+          gaprnt(2,pout);
+          prntwrap(abbrv, attr_name, strattr_val[i]!=NULL ? strattr_val[i] : "");
+        }
+        nc_free_string(asize, strattr_val);
+      }
+      if (strattr_val!=NULL) gree(strattr_val,"f140a");
+    }
+    else if (!ncpnumbers(ncid, varid, abbrv, attr_name, attr_dtype, asize)) {
+      snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
       gaprnt(2,pout);
     }
-    else {
-      /* Get current attribute's data type and length */
-      if (nc_inq_att(ncid, varid, attr_name, &attr_dtype, &asize) == -1) {
-	snprintf(pout,1255,"nc_inq_att failed for variable %s, attribute number %d\n", abbrv, aindx);
-	gaprnt(2,pout);
-      }
-      else {
-        if (asize>0) {
-	  /* Retrieve and print out the attribute */
-	  switch (attr_dtype) 
-	    {
-	    case (NC_BYTE):
-	      sz = (asize+1) * sizeof (NC_BYTE);
-	      battr_val = (char *) galloc(sz,"battrval1");
-	      if (nc_get_att_schar(ncid, varid, attr_name, (signed char*)battr_val) == -1) {
-		gaprnt(2,"nc_get_att_schar failed for type NC_BYTE\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Byte "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%d ", (gaint)(battr_val[i])); 
-		  gaprnt(2,pout);
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(battr_val,"f139");
-	      break;
-	    case (NC_CHAR):
-	      sz = (asize+1) * sizeof (NC_CHAR);
-	      cattr_val = (char *) galloc(sz,"cattrval1");
-	      if (nc_get_att_text(ncid, varid, attr_name, cattr_val) == -1) {
-		gaprnt(2,"nc_get_att_text failed for type NC_CHAR\n"); 
-	      }
-	      else {
-		cattr_val[asize]='\0';
-		gaprnt(2,abbrv); 
-		gaprnt(2," String ");
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		prntwrap(abbrv, attr_name, cattr_val);
-	      }
-	      gree(cattr_val,"f140");
-	      break;
-	    case (NC_STRING):
-	      /* NC_STRING attribute is an array (size asize) of pointers to variable length strings. */
-	      strattr_val = (char **) galloc(asize*sizeof(char*),"strattrval1");
-	      if (nc_get_att_string(ncid, varid, attr_name, strattr_val) == -1) {
-		gaprnt(2,"nc_get_att_string failed for type NC_STRING\n"); 
-	      }
-	      else {
-	      /*  We only look at the first one, strattr_val[0], and don't check if asize>1.
-		  We get the length of the first string, copy it into cval, then free the array */
-                sz = 1 + strlen(strattr_val[0]);
-                cattr_val = (char *) galloc(sz*sizeof(char),"cattrval1");
-                for (j=0; j<sz; j++) cattr_val[j] = strattr_val[0][j];
-                cattr_val[sz]='\0';
-                nc_free_string(asize, strattr_val);
-                gree(strattr_val);
-                gaprnt(2,abbrv); 
-                gaprnt(2," String ");
-                gaprnt(2,attr_name); 
-                gaprnt(2," ");
-                prntwrap(abbrv, attr_name, cattr_val);
-	      }
-	      gree(cattr_val,"f140");
-	      break;
-	    case (NC_SHORT):
-	      sz = asize * sizeof (NC_SHORT);
-	      sattr_val = (short *) galloc(sz,"sattrval1");
-	      if (nc_get_att_short(ncid, varid, attr_name, sattr_val) == -1) {
-		gaprnt(2,"nc_get_att_short failed for type NC_SHORT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Int16 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%d", (gaint)(sattr_val[i])); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(sattr_val,"f141");
-	      break;
-	    case (NC_LONG):
-	      sz = asize * sizeof (NC_LONG);
-	      iattr_val = (long *) galloc(sz,"iattrval1");
-	      if (nc_get_att_long(ncid, varid, attr_name, iattr_val) == -1) {
-		gaprnt(2,"nc_get_att_long failed for type NC_LONG\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Int32 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%ld", iattr_val[i]); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(iattr_val,"f142");
-	      break;
-	    case (NC_FLOAT):
-	      sz = asize * sizeof (gafloat);
-	      fattr_val = (gafloat *) galloc(sz,"fattrval1");
-	      if (nc_get_att_float(ncid, varid, attr_name, fattr_val) == -1) {
-		gaprnt(2,"nc_get_att_float failed for type NC_FLOAT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Float32 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%g", fattr_val[i]);
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(fattr_val,"f143");
-	      break;
-	    case (NC_DOUBLE): 
-	      sz = asize * sizeof (gadouble);
-	      dattr_val = (gadouble *) galloc(sz,"dattrval1");
-	      if (nc_get_att_double(ncid, varid, attr_name, dattr_val) == -1) {
-		gaprnt(2,"nc_get_att_double failed for type NC_FLOAT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Float64 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%g", dattr_val[i]); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(dattr_val,"f144");
-	      break;
-	    default:
-	      snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
-	      gaprnt(2,pout);
-	    };
-	} /* end of if statement for asize >0 */
-      } /* end of if-else statement for ncattinq */
-    } /* end of if-else statement for ncattname */
-  } /* end of for loop on aindx */
+  }
   return(n_atts);
 #endif
   gaprnt(0,"Reading NetCDF attributes is not supported in this build\n");
@@ -5713,7 +5626,7 @@ gadouble *dval=NULL;
 
   /* Get the variable id and number of attributes */
   h5id = (hid_t)fid;
-  rc = h5openvar(fid, vname, &vid, &dsid);
+  rc = h5opencache(fid, vname, &dsid, &vid, 0);
   if (rc) err=1;
   if (!err) {
 #if H5_VERSION_GE(1,12,0)
@@ -5738,8 +5651,9 @@ gadouble *dval=NULL;
 	 
     /* get the attribute id */
     err=0;
+    aspace=atype=-1; aname=NULL;
     ai = (hsize_t)aindex;
-    aid = H5Aopen_by_idx(vid,".",H5_INDEX_CRT_ORDER,H5_ITER_INC,ai,H5P_DEFAULT,H5P_DEFAULT); if (aid<0) err=1;
+    aid = H5Aopen_by_idx(vid,".",H5_INDEX_NAME,H5_ITER_INC,ai,H5P_DEFAULT,H5P_DEFAULT); if (aid<0) err=1;
     /* get the attribute name */
     if (!err) len    = H5Aget_name(aid,0,NULL); if (len<=0) err=1;
     sz = (len+1)*sizeof(char);
@@ -5747,7 +5661,7 @@ gadouble *dval=NULL;
     if (!err) rc     = H5Aget_name(aid,len+1,aname); if (rc<0) err=1;
     /* get the attribute rank */
     if (!err) aspace = H5Aget_space(aid); if (aspace<0) err=1;
-    if (!err) rank   = H5Sget_simple_extent_ndims(aspace); if (rank<0) err=1;
+    if (!err) rank   = (gaint)H5Sget_simple_extent_npoints(aspace); if (rank<0) err=1;   /* how many values */
     /* get the attribute type, class, and size */
     if (!err) atype  = H5Aget_type(aid); if (atype<0) err=1;
     if (!err) aclass = H5Tget_class(atype); if (aclass<0) err=1;
@@ -5755,6 +5669,10 @@ gadouble *dval=NULL;
     if (err) {
       snprintf(pout,1255,"Unable to retrieve required info for attribute number %d for variable %s \n",aindex,abbrv);
       gaprnt(2,pout);
+      if (aname) gree(aname,"f153m");
+      if (atype>=0) H5Tclose(atype);
+      if (aspace>=0) H5Sclose(aspace);
+      if (aid>=0) H5Aclose(aid);
       continue; /* move on to the next attribute */
     }
     else {
@@ -5891,7 +5809,7 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned long);
 	      if ((ulval = (unsigned long*)galloc(sz,"ulval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_ULONG,(void*)ulval))>=0) {
-		  snprintf(pout,1255,"%s UInt32 %s ",abbrv,aname); gaprnt(2,pout);
+		  snprintf(pout,1255,"%s UInt64 %s ",abbrv,aname); gaprnt(2,pout);
 		  for (i=0; i<rank; i++) {
 		    snprintf(pout,1255,"%lu ", ulval[i]); 
 		    gaprnt(2,pout);
@@ -5905,7 +5823,7 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(long);
 	      if ((lval = (long*)galloc(sz,"lval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_LONG,(void*)lval))>=0) {
-		  snprintf(pout,1255,"%s Int32 %s ",abbrv,aname); gaprnt(2,pout);
+		  snprintf(pout,1255,"%s Int64 %s ",abbrv,aname); gaprnt(2,pout);
 		  for (i=0; i<rank; i++) {
 		    snprintf(pout,1255,"%ld ", lval[i]); 
 		    gaprnt(2,pout);
@@ -5923,10 +5841,22 @@ gadouble *dval=NULL;
 	}
       }
       else if (aclass == H5T_STRING) {
-	if ((stosize = H5Aget_storage_size(aid))==0) {
-	  if ((string = (char*)malloc((stosize+1)*sizeof(char)))!=NULL) {
+	if (H5Tis_variable_str(atype)>0) {
+	  char **strs = (char **)calloc(rank>0 ? rank : 1,sizeof(char *));
+	  if (strs) {
+	    if ((rc = H5Aread(aid,atype,(void*)strs))>=0) {
+	      snprintf(pout,1255,"%s String %s ",abbrv,aname);
+	      gaprnt(2,pout);
+	      prntwrap(abbrv,aname,rank>0 && strs[0] ? strs[0] : "");
+	      H5Dvlen_reclaim(atype,aspace,H5P_DEFAULT,strs);
+	    }
+	    free(strs);
+	  }
+	}
+	else {
+	  stosize = asize*(rank>0 ? rank : 1);
+	  if ((string = (char*)calloc(stosize+1,sizeof(char)))!=NULL) {
 	    if ((rc = H5Aread(aid,atype,(void*)string))>=0) {
-	      string[stosize]='\0';
 	      snprintf(pout,1255,"%s String %s ",abbrv,aname);
 	      gaprnt(2,pout);
 	      prntwrap(abbrv,aname,string);
@@ -5937,8 +5867,9 @@ gadouble *dval=NULL;
       }
     }
     gree(aname,"f153l");
-    H5Aclose(aid);
     H5Tclose(atype);
+    H5Sclose(aspace);
+    H5Aclose(aid);
   }
   
   h5closevar(dsid,vid);

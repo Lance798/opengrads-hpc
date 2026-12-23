@@ -555,8 +555,8 @@ struct gagrid {
 /* Structure that contains attribute metadata */
 struct gaattr {
   struct gaattr *next;          /* Address of next attribute */
-  char  varname[129];           /* Name of variable or 'global' */
-  char  name[129];              /* Name of attribute -- e.g. "units" */
+  char  varname[257];           /* Name of variable or 'global'; a NetCDF name has up to 256 letters */
+  char  name[257];              /* Name of attribute -- e.g. "units" */
   char  type[129];              /* Type of attribute -- e.g. "String", "Float32", etc. */
   gaint nctype;                 /* NetCDF (or HDF) data type index value */
   gaint len;                    /* Length of this attribute */

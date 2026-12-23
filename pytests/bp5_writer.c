@@ -15,7 +15,8 @@
  * time is a CF time coordinate, one value per step, which a descriptor-free
  * open turns into the TDEF. --no-time leaves it out, for the fallback.
  * --steps N writes N steps instead of two, for averages long enough to read
- * many steps at once.
+ * many steps at once. --long-text N makes the title and the texts of the
+ * temperature N characters long.
  *
  * Three fields are not full grids: theta_ref is a Z profile and terrain a
  * Y,X field, both written at the first step only, so they hold for every
@@ -83,7 +84,10 @@ int main(int argc, char **argv)
   float temperature[24];
   double surface_pressure[12];
   double mask[12];
-  size_t step, z, y, x, index, nsteps;
+  size_t step, z, y, x, index, nsteps, length;
+  const char *title = "OpenGrADS BP5 attribute fixture";
+  const char *temperature_name = "Air temperature";
+  char *long_text = NULL;
   int arg;
 
   with_time = 1;
@@ -92,10 +96,17 @@ int main(int argc, char **argv)
     if (strcmp(argv[arg], "--no-time") == 0) with_time = 0;
     else if (strcmp(argv[arg], "--steps") == 0 && arg + 1 < argc &&
              atoi(argv[arg + 1]) > 0) nsteps = (size_t)atoi(argv[++arg]);
+    else if (strcmp(argv[arg], "--long-text") == 0 && arg + 1 < argc &&
+             atoi(argv[arg + 1]) > 0) {
+      length = (size_t)atoi(argv[++arg]);
+      long_text = require_handle(calloc(length + 1, 1), "calloc(long text)");
+      memset(long_text, 't', length);
+      title = temperature_name = long_text;
+    }
     else break;
   }
   if (argc < 2 || arg != argc) {
-    fprintf(stderr, "usage: %s OUTPUT.bp [--no-time] [--steps N]\n", argv[0]);
+    fprintf(stderr, "usage: %s OUTPUT.bp [--no-time] [--steps N] [--long-text N]\n", argv[0]);
     return EXIT_FAILURE;
   }
 
@@ -156,12 +167,11 @@ int main(int argc, char **argv)
                    "adios2_define_variable_attribute(time/units)");
   }
   require_handle(adios2_define_attribute(
-                     io, "title", adios2_type_string,
-                     "OpenGrADS BP5 attribute fixture"),
+                     io, "title", adios2_type_string, title),
                  "adios2_define_attribute(title)");
   require_handle(adios2_define_variable_attribute(
                      io, "long_name", adios2_type_string,
-                     "Air temperature", "temperature", "/"),
+                     temperature_name, "temperature", "/"),
                  "adios2_define_variable_attribute(temperature/long_name)");
   require_handle(adios2_define_variable_attribute(
                      io, "units", adios2_type_string, "K",
@@ -260,5 +270,6 @@ int main(int argc, char **argv)
 
   fail_error(adios2_close(engine), "adios2_close");
   fail_error(adios2_finalize(adios), "adios2_finalize");
+  free(long_text);
   return EXIT_SUCCESS;
 }

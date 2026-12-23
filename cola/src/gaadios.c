@@ -131,6 +131,30 @@ static gadouble gaadios_value (void *data, adios2_type type, size_t i) {
   return 0.0;
 }
 
+/* ADIOS2's C interface copies a text attribute whole, and has no call that
+   tells how long it is. It can be no longer than the metadata it came from,
+   so that is how much room it gets; gaadios_measure_text looks it up. */
+static size_t gaadios_text_room = 0;
+
+static void gaadios_measure_text(const char *pathname) {
+  DIR *directory;
+  struct dirent *entry;
+  struct stat status;
+  char name[4096];
+
+  gaadios_text_room = 0;
+  directory = opendir(pathname);
+  if (!directory) return;
+  while ((entry=readdir(directory))!=NULL) {
+    if (strncmp(entry->d_name,"md",2) && strncmp(entry->d_name,"mmd",3)) continue;
+    if (snprintf(name,sizeof(name),"%s/%s",pathname,entry->d_name)<(int)sizeof(name) &&
+        stat(name,&status)==0 && S_ISREG(status.st_mode))
+      gaadios_text_room += (size_t)status.st_size;
+  }
+  closedir(directory);
+  if (gaadios_text_room) gaadios_text_room += 4096;
+}
+
 static gaint gaadios_string_attribute(adios2_io *io,
                                       const char *variable_name,
                                       const char *attribute_name,
@@ -139,6 +163,7 @@ static gaint gaadios_string_attribute(adios2_io *io,
   adios2_bool is_value;
   adios2_type type;
   size_t elements;
+  char *whole;
 
   if (!value || value_size<2) return 0;
   if (variable_name)
@@ -152,11 +177,18 @@ static gaint gaadios_string_attribute(adios2_io *io,
       adios2_attribute_is_value(&is_value,attribute)!=adios2_error_none ||
       is_value!=adios2_true) return 0;
 
-  memset(value,0,value_size);
+  value[0] = '\0';
+  if (!gaadios_text_room || (whole=(char *)calloc(gaadios_text_room,1))==NULL)
+    return 0;
   elements = 0;
-  if (adios2_attribute_data(value,&elements,attribute)!=adios2_error_none ||
-      elements!=1) return 0;
-  value[value_size-1] = '\0';
+  if (adios2_attribute_data(whole,&elements,attribute)!=adios2_error_none ||
+      elements!=1) {
+    free(whole);
+    return 0;
+  }
+  whole[gaadios_text_room-1] = '\0';
+  snprintf(value,value_size,"%s",whole);
+  free(whole);
   return 1;
 }
 
@@ -892,6 +924,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     }
   }
   if (gaadios_resolve_path(requested,pathname,sizeof(pathname))) return 1;
+  gaadios_measure_text(pathname);
 
   gaprnt(2,"Scanning BP5 metadata: ");
   gaprnt(2,pathname);

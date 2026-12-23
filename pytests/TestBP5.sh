@@ -50,6 +50,8 @@ LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 mkdir -p "$test_root/long"
 LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$test_root/bp5_writer" "$test_root/long/bp5_six.bp" --steps 6
+LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$test_root/bp5_writer" "$test_root/long/bp5_text.bp" --long-text 20000
 ln -s "$test_root/bp5_fixture.bp" "$test_root/multiple/first.bp"
 ln -s "$test_root/bp5_fixture.bp" "$test_root/multiple/second.bp"
 
@@ -360,4 +362,50 @@ fi
 check_count '2011.5 2111.5' 2
 check_count '2000 2100' 2
 
-printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, errors, and repeated lifecycle.\n'
+# Texts of any length: ADIOS2 hands them over whole, and has no call that tells
+# how long they are. And a height-time section of an expression: its extreme
+# over x is the same drawn directly and through a defined variable, whatever
+# the number of threads.
+for threads in 1 4; do
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+set threads $threads
+bpopen $test_root/long/bp5_text.bp
+q file
+q attr
+set gxout stat
+d temperature
+close 1
+bpopen $test_root/long/bp5_six.bp
+set gxout print
+set prnopts %g 12 1
+set x 2
+set y 2
+set z 1 2
+set t 1 6
+d max(temperature*2,x=1,x=4)
+define extreme=max(temperature*2,x=1,x=4)
+d extreme
+d temperature/terrain
+define ratio=temperature/terrain
+d ratio
+quit
+GRADS_COMMANDS
+  )" || { printf 'BP5 regression test: GrADS ended early.\n%s\n' "${output: -2000}" >&2; exit 1; }
+  check_text 'tttttttttttttttttttttttttttttttttttttttt'
+  check_text 'Valid count = '
+  if grep -Eq 'Error from|not in the build' <<< "$output"; then
+    printf 'BP5 regression test: a height-time section failed.\n%s\n' "$output" >&2
+    exit 1
+  fi
+  pairs="$(awk '/^Printing Grid/ {n++; next} n && /^[-+0-9.e ]+$/ {row[n]=row[n] " " $0}
+                END {print (n==4 && row[1]!="" && row[1]==row[2] && row[3]!="" && row[3]==row[4] &&
+                            row[3] !~ /e[+]08/) ? "same" : "different"}' <<< "$output")"
+  if [[ "$pairs" != same ]]; then
+    printf 'BP5 regression test: height-time sections differ at %s thread(s).\n%s\n' "$threads" "$output" >&2
+    exit 1
+  fi
+done
+
+printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, long texts, height-time sections, errors, and repeated lifecycle.\n'

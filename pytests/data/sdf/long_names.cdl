@@ -1,0 +1,19 @@
+netcdf long_names {
+// Names longer than 128 characters; NetCDF allows 256.
+dimensions:
+	lat = 2 ;
+	lon = 3 ;
+variables:
+	float lat(lat) ;
+		lat:units = "degrees_north" ;
+	float lon(lon) ;
+		lon:units = "degrees_east" ;
+	float a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words(lat, lon) ;
+		a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words:long_name = "found by its long name" ;
+		a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words:an_attribute_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words = "the long attribute" ;
+
+data:
+ lat = 10, 20 ;
+ lon = 100, 110, 120 ;
+ a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words = 1, 2, 3, 4, 5, 6 ;
+}

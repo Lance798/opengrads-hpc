@@ -3538,7 +3538,7 @@ gaint ncid=0, rc, error, n_atts, n_gatts;
 gaint sdid=0;
 //ams #endif
 #if USEHDF5 == 1
-gaint h5id=-999;
+gah5id h5id=-999;
 hid_t fid=0;
 #endif
 #if USESHP==1
@@ -5288,7 +5288,7 @@ gadouble minvals[4], maxvals[4],dval;
 	tfile = gafndt(pfi->name, &tdefi, &tdefi, pfi->abvals[3], pfi->pchsub1, pfi->ens1,1,1,&flag);
 	fid = H5Fopen(tfile,H5F_ACC_RDONLY, H5P_DEFAULT);
 	if (fid>0) {
-	  h5id = (gaint)fid;
+	  h5id = (gah5id)fid;
 	  closethisfilelater=1;
 	} else {
 	  for (i=2; i<=pfi->dnum[3]; i++) {
@@ -5300,7 +5300,7 @@ gadouble minvals[4], maxvals[4],dval;
 	      tfile = tfile2;
 	      fid = H5Fopen(tfile2,H5F_ACC_RDONLY, H5P_DEFAULT); 
 	      if (fid>0) {
-		h5id = (gaint)fid;
+		h5id = (gah5id)fid;
 		closethisfilelater=1;
 		break;
 	      }

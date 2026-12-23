@@ -344,6 +344,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing data type\n");
         gaprnt (1,"   Assuming data file type is grid\n");
+        continue;
       }
       if (cmpwrd("station",ch)) {
         pfi->idxflg = 1;
@@ -408,6 +409,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
 
     } else if (cmpwrd("xvar",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pair for XVAR entry\n");
       } else {
@@ -425,6 +430,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
   
     } else if (cmpwrd("yvar",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pair for YVAR entry\n");
       } else {
@@ -442,6 +451,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
   
     } else if (cmpwrd("zvar",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pair for ZVAR entry\n");
       } else {
@@ -459,6 +472,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
   
     } else if (cmpwrd("tvar",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pairs for TVAR entry\n");
       } else {
@@ -567,6 +584,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
 
     } else if (cmpwrd("toffvar",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pairs for TOFFVAR entry\n");
       } else {
@@ -681,6 +702,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
 
     } else if (cmpwrd("stid",rec)) {
+      if (pfi->bufrinfo==NULL) {
+        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
+        goto err9;
+      }
       if ( (ch=nxtwrd(rec))==NULL ) {
         gaprnt (1,"Description file warning: Missing x,y pair for STID entry\n");
       } else {
@@ -1871,8 +1896,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	fread (pfi->tstrt,sizeof(gaint),mcnt,mfile);
 	fread (pfi->tcnt,sizeof(gaint),mcnt,mfile);
 	if (swpflg) {
-	  gabswp((gafloat *)pfi->tstrt,1);
-	  gabswp((gafloat *)pfi->tcnt,1);
+	  gabswp((gafloat *)pfi->tstrt,mcnt);
+	  gabswp((gafloat *)pfi->tcnt,mcnt);
 	}
 	pfi->mtype = 1;
       }
@@ -1916,7 +1941,16 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	getwrd(pair,vplist,strlen(vplist));
 	i=0;
 	while (1) {
+	  if (*(pair+i)=='\0') {
+	    snprintf(pout,1255,"Warning: VECTORPAIRS entry %s is not a pair, such as u,v without a blank\n",pair);
+	    gaprnt(1,pout);
+	    break;
+	  }
 	  if (*(pair+i)==',') {
+	    if (i>=(gaint)sizeof(var1) || strlen(pair)-i>sizeof(var2)) {
+	      gaprnt(1,"Warning: VECTORPAIRS names are too long\n");
+	      break;
+	    }
 
 	    /* get the two variable names that comprise the vector pair */
 	    getstr(var1, pair, i);

@@ -223,6 +223,62 @@ static gaint sdf_noleap_date(gadouble value, utUnit *timeunit, char *time_units,
   return Success;
 }
 
+/* GrADS has no uneven time axis: it counts from the first two times of the
+   file. Say so when the file's own times leave that count by more than half a
+   step, since "set time", "q time" and the labels are then wrong. Months of
+   28 to 31 days, or a few minutes of jitter, are no reason. */
+static void sdf_check_times(struct gafile *pfi, struct gavar *Tcoord, utUnit *timeunit,
+			    char *time_units, gadouble *tvals) {
+#if USENETCDF==1
+  struct dt label, real;
+  gadouble *v, off;
+  gafloat dsec;
+  gaint i, n, rc, savcal, ndims;
+  size_t start=0, count;
+  char chl[24], chr[24];
+
+  n = pfi->dnum[TINDEX];
+  if (pfi->ncflg!=1 || n<3) return;
+  if (nc_inq_varndims(pfi->ncid, Tcoord->ncvid, &ndims)!=NC_NOERR || ndims!=1) return;
+  if (tvals[5]>0.0 && n>20000) return;     /* months are counted date by date */
+  v = (gadouble *)galloc(sizeof(gadouble)*n, "timescheck");
+  if (v==NULL) return;
+  count = n;
+  if (nc_get_vara_double(pfi->ncid, Tcoord->ncvid, &start, &count, v)!=NC_NOERR) {
+    gree(v,"f2a");
+    return;
+  }
+  savcal = mfcmn.cal365;                   /* the calendar of this file, for gr2t */
+  mfcmn.cal365 = pfi->calendar;
+  for (i=2; i<n; i++) {
+    if (tvals[5]==0.0) {
+      off = fabs(v[i]-v[0]-i*(v[1]-v[0]))/(v[1]-v[0]);
+      if (off<=0.5) continue;
+    }
+    if (pfi->calendar==1)
+      rc = sdf_noleap_date(v[i], timeunit, time_units, &real.yr, &real.mo, &real.dy, &real.hr, &real.mn);
+    else
+      rc = utCalendar(v[i], timeunit, &real.yr, &real.mo, &real.dy, &real.hr, &real.mn, &dsec);
+    if (rc) break;
+    if (real.mo<1) real.mo = 1;
+    if (real.dy<1) real.dy = 1;
+    gr2t(tvals, (gadouble)(i+1), &label);
+    if (tvals[5]>0.0 && fabs((gadouble)timdif(&label,&real,0)) <= 0.5*tvals[5]*43200.0) continue;
+    gat2ch(&label, 5, chl, 24);
+    gat2ch(&real, 5, chr, 24);
+    snprintf(pout,1255,"Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.\n");
+    gaprnt(1,pout);
+    snprintf(pout,1255,"  t=%d is labelled %s, but is %s in the file. Select times with t=, not time=.\n",i+1,chl,chr);
+    gaprnt(1,pout);
+    break;
+  }
+  mfcmn.cal365 = savcal;
+  gree(v,"f2a");
+#else
+  (void)pfi; (void)Tcoord; (void)timeunit; (void)time_units; (void)tvals;
+#endif
+}
+
 /* Metres in one unit of a coordinate whose units are a length, else 0 */
 static gadouble sdf_length_unit(struct gafile *pfi, struct gavar *coord) {
   struct gaattr *attr;
@@ -1213,6 +1269,7 @@ utUnit timeunit ;
 	  tvals[5] = 0.0 ;
 	  tvals[6] = 1.0 ; /* one time-step files get a (meaningless) delta t of one minute */
 	} 
+	sdf_check_times(pfi, Tcoord, &timeunit, time_units, tvals);
 	if (time_units)  gree(time_units,"f1");
 	if (trunc_units) gree(trunc_units,"f2") ;
       } /* end if udunits time */
@@ -3143,7 +3200,7 @@ char   *bval=NULL;
 char   *cval=NULL;
 char  **strval=NULL;
 char   *attname,*varname=NULL;
-gaint   i,j,len,status,gotatt;
+gaint   i,len,status,gotatt;
 size_t  sz,attlen;
 nc_type type;
 
@@ -3241,10 +3298,9 @@ nc_type type;
 		/* NC_STRING attribute is an array (size attlen) of pointers to variable length strings. 
                    We only look at the first one, strval[0], and don't check if attlen>1.
 		   We get the length of the first string, copy it into cval, then free the array */
-                sz = 1 + (int)strlen(strval[0]);
+                sz = 1 + (strval[0] ? strlen(strval[0]) : 0);
 	        cval = (char *)galloc(sz*sizeof(char),"cval");
-                for (j=0; j<sz; j++) cval[j] = strval[0][j];
-		cval[sz-1]='\0';
+		snprintf(cval,sz,"%s",strval[0] ? strval[0] : "");
                 nc_free_string(attlen, strval);
 		gree(strval);
 	      }
@@ -3294,6 +3350,15 @@ nc_type type;
 		gotatt=1; 
 	      }
 	      break;
+	    case (NC_UBYTE):
+	    case (NC_USHORT):
+	    case (NC_UINT):
+	    case (NC_INT64):
+	    case (NC_UINT64):
+	      /* The numbers that NetCDF-4 added. GrADS has no types of its own for them,
+		 and needs their values, for a _FillValue such as 65535, only as numbers. */
+	      type = NC_DOUBLE;
+	      /* fall through */
 	    case (NC_DOUBLE): 
 	      sz = attlen * sizeof(gadouble);
 	      dval = (gadouble *) galloc(sz,"dval");
