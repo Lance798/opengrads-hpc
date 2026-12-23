@@ -13,6 +13,102 @@ use fewer objects for filled grids and text. The GrADS baseline remains
   (`set rband`), so the zoom scripts (`zoom`, `zoomin`, `zoomout`) work in
   `-d Term` as with a window. The point is good to a character cell; Enter
   still answers as before. See [TERMINAL.md](TERMINAL.md#limits).
+- **Uneven time axes are reported.** GrADS counts times from the first two of
+  a file. `sdfopen` now says so when the file's own times do not follow that
+  count, with the first time that is labelled wrongly. Months of different
+  length and a few minutes of jitter are not reported.
+- **Longer names in scripts.** A compound variable such as `temp.id` may have
+  up to 255 characters once `id` is filled in. Names over 16 characters used
+  to be cut off, so that `temp.202301010010` and `temp.202301010019` shared
+  one value. In the text of the script, 16 characters remain the limit.
+
+### Improved since 1.0.16 (not yet released)
+
+- **`oacres` looks at the stations within reach of a grid point** instead of
+  all of them, and uses the calculation threads. For 3000 stations on a
+  0.25-degree global grid it takes 0.3 seconds instead of 46, with the same
+  result.
+- **Plots of large grids are drawn faster.** GrADS kept a list of every piece
+  of memory for debugging, and searched it from the start each time. The list
+  is now off unless `GA_MEMTRACK=1` is set. `grfill` of 3600x1801 boxes takes
+  5 seconds instead of 11, with the same picture.
+
+### Fixed since 1.0.16 (not yet released)
+
+These come from a check of the whole source, OpenGrADS as well as the parts
+added here. Most of them are in the original program too.
+
+Results that were wrong without a message:
+
+- `1dy` as the time increment of `ave`, `mean`, `sum`, `min`, `max`, and
+  `stnave` counted 1140 minutes instead of 1440. An average every day of
+  hourly data took every 19th hour. `24hr` was right.
+- `amin`, `amax`, and their `loc` functions included one more row and column
+  on each side when the box was given as `x=`, `y=`.
+- `sumg` with a missing second value, `hdivg` next to missing data, `s2g1d`,
+  and `gr2stn(...,-n)` used the missing value as data or lost good points.
+- Division treated every number below 1e-8 as zero, so ratios of small fields
+  such as cloud water were missing. Now a divisor is zero when it is 0, or
+  when it is below 1e-8 and more than 1e8 times smaller than the dividend,
+  as the cosine of the latitude is at a pole. A number typed in the
+  expression, as in `q/1e-9`, always counts as itself.
+- `aave` and its relatives of a constant or of a field already averaged over
+  X or Y used the wrong weights, or crashed.
+- For station data, `atan2` could swap its arguments, `maskout` tested the
+  data instead of a constant mask, and `oabin(...,-f)` averaged the first two
+  reports.
+- `lterp(...,bessel)` left out the cubic term.
+- In a NetCDF-4 file whose missing values are all unsigned or 64-bit whole
+  numbers, they were not recognized: 255 or 65535 was drawn as data.
+- A variable without levels, such as surface pressure, has its value at every
+  level when height varies, also in an expression like `d theta/ts`. It was
+  missing or not depending on the file format, the number of times, and the
+  number of threads. A `define` always worked this way.
+- In a script: `math_acosh` returned another number, `math_format('%d',5)`
+  returned 0, and a last line without a line end was not run. The bundled
+  `mconv` and `sweat_index` therefore drew nothing.
+
+Crashes, and commands that never came back:
+
+- GrADS reading its commands from a pipe or a file kept running for ever when
+  they ended without `quit` (new in 1.0.16).
+- `sdfopen` of a file with a variable or attribute name over 128 characters,
+  `q attr` of a long list of whole numbers and of HDF5 files, and `bpopen` of
+  a dataset with a text over 4095 characters.
+- A command over 1023 characters typed or pasted at the prompt overwrote other
+  data; the limit is now 8191, and a longer one is refused. With `-E`, the end
+  of the input was not noticed on aarch64.
+- Titles and labels over 250 characters, function arguments over 1000
+  characters, `vint` with a constant surface pressure or a top within the
+  lowest layer, grid functions while the default file holds station data,
+  `define` with `set looping on`, and `set gxout imap` without a window.
+- Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
+  type, or with a blank inside a `VECTORPAIRS` pair, as in `u, v`.
+- Scripts that are empty or hold only comments, and `pull`, `if`, and `while`
+  without their argument.
+- A script waiting for a click in the terminal display when its picture pane
+  was closed.
+
+Functions and commands that did not do what they say:
+
+- `ts(stid=...)` and `ts(r=...)` of station data, the documented way to draw
+  the time series of a station, always failed.
+- Height-time plots of `min`, `max`, or `sum` over X or Y of an expression
+  failed for HDF5 and BP5 with fewer than 32 times or one thread.
+- `set gxout bar` draws vertical profiles; `set gxout scatter` leaves out the
+  points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
+  `oacres` accepts its 30 radii; `q gxout` reports the general type.
+- Long messages in color were cut off after about 245 characters.
+- In scripts, a tab counts as a blank, `run plot` finds `plot.gs` next to a
+  folder named `plot`, a stray `break` is ignored as its message says, and
+  `read()` and `write()` return nothing after the status and the record.
+- Two sessions that run at the same time both keep their command history.
+- The bundled scripts are found when the install folder has a blank in its
+  name. In `GASCRP`, a backslash before a blank, comma, semicolon, or colon
+  makes it part of a name.
+- The Windows launcher keeps the user's `GASCRP` and includes `gscript`.
+- The launcher of the source tree no longer runs a program it finds under
+  `/tmp` when there is no build.
 
 ### Added in 1.0.16
 
