@@ -1263,7 +1263,7 @@ gaint gashdc (struct gacmn *, gadouble);
     getenm: Get ensemble name
     dqual: test if two doubles are equal                                                 */
 
-gaint nxtcmd (char *, char *);
+gaint nxtcmd (char *, gaint, char *);
 void timadd (struct dt *, struct dt *);
 void timsub (struct dt *, struct dt *);
 gadouble t2gr (gadouble *, struct dt *);
@@ -1330,11 +1330,12 @@ gadouble *cpscal (gadouble *, gaint, gaint, gaint);
 gaint getvnm (struct gavar *, char *);
 gaint getenm (struct gaens *, char *);
 gaint dequal(gadouble, gadouble, gadouble);
-gaint nxrdln (char *, char *);
+gaint nxrdln (char *, gaint, char *);
 
 /* Functions in GASRCP:
     gsfile: run a script file used in gauser.c */
 char *gsfile (char *, gaint *, gaint);
+char *gsdirnxt (char **);
 
 
 #ifdef USEGADAP

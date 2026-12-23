@@ -34,6 +34,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <errno.h>
 #include <signal.h>
 #include "grads.h"
 #include "gaomp.h"
@@ -56,6 +57,7 @@
 #include <readline/tilde.h>
 extern gaint history_length;
 void write_command_log(char *logfile);
+static int ga_history_loaded = 0;     /* entries that came from the history file */
 static void ga_readline_init(void);
 char *gatxtc(char *);
 /* POSIX on both release targets; expose it without changing feature macros
@@ -92,7 +94,7 @@ int main (int argc, char *argv[])  {
   void gatxti(gaint on, gaint cs);
   char *gatxtl(char *str,gaint level);
   
-  char cmd[1024];
+  char cmd[8192];
   gaint rc,i,j,land,port,cmdflg,hstflg,gflag,killflg,ratioflg;
   gaint metabuff,size=0,g2size=0,geomflg=0,threadflg=0,threads=0;
   gaint gxd=0,gxp=0;
@@ -261,7 +263,7 @@ int main (int argc, char *argv[])  {
   gaudi(&gcmn); /* Initialize OpenGrADS User Defined Extensions */
 #endif
   if (!land && !port && aspratio<-990) {
-    nxtcmd (cmd,"Landscape mode? ('n' for portrait): ");
+    nxtcmd (cmd,sizeof(cmd),"Landscape mode? ('n' for portrait): ");
     if (cmd[0]=='n') port = 1;
   }
   if (port) {
@@ -370,6 +372,7 @@ int main (int argc, char *argv[])  {
     printf("Command line history in %s\n",logfile);
     history_truncate_file(logfile,256); 
     read_history(logfile); /* read last 256 cmd */
+    ga_history_loaded = history_length;
   }
 #endif
 
@@ -405,14 +408,14 @@ int main (int argc, char *argv[])  {
     char prompt[13];
     if (hstflg) {
       snprintf(prompt,12,"ga[%d]> ",history_length+1);
-      rc=nxrdln(&cmd[0],prompt);
+      rc=nxrdln(&cmd[0],sizeof(cmd),prompt);
     }
 #else
-    if (hstflg) rc=nxrdln(&cmd[0],"ga-> ");
+    if (hstflg) rc=nxrdln(&cmd[0],sizeof(cmd),"ga-> ");
 #endif
-    else rc=nxtcmd(&cmd[0],"ga> ");
+    else rc=nxtcmd(&cmd[0],sizeof(cmd),"ga> ");
 #else
-    rc=nxtcmd(&cmd[0],"ga> ");
+    rc=nxtcmd(&cmd[0],sizeof(cmd),"ga> ");
 #endif
     
     if (rc < 0) {
@@ -1488,7 +1491,13 @@ void write_command_log(char *logfile) {
       }
       add_history(QuitLabel);
    }
-   status = write_history(logfile);
+   /* Add what was typed here to the file, rather than put this session's
+      history in its place: another GrADS may have ended meanwhile. The next
+      start cuts the file to its last 256 lines. */
+   status = ENOENT;
+   if (history_length>=ga_history_loaded)
+     status = append_history(history_length-ga_history_loaded,logfile);
+   if (status) status = write_history(logfile);   /* no file yet, or the history was cleared */
    if (status) fprintf(stderr,"Could not save command history to %s: %s\n",logfile,strerror(status));
    return;
 }

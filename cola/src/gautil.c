@@ -94,12 +94,22 @@ char *gatxtlp(char *str);
 volatile sig_atomic_t ga_at_prompt = 0;
 static char ga_prompt_text[300];
 
-/* Retrieves the next command from the user.  Leading blanks
-   are stripped.  The number of characters entered before the
-   CR is returned.                                                    */
+/* A line that does not fit is not run at all: its first part could do
+   something else than what was asked for. */
 
-gaint nxtcmd (char *cmd, char *prompt) {
-gaint past,cnt;
+static void gatoolong (char *cmd, gaint size) {
+  printf ("Command too long; the limit is %i characters\n",size-1);
+  *cmd = '\0';
+}
+
+/* Retrieves the next command from the user into cmd, which has room for
+   size characters with the null at the end.  Leading blanks
+   are stripped.  The number of characters entered before the
+   CR is returned, or -1 at the end of the input.  The CR stays in cmd:
+   the echo of the command in IPC mode ends with it.                  */
+
+gaint nxtcmd (char *cmd, gaint size, char *prompt) {
+gaint c,cnt;
 
 #ifndef STNDALN
   gaprogreset();
@@ -108,22 +118,22 @@ gaint past,cnt;
   snprintf(ga_prompt_text,sizeof(ga_prompt_text),"%s ",gatxtl(prompt,-1));
   printf ("%s",ga_prompt_text);
   fflush(stdout);
-  past = 0;
   cnt = 0;
   ga_at_prompt = 2;
-  while (1) {
-    *cmd = getchar();
-    if (*cmd == EOF) { ga_at_prompt = 0; return (-1); }
-    if (*cmd == '\n') {
-      cmd++;
-      *cmd = '\0';
-      ga_at_prompt = 0;
-      return (cnt);
-    }
-    if (past || *cmd != ' ') {
-      cmd++; cnt++; past = 1;
-    }
+  while ((c=getchar())!='\n' && c!=EOF) {
+    if (cnt==0 && c==' ') continue;
+    if (cnt<size-2) cmd[cnt] = (char)c;
+    cnt++;
   }
+  ga_at_prompt = 0;
+  if (c==EOF && cnt==0) return (-1);
+  if (cnt>size-2) {
+    gatoolong (cmd,size-1);
+    return (0);
+  }
+  cmd[cnt] = '\n';
+  cmd[cnt+1] = '\0';
+  return (cnt);
 }
 
 
@@ -2908,14 +2918,14 @@ static volatile sig_atomic_t ga_readline_cancelled;
 
 /* Enable Readline's idle polling when there is no application event hook.
    Its polling loop checks rl_done after signal delivery, so Ctrl-C can
-   finish an empty read without waiting for and consuming another key. */
+   finish an empty read without waiting for and consuming another key.
+   Only for a terminal: that loop never sees the end of a pipe or a file,
+   and a here-document without a quit would keep GrADS running for ever. */
 static int ga_readline_idle (void) { return 0; }
 
-/* Retrieves the next command from the user.  Leading blanks
-   are stripped.  The number of characters entered before the
-   CR is returned.                                                    */
+/* As nxtcmd, with command line editing by readline */
 
-gaint nxrdln (char *cmd, char *prompt) {
+gaint nxrdln (char *cmd, gaint size, char *prompt) {
 char *ch, *ch2;
 
 #ifndef STNDALN
@@ -2924,7 +2934,7 @@ char *ch, *ch2;
 #endif
   ga_readline_cancelled = 0;
   ga_at_prompt = 1;
-  if (!rl_event_hook) rl_event_hook=ga_readline_idle;
+  if (!rl_event_hook && isatty(0)) rl_event_hook=ga_readline_idle;
   ch=readline(gatxtlp(prompt));
   if (rl_event_hook==ga_readline_idle) rl_event_hook=NULL;
   ga_at_prompt = 0;
@@ -2940,8 +2950,10 @@ char *ch, *ch2;
   } else {
     ch2 = ch;
     while (*ch == ' ') ch++;   /* Skip leading blanks */
-    strcpy(cmd, ch);
     if (*ch) add_history(ch);   /* Skip blank lines */
+    if (strlen(ch)<(size_t)size) strcpy(cmd, ch);
+    else gatoolong (cmd,size);
+    free(ch2);
   }
   return(strlen(cmd)+1);
 }

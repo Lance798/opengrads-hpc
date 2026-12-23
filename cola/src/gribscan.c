@@ -123,7 +123,7 @@ char *ofname,*ifname;
 gaint main (gaint argc, char *argv[]) {
  struct grhdr ghdr;
  gaint cnt,rc,i,flg,iarg,len,skip;
- char cmd[256], *ch;
+ char cmd[256], entered[256], *ch;
  unsigned char rec[50000], *uch;
  
  skip   = -999;
@@ -301,9 +301,10 @@ gaint main (gaint argc, char *argv[]) {
   
   if (ifname == NULL) { 
     command_line_help();
-    cnt = nxtcmd (cmd,"Enter name of GRIB file: ");
-    if (cnt==0) return(1);
-    getwrd(ifname,cmd,250);
+    cnt = nxtcmd (cmd,sizeof(cmd),"Enter name of GRIB file: ");
+    if (cnt<1) return(1);
+    getwrd(entered,cmd,250);
+    ifname = entered;
   }
 
   gfile = fopen(ifname,"rb");

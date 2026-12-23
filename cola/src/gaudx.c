@@ -57,8 +57,8 @@ char * nxtwrd(char * ch);
 /* Private Data */
 
 static char pout[256];   /* Build error msgs here */
-static char Com[1024];
-static char Cmd[1024];
+static char Com[8193];   /* a line typed at the prompt has up to 8191 characters */
+static char Cmd[8193];
 
 static      gaudx_t *Udx =      (gaudx_t *) NULL; 
 static struct gacmn *Pcm = (struct gacmn *) NULL;
@@ -123,11 +123,11 @@ int gaudc (char *com_) {
   if ( !com_ ) return -1;
 
   /* Check for all spaces */
-  getstr(com=Com,com_,1024); /* handles blank line */
+  getstr(com=Com,com_,8192); /* handles blank line */
   if ( strlen(com)==0 ) return -1;
 
   /* case insensitive version of input string */
-  strncpy(cmd=Cmd,com_,1023); cmd[1023]='\0';
+  strncpy(cmd=Cmd,com_,8192); cmd[8192]='\0';
   lowcas(cmd);
 
   /* Handle UDX related commands */
