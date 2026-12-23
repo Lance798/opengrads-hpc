@@ -67,9 +67,13 @@ def png_pixels(path):
 def pdf_content(path):
     data = path.read_bytes()
     decoded = [data]
-    for match in re.finditer(rb'<<(.*?)>>\s*stream\r?\n(.*?)\r?\nendstream', data, re.S):
+    for match in re.finditer(rb'<<(.*?)>>\s*stream\r?\n', data, re.S):
         if b'/FlateDecode' in match[1]:
-            decoded.append(zlib.decompress(match[2]))
+            # The stream knows its own end. Compressed data may well finish with
+            # a carriage return, which a search for "endstream" takes for a line end.
+            stream = zlib.decompressobj()
+            decoded.append(stream.decompress(data[match.end():]))
+            assert stream.eof, 'a compressed stream in the PDF is incomplete'
     return b'\n'.join(decoded)
 
 

@@ -711,9 +711,23 @@ def screen():
                           universal_newlines=True, env=env).stdout
 def prompts():
     return screen().count('ga->')
+status = None                               # how GrADS ended, once it has (outside tmux)
+def ended():
+    global status
+    if where == 'direct' and status is None:
+        done, how = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = how
+    return status is not None
+# Wait for the prompt: typed too soon, a command may be lost. On a terminal
+# that shows no pictures GrADS says so, and then either ends or goes on to its
+# prompt; a busy machine may take a while between the two.
 end = time.time() + 30
-while time.time() < end and not prompts() and 'shows no pictures' not in screen():
-    pump(0.3, 0.3)                          # typed too soon, it may be lost
+while time.time() < end and not prompts() and not ended():
+    pump(0.3, 0.3)
+    if where == 'tmux' and 'shows no pictures' in screen():
+        end = min(end, time.time() + 5)
+pump(1, 0.3)                                # what it said last
 said = [l for l in screen().splitlines() if 'Terminal display:' in l]
 for c in ('open ' + ctl, draw, 'quit') if prompts() else ():
     if c == 'quit' and hide and where == 'tmux':
@@ -729,8 +743,7 @@ for c in ('open ' + ctl, draw, 'quit') if prompts() else ():
     pump(10, 1.5)
 if where == 'direct':
     for _ in range(100):
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
+        if ended():
             print('exit', os.WEXITSTATUS(status) if os.WIFEXITED(status) else 'signal')
             break
         time.sleep(0.1)
