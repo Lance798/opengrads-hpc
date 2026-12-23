@@ -51,7 +51,9 @@ Results that were wrong without a message:
   such as cloud water were missing. Now a divisor is zero when it is 0, or
   when it is below 1e-8 and more than 1e8 times smaller than the dividend,
   as the cosine of the latitude is at a pole. A number typed in the
-  expression, as in `q/1e-9`, always counts as itself.
+  expression, as in `q/1e-9`, always counts as itself. A ratio such as
+  `qi/(qc+qi)` therefore has a value where both fields are only noise, too;
+  `maskout(qi/(qc+qi),qc+qi-1e-8)` leaves those points out, as before.
 - `aave` and its relatives of a constant or of a field already averaged over
   X or Y used the wrong weights, or crashed.
 - For station data, `atan2` could swap its arguments, `maskout` tested the
@@ -100,7 +102,8 @@ Functions and commands that did not do what they say:
   the time series of a station, always failed.
 - Height-time plots of `min`, `max`, or `sum` over X or Y of an expression
   failed for HDF5 and BP5 with fewer than 32 times or one thread.
-- `set gxout bar` draws vertical profiles; `set gxout scatter` leaves out the
+- `set gxout bar` draws vertical profiles; `set csmooth linear` reaches the
+  last row and column, which had gaps; `set gxout scatter` leaves out the
   points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
   `oacres` accepts its 30 radii; `q gxout` reports the general type.
 - Long messages in color were cut off after about 245 characters, and the
