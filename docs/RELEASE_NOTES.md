@@ -84,6 +84,7 @@ Crashes, and commands that never came back:
   `define` with `set looping on`, and `set gxout imap` without a window.
 - Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
   type, or with a blank inside a `VECTORPAIRS` pair, as in `u, v`.
+- `set sdfattr` with a value over 511 characters.
 - Scripts that are empty or hold only comments, and `pull`, `if`, and `while`
   without their argument.
 - A script waiting for a click in the terminal display when its picture pane
@@ -98,7 +99,9 @@ Functions and commands that did not do what they say:
 - `set gxout bar` draws vertical profiles; `set gxout scatter` leaves out the
   points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
   `oacres` accepts its 30 radii; `q gxout` reports the general type.
-- Long messages in color were cut off after about 245 characters.
+- Long messages in color were cut off after about 245 characters, and the
+  paths given to `open`, `gxprint`, and `printim` after 255. Paths may have
+  4095 characters now.
 - In scripts, a tab counts as a blank, `run plot` finds `plot.gs` next to a
   folder named `plot`, a stray `break` is ignored as its message says, and
   `read()` and `write()` return nothing after the status and the record.

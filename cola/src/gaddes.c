@@ -62,7 +62,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   gaint mcnt,maxlv,foundvar1,foundvar2;
   size_t sz;
   char rec[512], mrec[512], *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
-  char pdefnm[256],var1[256],var2[256],ekwrd[6];
+  char path[4096],pdefnm[4096],var1[256],var2[256],ekwrd[6];
   char *varname,*attrname,*attrtype;
   unsigned char vermap, urec[8];
   static char *errs[9] = {"XDEF","YDEF","ZDEF","TDEF","UNDEF",
@@ -726,7 +726,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch=nxtwrd(mrec))==NULL ) {
         gaprnt (1,"Description file warning: Missing title string\n");
       } else {
-        getstr (pfi->title,ch,512);
+        getstr (pfi->title,ch,511);
         flgs[7] = 0;
       }
 
@@ -737,7 +737,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         goto err9;
       }
       if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (pfi->name,ch,name);
+        fnmexp (pfi->name,sizeof(pfi->name),ch,name);
       } else {
         getwrd (pfi->name,ch,512);
       }
@@ -750,15 +750,15 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         goto err9;
       }
       if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (pout, ch, name);
+        fnmexp (path,sizeof(path),ch,name);
       } else {
-        getwrd (pout, ch, 500);  
+        getwrd (path,ch,sizeof(path)-1);
       }
       len = 0;
-      while (*(pout+len)) len++;
+      while (*(path+len)) len++;
       sz = len+3;
       if ((pfi->mnam = (char *)galloc(sz,"mnam")) == NULL) goto err8; 
-      strcpy (pfi->mnam,pout);
+      strcpy (pfi->mnam,path);
 
     } else if (cmpwrd("toff",rec)) {
       ch = nxtwrd(rec);
@@ -864,9 +864,9 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         if ( (ch = nxtwrd(ch)) == NULL) goto errm;
 	ch = mrec + (ch-rec);
         if (*ch=='^' || *ch=='$' || *ch=='~') {
-          fnmexp (pdefnm,ch,name);
+          fnmexp (pdefnm,sizeof(pdefnm),ch,name);
         } else {
-          getwrd (pdefnm,ch,256);
+          getwrd (pdefnm,ch,sizeof(pdefnm)-1);
         }
 	/* open the pdef file */
         pdfi = fopen(pdefnm,"rb");
@@ -2677,7 +2677,8 @@ gaint ddfattr (char *ch, struct gafile *pfi) {
 struct gaattr *parseattr (char *ch) {
 
   gaint jj,len,nctype;
-  char varname[512], attrtype[512], attrname[512], attrvalue[512];
+  char varname[257], attrtype[129], attrname[257];     /* as in struct gaattr */
+  char *attrvalue=NULL;
   char *ptr,*cmd;
   void *value=NULL;
   gafloat *fvalues;
@@ -2697,6 +2698,10 @@ struct gaattr *parseattr (char *ch) {
   /* get the variable name */
   len = 0;
   while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
+  if (len>(gaint)sizeof(varname)-1) {
+    gaprnt (0,"Error: the variable name of an attribute is too long\n");
+    goto err;
+  }
   for (jj=0; jj<len; jj++) varname[jj] = *(ch+jj);
   varname[len] = '\0';
   
@@ -2707,6 +2712,10 @@ struct gaattr *parseattr (char *ch) {
   } 
   len = 0;
   while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
+  if (len>(gaint)sizeof(attrtype)-1) {
+    gaprnt (0,"Error: the type of an attribute is too long\n");
+    goto err;
+  }
   for (jj=0; jj<len; jj++) attrtype[jj] = *(ch+jj);
   attrtype[len] = '\0';
   
@@ -2717,6 +2726,10 @@ struct gaattr *parseattr (char *ch) {
   }
   len = 0;
   while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
+  if (len>(gaint)sizeof(attrname)-1) {
+    gaprnt (0,"Error: the attribute name of an attribute is too long\n");
+    goto err;
+  }
   for (jj=0; jj<len; jj++) attrname[jj] = *(ch+jj);
   attrname[len] = '\0';
   
@@ -2752,7 +2765,11 @@ struct gaattr *parseattr (char *ch) {
     gaprnt (2,"Warning: Missing attribute value \n"); 
     goto err;
   } 
-  getstr (attrvalue, ch, 512);
+  if ((attrvalue = (char *)galloc(strlen(ch)+1,"attrtext"))==NULL) {
+    gaprnt (0,"Error: memory allocation failed for attribute metadata\n");
+    goto err;
+  }
+  getstr (attrvalue, ch, strlen(ch));
   ptr = ch;
 
   /* Get attribute length*/  
@@ -2876,9 +2893,11 @@ struct gaattr *parseattr (char *ch) {
     goto err;
   }
   /* return the pointer to the attribute structure */
+  gree(attrvalue,"f184a");
   return attrib;
 
  err:
+  if (attrvalue) gree(attrvalue,"f184a");
   if (value) gree(value,"f184");
   return(NULL);
 }

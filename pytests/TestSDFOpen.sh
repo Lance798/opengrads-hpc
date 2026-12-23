@@ -252,6 +252,27 @@ check_text 'Undef count = 0  Valid count = 6'
 check_text 'Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.'
 check_text 't=3 is labelled 02:00Z01JAN2020, but is 05:00Z01JAN2020 in the file.'
 
+# An attribute for sdfwrite may be as long as the command, and comes back
+# from the file whole; over 511 characters it was written past its buffer.
+long_text="$(printf 'start%01500dend' 0)"
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+sdfopen $sdf_fixtures/uneven_times.nc
+define a=u
+set sdfattr a String note $long_text
+set sdfattr $long_text String note x
+set sdfwrite $test_root/written.nc
+sdfwrite a
+close 1
+sdfopen $test_root/written.nc
+q attr
+quit
+GRADS_COMMANDS
+)"
+check_text "a String note $long_text"
+check_text 'the variable name of an attribute is too long'
+
 # Mistakes in a descriptor are reported; these ended GrADS: a coordinate
 # variable before DTYPE BUFR, a DTYPE without a type, and a blank in a pair.
 descriptor()

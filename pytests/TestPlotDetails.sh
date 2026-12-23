@@ -119,6 +119,16 @@ class Plots(unittest.TestCase):
         replies = [part.splitlines()[1] for part in second.split('ga-> gxprint ')[1:]]
         self.assertEqual(replies[0], replies[1])       # Cairo writes neither, and says the same of both
 
+    def test_long_paths(self):
+        """Folders on clusters can be deep; names over 255 characters were cut off."""
+        deep = ROOT/('d'*200)/('e'*200)/('f'*200)
+        deep.mkdir(parents=True)
+        for name in 'grid.ctl', 'grid.dat':
+            (deep/name).write_bytes((ROOT/name).read_bytes())
+        text = grads('open %s/grid.ctl\nset gxout stat\nd a\nset gxout contour\nd a\ngxprint %s/plot.png' % (deep, deep))
+        self.assertIn('Valid count = 200', text)
+        self.assertTrue((deep/'plot.png').exists(), text)
+
     def test_no_display(self):
         """An image needs a window; without one it says so, or draws nothing, but does not hang."""
         self.assertIn('Output undef value', grads('open grid.ctl\nset gxout imap\nd a\nq undef', printing='gxdummy'))

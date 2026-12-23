@@ -576,7 +576,7 @@ struct gaclct *clct,*clct2;
 gaint rc,reinit,fnum,i,j,len,retcod,flag,xin,yin,bwin,fmtflg,tcolor,pos,size,*ioff,rem;
 gadouble border,*dx,*dy;
 gafloat *rvals=NULL,*ivals=NULL,*jvals=NULL,*ival,*jval;
-char cc[260], bgImage[256], fgImage[256], pdefname[256];
+char cc[4096], bgImage[256], fgImage[256], pdefname[256];
 char *cmd,*rslt,*ccc,*ch,ext[10];
 size_t sz;
 void *ustep;
@@ -1171,7 +1171,7 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
-    getwrd (cc,ch,256);                   /* copy output file name into cc */
+    getwrd (cc,ch,sizeof(cc)-1);                 /* copy output file name into cc */
 
     /* advance past the output file name in mixed and lower case versions of the command */
     com=nxtwrd(com);
@@ -1364,7 +1364,7 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
-    getwrd (cc,cmd,256);
+    getwrd (cc,cmd,sizeof(cc)-1);
     gacalfree(pcm);
     retcod = gaopen (cc, pcm);
     if (!retcod) mygreta(cc);   /* (for IGES only) keep track of user's opened files */
@@ -2547,7 +2547,7 @@ char cc[256], *ch;
   }
   cmd = nxtwrd(cmd);
   cmd = nxtwrd(cmd);
-  getwrd (cc,cmd,256);
+  getwrd (cc,cmd,255);
   /* if we ever re-use the enable command, this is where the function call will go */
   return (rc);
 }
@@ -9665,7 +9665,7 @@ struct dbfld *parsedbfld (char *ch) {
     goto err;
   } 
   len = 0;
-  while (*(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t' && *(ch+len)!='\0') len++;
+  while (*(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t' && *(ch+len)!='\0' && len<511) len++;
   for (jj=0; jj<len; jj++) fldtype[jj] = *(ch+jj);
   fldtype[len] = '\0';
   
@@ -9687,7 +9687,7 @@ struct dbfld *parsedbfld (char *ch) {
     gaprnt (2,"Warning: Missing attribute value \n"); 
     goto err;
   } 
-  getstr (fldvalue, ch, 512);
+  getstr (fldvalue, ch, 511);
   /* Get length of field value */  
   len=strlen(fldvalue);
 

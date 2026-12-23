@@ -311,9 +311,9 @@ static gaudx_t * gaudx_create(char *filename) {
 
         /* Handle ^/$ in DLL file name */
         if ( argv[4][0]=='^' || argv[4][0]=='$' ) {
-          udx->fname = (char *) malloc (strlen(argv[4])+strlen(cname)+1);
+          udx->fname = (char *) malloc (4096);
           if ( !udx->fname ) goto memerr;
-          fnmexp(udx->fname,argv[4],cname);
+          fnmexp(udx->fname,4096,argv[4],cname);
         } else
           STRCPY(udx->fname,argv[4]);
 

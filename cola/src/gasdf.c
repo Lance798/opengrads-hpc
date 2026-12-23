@@ -3719,7 +3719,7 @@ size_t sz;
         goto err9;
       }
       if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (pfi->name,ch,pfi->dnam);
+        fnmexp (pfi->name,sizeof(pfi->name),ch,pfi->dnam);
       } else {
         getwrd (pfi->name,ch,511);
       }

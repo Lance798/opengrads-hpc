@@ -1599,39 +1599,47 @@ size_t i;
   return (1);
 }
 
-/* Expand file names prefixed with '^' from data descriptor
-   files */
+/* Append a name to out, which has i characters by now and room for size of
+   them with the null, up to a blank, a line end, or a CR (descriptor files
+   made under MS Windows have one).  Returns how many it has then. */
 
-void fnmexp (char *out, char *in1, char *in2) {
-char *pos, *ch, envv[20], *envr, CR=13;
-gaint i,j;
+static gaint fnmadd (char *out, gaint i, gaint size, const char *in) {
+  while (*in!='\0' && *in!=' ' && *in!='\n' && *in!=13) {
+    if (i<size-1) out[i++] = *in;
+    in++;
+  }
+  out[i] = '\0';
+  return (i);
+}
+
+/* Expand a file name of a data descriptor file or of a table.  ^ at its start
+   is the directory of in2, the file that has the name, ~ the home directory,
+   and $ comes before an environment variable.  out has room for size
+   characters; a longer name is cut off, and its file will not be found. */
+
+void fnmexp (char *out, gaint size, char *in1, char *in2) {
+char *pos, *ch, *var, envv[20], *envr;
+gaint i;
 
   if (*in1=='~') {                 /* home directory: written as is when it is not one */
-    if (!gahome(in1,out,256)) getwrd(out,in1,256);   /* the smallest out is 256 */
+    if (!gahome(in1,out,size)) fnmadd (out,0,size,in1);
     return;
   }
   if (*in1=='$') {
-    in1++;
+    var = in1+1;
     i = 0;
-    while (*in1!='/' && *in1!='\0' && i<16) {
-      envv[i] = *in1;
-      i++; in1++;
+    while (*var!='/' && *var!='\0' && i<16) {
+      envv[i] = *var;
+      i++; var++;
     }
     envv[i] = '\0';
     envr = gxgsym(envv);
-    if (envr) {
-      i = 0; j = 0;
-      while (*(envr+j)) {
-        *(out+i) = *(envr+j);
-        i++; j++;
-      }
-      /* handle CR for descriptor files created under MS Windows */
-      while (*in1!='\0' && *in1!=' ' && *in1!='\n' && *in1!=CR) {
-        *(out+i) = *in1;
-        i++; in1++;
-      }
-      *(out+i) = '\0';
+    if (envr==NULL) {              /* as written, for the message that it is not there */
+      fnmadd (out,0,size,in1);
+      return;
     }
+    for (i=0; envr[i]!='\0' && i<size-1; i++) out[i] = envr[i];
+    fnmadd (out,i,size,var);
     return;
   }
   ch = in2;
@@ -1640,17 +1648,9 @@ gaint i,j;
     if (*ch=='/') pos=ch;
     ch++;
   }
-  if (pos) pos++;
-  while (pos!=NULL && in2<pos) {
-    *out = *in2;
-    out++; in2++;
-  }
-  in1++;
-  while (*in1!='\0' && *in1!=' ' && *in1!='\n' && *in1!=CR) {
-    *out = *in1;
-    out++; in1++;
-  }
-  *out = '\0';
+  i = 0;
+  if (pos) while (in2<=pos && i<size-1) out[i++] = *in2++;
+  fnmadd (out,i,size,in1+1);
 }
 
 /* Given a file name template and a dt structure, fill in to get the file name */

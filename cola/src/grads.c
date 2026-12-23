@@ -1549,7 +1549,7 @@ char *cname=NULL;
 FILE *cfile;
 char *ch,ptype[16],rec[2000];
 gaint i,sz,pass,line,err;
-char newname[1000];
+char newname[4096];
 gaint len;
 
   /* Make two passes:
@@ -1647,9 +1647,9 @@ gaint len;
       
       /* look for ^ or $ at beginning of the shared object filename */
       if (*ch=='^' || *ch=='$') 
-        fnmexp (newname,ch,cname);
+        fnmexp (newname,sizeof(newname),ch,cname);
       else
-        getwrd (newname,ch,1000);
+        getwrd (newname,ch,sizeof(newname)-1);
       len = strlen(newname);
 
       /* allocate memory for shared object filename, copy it */
