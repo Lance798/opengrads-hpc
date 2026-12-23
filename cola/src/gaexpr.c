@@ -65,7 +65,7 @@ gaint size;
   pass++;
 
   cmdlen = strlen(expr);
-  size = sizeof(struct smem[cmdlen+10]);
+  size = sizeof(struct smem[2*cmdlen+10]);
   stack = (struct smem *)galloc(size,"stack");
   if (stack==NULL) {
     gaprnt (0,"Memory Allocation Error:  parser stack\n");
@@ -91,6 +91,7 @@ gaint size;
         curr++;
         stack[curr].type = -1;
         stack[curr].obj.pgr = gagrvl(-1.0);
+        stack[curr].lit = 1;
         curr++;
         stack[curr].type=1;  stack[curr].obj.op = 0;
         pos++;
@@ -105,6 +106,7 @@ gaint size;
           curr++;
           stack[curr].type = -1;
           stack[curr].obj.pgr  = gagrvl(val);
+          stack[curr].lit = 1;
    /*     stkdmp(stack,curr);  */
           rc = eval(0, stack, &curr);
           if (rc) {
@@ -120,6 +122,7 @@ gaint size;
           cont=0; err=1;
         } else {
           curr++;
+          stack[curr].lit = 0;
           if (pst->type) {
             stack[curr].type = -1;
             stack[curr].obj.pgr  = pst->result.pgr;
@@ -168,6 +171,7 @@ gaint size;
           curr++;
           stack[curr].type = -1;
           stack[curr].obj.pgr = gagrvl(-1.0);
+          stack[curr].lit = 1;
           curr++;
           stack[curr].type=1;  stack[curr].obj.op = 0;
         }
@@ -304,6 +308,7 @@ gaint curr,curr1,curr2;
         if (pflag) {                   /* Was there a matching right?*/
           stack[curr].type = stack[curr2].type; /* Yes, restack oprnd*/
           stack[curr].obj = stack[curr2].obj;
+          stack[curr].lit = stack[curr2].lit;
           pflag=0;                     /* Have evaluated parens      */
         } else {                       /* If not,                    */
           cont = 0;                    /*  stop here,                */
@@ -344,10 +349,34 @@ gaint curr,curr1,curr2;
   return (err);
 }
 
+/* When does a divisor count as zero, and the quotient as missing?  When it
+   is 0, or so close to it, against the dividend, that the quotient would be
+   nothing but rounding error: cos(lat) comes out at the poles as 1e-9 or
+   6e-17, not 0.  A field that is small by nature, such as cloud ice of 1e-9,
+   divides one of its own size (a divisor up to 1e-8 used to count as zero
+   whatever it divided).  A number typed in the expression, as in x/1e-9, is
+   meant, so only 0 is zero there: divtiny is 0 while such a one divides. */
+
+static gadouble divtiny = 1e-8;
+
+#define DIVZERO(a,b,tiny) ((b)==0.0 || (fabs(b)<=(tiny) && fabs(a)>1e8*fabs(b)))
+
 /* Perform an operation on two data objects.  Determine what class
    of data we are working with and call the appropriate routine     */
 
+static gaint gaoper2 (struct smem *, gaint, gaint, gaint, gaint);
+
 gaint gaoper (struct smem *stack, gaint c1, gaint c2, gaint c, gaint op) {
+gaint rc,lit;
+  lit = stack[c1].lit && stack[c2].lit;
+  if (op==1 && stack[c2].lit) divtiny = 0.0;
+  rc = gaoper2 (stack,c1,c2,c,op);
+  divtiny = 1e-8;
+  stack[c].lit = lit;
+  return (rc);
+}
+
+static gaint gaoper2 (struct smem *stack, gaint c1, gaint c2, gaint c, gaint op) {
 struct gagrid *pgr=NULL;
 struct gastn *stn;
 
@@ -408,6 +437,7 @@ struct gagrid *pgr;
 gaint emode,omax;
 gaint i,i1,swap;
 char *uval1,*uval2;
+gadouble tiny=divtiny;
 
   /* Figure out how many varying dimensions for each grid.            */
 
@@ -496,14 +526,14 @@ char *uval1,*uval2;
       else if (op==0) val2[i] = val1[i1] * val2[i];
       else if (op==1) {
         if (swap) {
-          if (dequal(val1[i1],0.0,1e-08)==0) {
+          if (DIVZERO(val2[i],val1[i1],tiny)) {
 	    uval2[i] = 0;
 	  }
           else {
 	    val2[i] = val2[i] / val1[i1];
 	  }
         } else {
-          if (dequal(val2[i],0.0,1e-08)==0) uval2[i] = 0;
+          if (DIVZERO(val1[i1],val2[i],tiny)) uval2[i] = 0;
           else val2[i] = val1[i1] / val2[i];
         }
       } else if (op==10) {
@@ -686,10 +716,10 @@ gaint swap,i,j,flag,dimtyp;
 	rpt1->val = rpt1->val * rpt2->val;
       else if (op==1) {
         if (swap) {
-          if (dequal(rpt1->val,0.0,1e-08)==0) rpt1->umask = 0;
+          if (DIVZERO(rpt2->val,rpt1->val,divtiny)) rpt1->umask = 0;
           else rpt1->val = rpt2->val / rpt1->val;
         } else {
-          if (dequal(rpt2->val,0.0,1e-08)==0) rpt1->umask = 0;
+          if (DIVZERO(rpt1->val,rpt2->val,divtiny)) rpt1->umask = 0;
           else rpt1->val = rpt1->val / rpt2->val;
         }
       } 
@@ -706,8 +736,9 @@ gaint swap,i,j,flag,dimtyp;
       else if (op==11)  
 	rpt1->val = hypot(rpt1->val,rpt2->val);
       else if (op==12) {
-        if ((dequal(rpt1->val,0.0,1e-08)==0) && (dequal(rpt2->val,0.0,1e-08)==0)) 
+        if (rpt1->val==0.0 && rpt2->val==0.0)
 	  rpt1->val = 0.0;
+        else if (swap) rpt1->val = atan2(rpt2->val,rpt1->val);
         else rpt1->val = atan2(rpt1->val,rpt2->val);
       } 
       else if (op==13) {
@@ -756,10 +787,10 @@ gaint i;
       rpt->val = rpt->val * val;
     else if (op==1) {
       if (swap) {
-        if (dequal(rpt->val,0.0,1e-08)==0) rpt->umask = 0;
+        if (DIVZERO(val,rpt->val,divtiny)) rpt->umask = 0;
         else rpt->val = val / rpt->val;
       } else {
-        if (dequal(val,0.0,1e-08)==0) rpt->umask = 0;
+        if (DIVZERO(rpt->val,val,divtiny)) rpt->umask = 0;
         else rpt->val = rpt->val / val;
       }
     } 
@@ -776,7 +807,7 @@ gaint i;
     else if (op==11)  
       rpt->val = hypot(rpt->val,val);
     else if (op==12) {
-      if (dequal(rpt->val,0.0,1e-08)==0 && dequal(val,0.0,1e-08)==0) 
+      if (rpt->val==0.0 && val==0.0)
 	rpt->val = 0.0;
       else {
         if (swap) rpt->val = atan2(val,rpt->val);
@@ -784,7 +815,11 @@ gaint i;
       }
     } 
     else if (op==13) {
-      if (rpt->val<0.0) rpt->umask = 0;
+      if (swap) {                      /* maskout(constant,stations) */
+        if (rpt->val<0.0) rpt->umask = 0;
+        else rpt->val = val;
+      }
+      else if (val<0.0) rpt->umask = 0;
     }
     else {
       gaprnt (0,"Internal logic check 57: invalid oper value\n");
@@ -848,7 +883,7 @@ gafloat wrot;
 gaint i,fnum,ii,jj,rc,dotflg,idim,jdim,dim,sbu;
 gaint id[5],toff=0;
 gaint size,j,dotest,defined;
-char *ru, *r2u, name[20], vnam[20], *pos;
+char *ru, *r2u, name[20], vnam[32], *pos;
 size_t sz;
 
   /* Get the variable or function name.  It must start with a
@@ -880,8 +915,8 @@ size_t sz;
     vnam[i] = '.';
     i++;
     while (ch<pos) {
-      vnam[i] = *ch;
-      ch++; i++;
+      if (i<(gaint)sizeof(vnam)-1) vnam[i++] = *ch;
+      ch++;
     }
     vnam[i] = '\0';
   }
@@ -1387,7 +1422,7 @@ char *stnvar (char *ch, char *vnam, struct gafile *pfi,
               struct gavar *pvar, struct gastat *pst) {
 struct gastn *stn;
 gadouble dmin[5],dmax[5],d,radius;
-gaint id[6],dim,i,rc,rflag,sflag;
+gaint id[12],dim,i,rc,rflag,sflag;
 char *pos;
 char stid[10];
 size_t sz;
@@ -1410,7 +1445,7 @@ size_t sz;
   /* Check for user provided dimension expressions */
   if (*ch=='(') {
     ch++;
-    for (i=0;i<6;i++) id[i] = 0;
+    for (i=0;i<12;i++) id[i] = 0;
     while (*ch!=')') {
       if (!cmpch(ch,"stid=",5)) {   /* special stid= arg */
         for (i=0; i<8; i++) stid[i] = ' ';

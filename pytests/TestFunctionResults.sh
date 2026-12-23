@@ -1,0 +1,354 @@
+#!/usr/bin/env bash
+# Results of expressions and functions, added in 2026. GPLv2; see COPYING.
+#
+# Every number here is worked out in Python as well. These are cases where the
+# functions returned a wrong value without a word, read outside of their data,
+# or crashed: averages every day, extremes over a box in grid numbers, sums and
+# divergences next to missing data, division by small numbers, station data,
+# constants in area averages, and variables without levels in height sections.
+set -euo pipefail
+repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+build_root="${OPENGRADS_BUILD_ROOT:-$repo_root/build}"
+launcher="${OPENGRADS_LAUNCHER:-$repo_root/opengrads}"
+test_root="$(mktemp -d /tmp/opengrads-function-results.XXXXXX)"
+trap 'rm -rf -- "$test_root"' EXIT
+cat > "$test_root/check.py" <<'PY'
+import math
+import os
+from pathlib import Path
+import random
+import re
+import struct
+import subprocess
+import sys
+import unittest
+
+LAUNCHER, BUILD = sys.argv[1:3]
+ROOT = Path(sys.argv[3])
+MISSING = -9.99e8
+NX, NY, NZ, NT = 12, 7, 4, 5
+
+
+def f4(value):
+    return struct.unpack('<f', struct.pack('<f', value))[0]
+
+
+def write_grid(name, axes, variables, values):
+    """A binary file: values(variable, t, z, y, x) counts from zero; None is missing."""
+    nx, ny, nz, nt = axes['x'][0], axes['y'][0], axes['z'][0], axes['t'][0]
+    data = []
+    for t in range(nt):
+        for variable, levels in variables:
+            for z in range(max(levels, 1)):
+                for y in range(ny):
+                    for x in range(nx):
+                        value = values(variable, t, z, y, x)
+                        data.append(MISSING if value is None else value)
+    (ROOT/(name+'.dat')).write_bytes(struct.pack('<%df' % len(data), *data))
+    text = ['dset ^%s.dat' % name, 'options little_endian', 'undef %g' % MISSING, 'title '+name,
+            'xdef %d %s' % axes['x'], 'ydef %d %s' % axes['y'], 'zdef %d %s' % axes['z'], 'tdef %d %s' % axes['t'],
+            'vars %d' % len(variables)]
+    text += ['%s %d 99 %s' % (variable, levels, variable) for variable, levels in variables]
+    (ROOT/(name+'.ctl')).write_text('\n'.join(text+['endvars', '']))
+
+
+def write_stations(name, times):
+    """A station file and its map; times is a list of lists of (id, lat, lon, value)."""
+    data, starts, counts = b'', [], []
+    for reports in times:
+        starts.append(len(data))
+        counts.append(len(reports))
+        for station, lat, lon, value in reports:
+            data += struct.pack('<8sfffiif', station.encode().ljust(8), lat, lon, 0.0, 1, 1, value)
+        data += struct.pack('<8sfffii', b'end     ', 0, 0, 0, 0, 0)
+    (ROOT/(name+'.dat')).write_bytes(data)
+    n = len(times)
+    (ROOT/(name+'.map')).write_bytes(b'GrADS_stnmapV002'+struct.pack('>%di' % (2+2*n), n, 1, *(starts+counts)))
+    (ROOT/(name+'.ctl')).write_text('dset ^%s.dat\ndtype station\nstnmap ^%s.map\noptions little_endian\nundef %g\n'
+                                    'title %s\ntdef %d linear 00z01jan2020 6hr\nvars 1\nv 0 99 value\nendvars\n'
+                                    % (name, name, MISSING, name, n))
+
+
+def grads(commands, threads='1'):
+    env = dict(os.environ, OPENGRADS_BUILD_ROOT=BUILD, OPENGRADS_COLOR='0', OPENGRADS_UPDATE_CHECK='0',
+               OPENGRADS_HISTORY='0', GA_NUM_THREADS=threads)
+    run = subprocess.run([LAUNCHER, '-bl', '-d', 'gxdummy', '-h', 'gxdummy'], input=(commands+'\nquit\n').encode(),
+                         cwd=str(ROOT), env=env, timeout=100, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = run.stdout.decode('latin1')
+    if run.returncode:
+        raise AssertionError('GrADS ended with %d:\n%s' % (run.returncode, text))
+    return text
+
+
+def show(setup, *expressions, **settings):
+    """The numbers that each expression gives, None for a missing one; its message when it fails."""
+    text = grads('\n'.join(['set prnopts %.9g 1 1', *setup, 'set gxout print']+
+                           ['q undef\nd '+expression for expression in expressions]+['q undef']), **settings)
+    results = []
+    for part in text.split('Output undef value is set to')[1:-1]:
+        lines = part.splitlines()[1:]
+        head = [i for i, line in enumerate(lines) if line.startswith('Printing ')]
+        if not head:
+            results.append('\n'.join(lines))
+            continue
+        lines = lines[head[0]:]
+        lines = [line for line in lines if not line.startswith('ga->')]
+        if lines[0].startswith('Printing Stations'):
+            results.append(lines)
+        else:
+            numbers = [float(word) for line in lines[1:] for word in line.split()]
+            results.append([None if number == MISSING else number for number in numbers])
+    return results
+
+
+def field(variable, t, z, y, x):
+    if variable == 'u':
+        return f4(10*math.sin(0.7*x+0.3*y)+z-2*t+3)
+    if variable == 'v':
+        return f4(6*math.cos(0.4*x-0.9*y)-z+t)
+    if variable == 'q':
+        return f4((1+x+y)*1e-10*(z+1))
+    if variable == 'm':        # like u, with holes
+        return None if (x, y) in ((1, 0), (5, 3), (9, 4)) else field('u', t, z, y, x)
+    if variable == 'n':        # like v, with other holes
+        return None if (x, y) in ((3, 2), (7, 3)) else field('v', t, z, y, x)
+    if variable == 'r':        # the example of the sums: 1, missing, 3, 4, 5, ...
+        return None if x == 1 else x+1
+    if variable == 'c':        # cubic along x
+        return f4(((x-4)**3)/8.0)
+    assert variable == 's'     # no levels
+    return f4(1000+x-2*y+3*t)
+
+
+write_grid('globe', {'x': (NX, 'linear 0 30'), 'y': (NY, 'linear -90 30'), 'z': (NZ, 'levels 1000 850 700 500'),
+                     't': (NT, 'linear 00z01jan2020 6hr')},
+           [('u', NZ), ('v', NZ), ('q', NZ), ('m', NZ), ('n', NZ), ('r', NZ), ('c', NZ), ('s', 0)], field)
+OPEN = ['open globe.ctl']
+
+
+class Functions(unittest.TestCase):
+    def same(self, got, want, places=5):
+        self.assertIsInstance(got, list, got)
+        self.assertEqual(len(got), len(want), got)
+        for number, (one, other) in enumerate(zip(got, want)):
+            if one is None or other is None:
+                self.assertEqual(one, other, 'value %d of %s, not %s' % (number, got, want))
+            else:
+                self.assertAlmostEqual(one, other, delta=10**-places*max(1, abs(other)),
+                                       msg='value %d of %s, not %s' % (number, got, want))
+
+    def test_averages_every_day(self):
+        """1dy is 1440 minutes, not 1140."""
+        for name, hours, times in ('hourly', 1, 96), ('three', 3, 40):
+            write_grid(name, {'x': (2, 'linear 0 1'), 'y': (2, 'linear 0 1'), 'z': (1, 'levels 1000'),
+                              't': (times, 'linear 00z01jan2020 %dhr' % hours)}, [('h', 0)],
+                       lambda variable, t, z, y, x: (t*hours) % 24 + 100*(t*hours//24))
+            last = 't=%d' % times
+            days = times*hours//24
+            want = [100*(days-1)/2.0, 100*(days-1)/2.0, 100*days*(days-1)/2.0, 0, 100*(days-1)]
+            got = show(['open %s.ctl' % name, 'set x 1', 'set y 1', 'set t 1'],
+                       *[f+'(h,t=1,'+last+',1dy)' for f in ('ave', 'mean', 'sum', 'min', 'max')])
+            self.same([value for result in got for value in result], want)
+
+    def test_extremes_in_a_box(self):
+        """x= and y= name the box itself, as lon= and lat= do."""
+        box = [(field('u', 0, 0, y, x), x+1, y+1) for y in range(2, 5) for x in range(4, 8)]
+        low, high = min(box), max(box)
+        for limits in 'x=5,x=8,y=3,y=5', 'lon=120,lon=210,lat=-30,lat=30':
+            got = show(OPEN, *['%s(u,%s)' % (f, limits) for f in
+                               ('amin', 'amax', 'aminlocx', 'aminlocy', 'amaxlocx', 'amaxlocy')])
+            self.same([value for result in got for value in result],
+                      [low[0], high[0], low[1], low[2], high[1], high[2]])
+
+    def test_sum_with_the_second_missing(self):
+        self.same(show(OPEN+['set y 3'], 'sumg(r,x=1,x=5)')[0], [13])
+        self.same(show(OPEN+['set y 3'], 'max(r,x=1,x=5)', 'min(r,x=1,x=5)')[0], [5])
+
+    def test_divergence_next_to_missing_data(self):
+        setup = OPEN+['set x 1 12', 'set y 1 7']
+        full, u_only, v_only = show(setup, 'hdivg(u,v)', 'hdivg(m,v)', 'hdivg(u,n)')
+        self.assertEqual(sum(value is not None for value in full), (NX-2)*(NY-2))
+        for got, holes, axis in ((u_only, ((1, 0), (5, 3), (9, 4)), 0), (v_only, ((3, 2), (7, 3)), 1)):
+            want = list(full)
+            for x, y in holes:
+                for step in -1, 1:
+                    i, j = (x+step, y) if axis == 0 else (x, y+step)
+                    if 0 <= i < NX and 0 <= j < NY:
+                        want[j*NX+i] = None
+            self.same(got, want, 9)
+
+    def test_division(self):
+        """Only zero is zero: small numbers divide like others."""
+        setup = OPEN+['set x 5', 'set y 3']
+        u, q = field('u', 0, 0, 2, 4), field('q', 0, 0, 2, 4)
+        got = show(setup, 'u/1e-9', 'u/(1e-9*2)', '(q*2)/q', 'q/q', 'u/0', 'u/(u-u)', 'q/(u-u)')
+        self.same([value for result in got for value in result],
+                  [u/1e-9, u/2e-9, 2, 1, None, None, None], 5)
+        # A cosine at the pole is 1e-9 instead of zero. That stays missing.
+        got, = show(OPEN+['set x 5', 'set y 1 7'], 'u/cos(lat*3.14159265/180)')
+        self.assertEqual([value is None for value in got], [True]+[False]*5+[True])
+
+    def test_area_average_of_an_average(self):
+        got = show(OPEN, 'aave(u,g)', 'aave(ave(u,x=1,x=12),g)', 'aave(5,g)', 'aave(lat*0+7,lon=0,lon=90,lat=0,lat=60)',
+                   'asum(3,x=1,x=4,y=1,y=5)', 'asum(u*0+3,x=1,x=4,y=1,y=5)')
+        self.assertTrue(all(isinstance(result, list) for result in got), got)
+        self.same(got[1], got[0])
+        self.same(got[2]+got[3], [5, 7])
+        self.same(got[4], got[5])
+
+    def test_cubic_interpolation(self):
+        """lterp(...,bessel) has a cubic term, so a cubic field comes back at the points in between."""
+        write_grid('fine', {'x': (45, 'linear 0 7.5'), 'y': (NY, 'linear -90 30'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan2020 6hr')}, [('g', 0)], lambda *place: 0.0)
+        got, = show(OPEN+['open fine.ctl', 'set lon 0 330', 'set lat -90 90'], 'lterp(c.1,g.2,bessel)')
+        self.assertEqual(len(got), 45*NY)
+        inside = range(4, 40)                          # where there are two points on each side
+        self.same([got[3*45+x] for x in inside], [((x/4.0-4)**3)/8.0 for x in inside], 4)
+
+    def test_vertical_integral(self):
+        """A constant for the surface pressure, and a top between the lowest levels."""
+        setup = OPEN+['set x 5', 'set y 3']
+        got = show(setup, 'vint(1000,q,500)', 'vint(s*0+1000,q,500)', 'vint(s*0+1000,q,900)')
+        self.assertTrue(all(isinstance(result, list) for result in got), got)
+        self.same([value*1e9 for value in got[0]], [value*1e9 for value in got[1]])
+
+    def test_arguments(self):
+        setup = OPEN+['set x 1 12', 'set y 1 7']
+        got = show(setup, 'lterp(u,3)', 'u+'+'smth9('*4+'u'+')'*4, 'const(u,'+'1'*1200+')')
+        self.assertIsInstance(got[0], str)
+        self.assertIsInstance(got[1], list)
+
+    def test_define_while_looping(self):
+        text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
+                     'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')
+        values = [line.strip() for line in text.splitlines() if re.match(r'^ *-?[0-9.]+ *$', line)]
+        self.assertEqual(len(values), 2, text)
+        self.assertEqual(values[0], values[1], text)
+
+    def test_variable_without_levels(self):
+        """In a height section it has its value at every level, as it has in a DEFINE."""
+        for axes in ('set x 5', 'set y 3', 'set z 1 4', 'set t 1 5'), ('set x 1 12', 'set y 3', 'set z 1 4', 'set t 2'), \
+                    ('set x 5', 'set y 1 7', 'set z 2 4', 'set t 2'), ('set x 5', 'set y 3', 'set z 1 4', 'set t 2'):
+            for threads in '1', '4':
+                with self.subTest(axes=axes, threads=threads):
+                    got = show(OPEN+list(axes)+['define a=u/s', 'define b=s'], 'u/s', 'a', 's', 'b', threads=threads)
+                    self.same(got[0], got[1], 6)
+                    self.same(got[2], got[3], 6)
+                    self.assertNotIn(None, got[0]+got[2])
+
+
+class Stations(unittest.TestCase):
+    same = Functions.same
+
+    @classmethod
+    def setUpClass(cls):
+        write_stations('a', [[('one', 10, 20, 1), ('two', 12, 100, -2), ('three', -15, 200, 3)]])
+        write_stations('b', [[('one', 10, 20, 2), ('three', -15, 200, -4)]])
+        write_stations('close', [[('one', 10, 20, 1), ('other', 10.5, 21, 2), ('far', -15, 200, 7)]])
+        write_stations('series', [[('s%d' % k, 20+k, 120+k, 100*k+t) for k in range(3)] for t in range(6)])
+
+    def values(self, listing):
+        """The value of each station in a printed list, None when it is missing."""
+        self.assertIsInstance(listing, list, listing)
+        self.assertTrue(listing[0].startswith('Printing Stations'), listing)
+        text = ' '.join(listing[1:])
+        found = {}
+        for name in 'one', 'two', 'three', 'other', 'far', 's0', 's1', 's2':
+            match = re.search(r'(?<!\w)'+name+r' +(\S+) +(\S+) +(\S+) +(\S+)', text)
+            if match:
+                found[name] = None if float(match.group(4)) == MISSING else float(match.group(4))
+        return found
+
+    def test_functions_of_stations(self):
+        both, positive, negative = show(['open a.ctl', 'open b.ctl', 'set lon 0 360', 'set lat -90 90'],
+                                        'atan2(v.1,v.2)', 'maskout(v.1,1)', 'maskout(v.1,-1)')
+        got = self.values(both)
+        self.assertEqual(sorted(got), ['one', 'three'])
+        self.assertAlmostEqual(got['one'], math.atan2(1, 2), places=3)
+        self.assertAlmostEqual(got['three'], math.atan2(3, -4), places=3)
+        self.assertEqual(self.values(positive), {'one': 1, 'two': -2, 'three': 3})
+        self.assertEqual(self.values(negative), {'one': None, 'two': None, 'three': None})
+
+    def test_first_report_in_a_box(self):
+        got = show(OPEN+['open close.ctl', 'set x 1 12', 'set y 1 7'], 'oabin(u*0,v.2,-f)', 'oabin(u*0,v.2)')
+        first, mean = ([value for value in result if value is not None] for result in got)
+        self.assertEqual(sorted(first), [1, 7])
+        self.assertEqual(sorted(mean), [1.5, 7])
+
+    def test_nearest_grid_point(self):
+        """gr2stn(...,-n) needs the nearest point only, not its neighbours."""
+        write_stations('near', [[('one', 29, 179, 0), ('two', 1, 149, 0), ('three', 29, 271, 0)]])
+        got, = show(OPEN+['open near.ctl', 'set x 1 12', 'set y 1 7'], 'gr2stn(m,v.2,-n)')
+        got = self.values(got)
+        self.assertAlmostEqual(got['one'], field('u', 0, 0, 4, 6), places=2)    # across from the hole at 5, 3
+        self.assertIsNone(got['two'])                                           # in the holes
+        self.assertIsNone(got['three'])
+
+    def test_one_station_through_time(self):
+        setup = ['open series.ctl', 'set lon 121', 'set lat 21', 'set t 1 6']
+        got = show(setup, 'v(stid=s1)', 's2g1d(v(stid=s1))', 's2g1d(sqrt(v(stid=s1)-102))')
+        self.assertNotIn('rror', str(got[0]))
+        self.same(got[1], [100, 101, 102, 103, 104, 105])
+        self.same(got[2], [None, None, 0, 1, math.sqrt(2), math.sqrt(3)])
+
+    def test_grid_functions_on_a_station_file(self):
+        """They need a grid, and say so."""
+        for expression in 'ave(v,x=1,x=3)', 'aave(v,x=1,x=3,y=1,y=3)', 'amax(v,x=1,x=3,y=1,y=3)', 'sumg(v,x=1,x=3)':
+            text = grads('open a.ctl\nd '+expression)
+            self.assertIn('rror', text)
+
+    def analysis(self, grid, reports, radii):
+        """OACRES: a Cressman analysis with the mean of the reports as the first guess."""
+        nx, ny = grid
+        guess = sum(value for x, y, value in reports)/len(reports)
+        field = [[guess]*nx for y in range(ny)]
+        far = [[False]*nx for y in range(ny)]
+        for number, radius in enumerate(radii):
+            differences = []
+            for x, y, value in reports:
+                i, j = int(x), int(y)
+                k, l = min(i+1, nx-1), min(j+1, ny-1)
+                low = field[j][i]+(field[j][k]-field[j][i])*(x-i)
+                high = field[l][i]+(field[l][k]-field[l][i])*(x-i)
+                differences.append(value-(low+(high-low)*(y-j)))
+            result = [list(row) for row in field]
+            for j in range(ny):
+                for i in range(nx):
+                    top = weight = 0.0
+                    for (x, y, value), difference in zip(reports, differences):
+                        distance = math.hypot(i-x, j-y)
+                        if distance <= radius:
+                            w = (radius**2-distance**2)/(radius**2+distance**2)
+                            top += w*difference
+                            weight += w
+                    if weight > 1e-6:
+                        result[j][i] += top/weight
+                    if number == 2:
+                        far[j][i] = weight <= 1e-6
+            field = result
+        return [None if far[j][i] else field[j][i] for j in range(ny) for i in range(nx)]
+
+    def test_objective_analysis(self):
+        nx, ny = 24, 18
+        write_grid('region', {'x': (nx, 'linear 110 0.5'), 'y': (ny, 'linear 15 0.5'), 'z': (1, 'levels 1000'),
+                              't': (1, 'linear 00z01jan2020 6hr')}, [('g', 0)], lambda *place: 0.0)
+        numbers = random.Random(5)
+        places = [(numbers.uniform(0, nx-1.01), numbers.uniform(0, 11)) for k in range(30)]
+        places += [(3, 4), (nx-1, 2), (5, ny-1), (nx-1, ny-1)]         # on grid points, the last ones too
+        reports = [(f4(110+x/2), f4(15+y/2), f4(20+x-0.5*y+numbers.uniform(-2, 2))) for x, y in places]
+        write_stations('net', [[('n%d' % k, lat, lon, value) for k, (lon, lat, value) in enumerate(reports)]])
+        reports = [((lon-110)*2, (lat-15)*2, value) for lon, lat, value in reports]
+        many = [10-0.35*k for k in range(25)]
+        for arguments, radii in ('', (10, 7, 4, 2, 1)), (',6,3,1.5', (6, 3, 1.5)), \
+                                (','+','.join('%g' % radius for radius in many), many):
+            want = self.analysis((nx, ny), reports, radii)
+            for threads in '1', '4':
+                got, = show(['open region.ctl', 'open net.ctl', 'set x 1 %d' % nx, 'set y 1 %d' % ny],
+                            'oacres(g,v.2'+arguments+')', threads=threads)
+                with self.subTest(radii=radii, threads=threads):
+                    self.same(got, want, 5)
+
+
+unittest.main(argv=['TestFunctionResults'])
+PY
+python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root"

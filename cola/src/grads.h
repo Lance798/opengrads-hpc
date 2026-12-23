@@ -719,10 +719,14 @@ struct gavar {
 };
 
 /* Structure that describes a function call.                           */
+
+#define GAFARGS 40             /* Most arguments a function can have   */
+#define GAFBUFF 4096           /* Most characters in them              */
+
 struct gafunc {
   gaint argnum;                /* Number of arguments found by fncprs  */
-  char *argpnt[20];            /* Pointers to the argument strings     */
-  char buff[1000];             /* Argument string buffer               */
+  char *argpnt[GAFARGS];       /* Pointers to the argument strings     */
+  char buff[GAFBUFF];          /* Argument string buffer               */
 };
 
 /* Structure that contains a pointer to gaexpr (for user defined plug-ins) */
@@ -758,6 +762,7 @@ struct smem {
     struct gagrid *pgr; /* Operand (grid or stn)                      */
     struct gastn *stn;
   } obj;
+  gaint lit;         /* 1 for a number typed in the expression         */
 };
 
 /* Index structure, for when the records in a data file are indexed.

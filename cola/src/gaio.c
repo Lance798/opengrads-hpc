@@ -295,6 +295,46 @@ void setcachesf (long sf) {
   cachesf = sf;
 }
 
+/* A variable without levels, such as surface pressure, in a request that
+   varies in Z: it is the same at every level, as it is when a DEFINE goes
+   through the levels one by one, and as a defined variable without Z is.
+   Read it once, and repeat it along Z into the grid gaggrd allocated. */
+
+static gaint gasurfz (struct gagrid *pgrid, gadouble *out, char *outu) {
+struct gagrid sub=*pgrid;
+gaint i,j,k,rc;
+size_t pos=0;
+
+  if (sub.idim==2) sub.idim = sub.jdim;
+  sub.jdim = -1;
+  sub.dimmin[2] = sub.dimmax[2] = 1;
+  sub.grid = NULL;
+  sub.umask = NULL;
+  rc = gaggrd(&sub);
+  if (rc<=0) {
+    for (j=0; j<pgrid->jsiz; j++) {
+      for (i=0; i<pgrid->isiz; i++, pos++) {
+        k = pgrid->idim==2 ? j : i;
+        out[pos] = sub.grid[k];
+        outu[pos] = sub.umask[k];
+      }
+    }
+    pgrid->undef = sub.undef;
+    if (pgrid->idim!=0 && pgrid->jdim!=0) {        /* X as the reader normalized it */
+      pgrid->dimmin[0] = sub.dimmin[0];
+      pgrid->dimmax[0] = sub.dimmax[0];
+    }
+  }
+  if (sub.isiz*sub.jsiz>1) {
+    if (sub.grid) gree(sub.grid,"surfzgr");
+    if (sub.umask) gree(sub.umask,"surfzgru");
+  }
+  pgr = pgrid;                     /* what the routines here work on */
+  pvr = pgr->pvar;
+  pfi = pgr->pfile;
+  return (rc);
+}
+
 /* Routine to obtain a grid.  The addresses of the gagrid
    structure is passed to this routine.  The storage for the
    grid is obtained and the grid is filled with data.                 */
@@ -401,7 +441,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   /* adjust max Z index so it doesn't exceed the number of levels for this variable */
   dx[2] = pvr->levels;
   if (dx[2]==0) {        
-    if (id==2 || jd==2) goto nozdat;
+    if (id==2 || jd==2) return (gasurfz(pgr,gr,gru));
     dx[2] = 1;
     d[2] = 1;
   }
@@ -600,18 +640,6 @@ gaint gaggrd (struct gagrid *pgrid) {
   if (!dflag) goto nodatmsg;
 
   return (0);
-
-nozdat:
-  if(mfcmn.warnflg>0) {
-    gaprnt (1,"Data Request Warning:  Varying Z dimension environment...\n");
-    gaprnt (1,"  but the requested variable has no Z dimension\n");
-    gaprnt (2,"  Entire grid contents are set to missing data \n");
-  }
-  for (i=0; i<size; i++,gr++,gru++) {
-    *gr = pgr->undef;  
-    *gru = 0;
-  }
-  return (-1);
 
 nodat:
   for (i=0; i<size; i++,gr++,gru++) {
