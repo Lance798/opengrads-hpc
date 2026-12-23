@@ -16,8 +16,10 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <math.h>
 #include <string.h>
+#include <ctype.h>
 #include "grads.h"
 #include "gs.h"
 
@@ -25,6 +27,35 @@ void gxidle (void);   /* in gxsubs.c; gx.h clashes with grads.h here */
 
 static char *rcdef = "rc              ";
 static char *redef = "result          ";
+
+/* Names of variables.  In the text of a script a name has up to 16
+   characters, padded with blanks; as kept with a variable, or once a
+   compound name is resolved, it is an ordinary string. */
+
+static size_t gsnlen (char *name) {
+size_t len=0;
+  while (len<16 && name[len]!=' ' && name[len]!='\0') len++;
+  return (len);
+}
+
+static char *gsncpy (char *name, size_t len) {
+char *copy;
+  copy = (char *)malloc(len+1);
+  if (copy) {
+    memcpy(copy,name,len);
+    copy[len] = '\0';
+  }
+  return (copy);
+}
+
+/* Find a variable: among the global ones when its name starts with _ */
+
+static struct gsvar *gsnfnd (struct gscmn *pcmn, char *name) {
+struct gsvar *var;
+  var = *name=='_' ? pcmn->gvar : pcmn->fvar;
+  while (var && (var->name==NULL || strcmp(var->name,name))) var = var->forw;
+  return (var);
+}
 
 /* Same metadata lookup as the expression function, without issuing a
    command or changing the script's rc/result variables. */
@@ -125,6 +156,7 @@ gaint len,rc,i;
     goto retrn;
   }
   parg->forw = NULL;
+  parg->name = NULL;
   ch = cmd;
   len = 0;
   while (*(ch+len)!='\0' && *(ch+len)!='\n') len++;
@@ -140,6 +172,10 @@ gaint len,rc,i;
 
   /* Execute the main function. */
 
+  if (pcmn->frecd==NULL) {                   /* nothing but comments */
+    rc = 0;
+    goto retrn;
+  }
   rc = gsrunf(pcmn->frecd, pcmn);
   res = pcmn->rres;
   if (rc==999) rc = -1;
@@ -211,7 +247,7 @@ struct gsfdef *pfdf, *tfdf;
 struct gsrecd *rectmp, *reccur=NULL;
 char *sfile,*fpos,*ch;
 FILE *ifile;
-gaint rc,flen,len,reccnt,first;
+gaint rc,flen,len,reccnt,first,i;
 
   /* First allocate a gsfdef file, and chain it off of
      gscmn.  Gets freed at end of script execution; we are
@@ -233,6 +269,7 @@ gaint rc,flen,len,reccnt,first;
   pfdf->forw = NULL;
   pfdf->name = NULL;
   pfdf->file = NULL;
+  pfdf->precd = NULL;
 
   pcmn->lfdef = pfdf;
 
@@ -252,7 +289,7 @@ gaint rc,flen,len,reccnt,first;
   flen = ftell(ifile);
   fseek(ifile,0L,0);
 
-  sfile = (char *)malloc(flen+1);
+  sfile = (char *)malloc(flen+2);
   if (sfile==NULL) {
     printf ("Error executing script file: %s\n",pfdf->name);
     printf ("  Unable to allocate memory for file read\n");
@@ -281,15 +318,23 @@ gaint rc,flen,len,reccnt,first;
   fclose (ifile);
   *(sfile+flen) = '\0';
 
-  /* Remove cr for PC version */
+  /* Remove cr for PC version; a tab outside quotes is a blank */
 
   ch = sfile;
+  i = 0;
   while (*ch!='\0') {
     if ((gaint)(*ch)==13) *ch = ' ';
-    if ((gaint)(*ch)==10) fpos = ch;
+    if (*ch=='\n') i = 0;
+    else if (*ch=='\'' && i!=2) i = i ? 0 : 1;
+    else if (*ch=='\"' && i!=1) i = i ? 0 : 2;
+    else if (*ch=='\t' && i==0) *ch = ' ';
     ch++;
   }
-  flen = (fpos-sfile) + 1;
+  flen = ch-sfile;
+  if (flen==0 || *(ch-1)!='\n') {            /* the last line may lack its newline */
+    *(sfile+flen) = '\n';
+    flen++;
+  }
   *(sfile+flen) = '\0';
 
   /* Above for pc version */
@@ -324,7 +369,7 @@ gaint rc,flen,len,reccnt,first;
       reccur->pfdf = pfdf;
     }
   }
-  pcmn->lrecd = reccur;
+  if (reccur) pcmn->lrecd = reccur;
 
   /* Resolve flow-control blocks */
 
@@ -728,7 +773,9 @@ char fnm[20],*ch;
   fvar = (struct gsvar *)malloc(sizeof(struct gsvar));
   if (fvar==NULL) goto merr;
   fvar->forw = NULL;
-  for (i=0; i<16; i++) fvar->name[i] = *(rcdef+i);
+  fvar->strng = NULL;
+  fvar->name = gsncpy(rcdef,gsnlen(rcdef));
+  if (fvar->name==NULL) goto merr;
   fvar->strng = (char *)malloc(1);
   if (fvar->strng==NULL) goto merr;
   *(fvar->strng) = '\0';
@@ -737,7 +784,9 @@ char fnm[20],*ch;
   if (tvar==NULL) goto merr;
   tvar->forw = NULL;
   fvar->forw = tvar;
-  for (i=0; i<16; i++) tvar->name[i] = *(redef+i);
+  tvar->strng = NULL;
+  tvar->name = gsncpy(redef,gsnlen(redef));
+  if (tvar->name==NULL) goto merr;
   tvar->strng = (char *)malloc(1);
   if (tvar->strng==NULL) goto merr;
   *(tvar->strng) = '\0';
@@ -772,6 +821,7 @@ char fnm[20],*ch;
       } else {
         nvar = (struct gsvar *)malloc(sizeof(struct gsvar));
         if (nvar==NULL) goto merr;
+        nvar->name = NULL;
         nvar->strng = (char *)malloc(len+1);
         if (nvar->strng==NULL) {
           free(nvar);
@@ -780,10 +830,12 @@ char fnm[20],*ch;
         for (i=0; i<len; i++) *(nvar->strng+i) = fnm[i];
         *(nvar->strng+len) = '\0';
       }
-      for (i=0; i<16; i++) nvar->name[i] = fnm[i];
       tvar->forw = nvar;
       nvar->forw = NULL;
       tvar = nvar;
+      if (nvar->name) free (nvar->name);
+      nvar->name = gsncpy(fnm,gsnlen(fnm));
+      if (nvar->name==NULL) goto merr;
       while (*ch==' ') ch++;
       if (*ch==')') break;
       if (*ch==',') ch++;
@@ -839,6 +891,7 @@ struct gsvar *nvar;
 
   while (var) {
     nvar = var->forw;
+    if (var->name) free (var->name);
     if (var->strng) free (var->strng);
     free (var);
     var = nvar;
@@ -895,6 +948,7 @@ char *res;
       *rc = 1;
       return (NULL);
     }
+    return (recd->forw);
   }
 
   /* Break */
@@ -904,6 +958,7 @@ char *res;
       *rc = 2;
       return (NULL);
     }
+    return (recd->forw);
   }
 
   /* If */
@@ -1048,8 +1103,8 @@ char *rslt;
     free(rslt);
     rslt = gsexpr(dorec->epos, pcmn);
     if (rslt==NULL) {
-      printf ("  Error occurred on line %i\n",recd->num);
-      printf ("  In file %s\n",recd->pfdf->name);
+      printf ("  Error occurred on line %i\n",dorec->num);
+      printf ("  In file %s\n",dorec->pfdf->name);
       *rc = 99;
       return (NULL);
     }
@@ -1157,11 +1212,17 @@ gaint gsassn (struct gsrecd *recd, struct gscmn *pcmn) {
 struct gsvar *var, *pvar=NULL;
 gaint rc,i,flg;
 char *res, *pos;
-char varnm[16];
+char srcnm[16],varnm[GSNAM];
 
   /* Evaluate expression or read user input */
 
   if (recd->type==13) {
+    if (recd->epos==NULL) {
+      printf ("Syntax Error:  pull needs a variable name\n");
+      printf ("  Error occurred on line %i\n",recd->num);
+      printf ("  In file %s\n",recd->pfdf->name);
+      return (99);
+    }
     res = (char *)malloc(RSIZ);
     if (res==NULL) {
       printf ("Memory allocation Error\n");
@@ -1186,21 +1247,22 @@ char varnm[16];
 
   /* Get variable name */
 
-  for (i=0; i<16; i++) varnm[i] = ' ';
+  for (i=0; i<16; i++) srcnm[i] = ' ';
   if (recd->type==13) pos = recd->epos;
   else pos = recd->pos;
   i=0;
   while (*pos!=' ' && *pos!='=' && i<16 && *pos!='\0') {
-    varnm[i] = *pos;
+    srcnm[i] = *pos;
     pos++; i++;
   }
 
   /* Resolve possible compound name. */
 
-  rc = gsrvar (pcmn, varnm, varnm);
+  rc = gsrvar (pcmn, srcnm, varnm);
   if (rc) {
     printf ("  Error occurred on line %i\n",recd->num);
     printf ("  In file %s\n",recd->pfdf->name);
+    free (res);
     return(99);
   }
 
@@ -1211,10 +1273,7 @@ char varnm[16];
   if (var==NULL) flg = 1;
   else flg = 0;
   while (var) {
-    for (i=0; i<16; i++) {
-      if (varnm[i] != var->name[i]) break;
-    }
-    if (i==16) break;
+    if (var->name && !strcmp(varnm,var->name)) break;
     pvar = var;
     var = var->forw;
   }
@@ -1223,8 +1282,11 @@ char varnm[16];
 
   if (var==NULL) {
     var = (struct gsvar *)malloc(sizeof(struct gsvar));
-    if (var==NULL) {
+    if (var) var->name = gsncpy(varnm,strlen(varnm));
+    if (var==NULL || var->name==NULL) {
       printf ("Error allocating memory for variable\n");
+      if (var) free (var);
+      free (res);
       return (99);
     }
     if (flg) {
@@ -1232,7 +1294,6 @@ char varnm[16];
       else pcmn->fvar = var;
     } else pvar->forw = var;
     var->forw = NULL;
-    for (i=0; i<16; i++) var->name[i] = varnm[i];
   } else {
     free (var->strng);
   }
@@ -1277,7 +1338,10 @@ gaint state, uflag, i, flag;
      to force final expression evaluation.  */
 
   curr = (struct stck *)malloc(sizeof(struct stck));
-  if (curr==NULL) goto err2;
+  if (curr==NULL) {
+    printf ("Memory Allocation Error\n");
+    return (NULL);
+  }
   curr->pback = NULL;
   curr->pforw = NULL;
   curr->type = 2;
@@ -1287,6 +1351,8 @@ gaint state, uflag, i, flag;
   state = 1;
   uflag = 0;
   pos = expr;
+  sold = curr;
+  if (expr==NULL) goto err1;          /* if, while with no condition */
 
   /* Loop while parsing expression.  Each loop iteration deals with
      the next element of the expression.  Each expression element
@@ -1922,6 +1988,7 @@ gaint len, rc, i, cflg, pcnt;
       pos = NULL;
       goto retrn;
     }
+    nvar->name = NULL;
     nvar->strng = res;
     if (avar==NULL) avar = nvar;
     else cvar->forw = nvar;
@@ -2031,7 +2098,7 @@ retrn:
 
 char *gsfvar (char *iname, struct gscmn *pcmn) {
 struct gsvar *var;
-char *ch, *src, name[16];
+char *ch, *src, name[GSNAM];
 gaint len,i;
 
   /* Resolve possible compound name. */
@@ -2039,24 +2106,12 @@ gaint len,i;
   i = gsrvar (pcmn, iname, name);
   if (i) return(NULL);
 
-  /* See if this variable name already exists */
+  /* See if this variable name already exists.  If it
+     doesn't, use var name.  If it does, use current value */
 
-  if (name[0]=='_') var = pcmn->gvar;
-  else var = pcmn->fvar;
-
-  while (var) {
-    for (i=0; i<16; i++) {
-      if (name[i] != var->name[i]) break;
-    }
-    if (i==16) break;
-    var = var->forw;
-  }
-
-  /* If it didn't, use var name.  If it did, use current value */
-
+  var = gsnfnd (pcmn, name);
   if (var==NULL) {
-    len = 0;
-    while (name[len]!=' ' && len<16) len++;
+    len = strlen(name);
     src = name;
   } else {
     len = 0;
@@ -2073,69 +2128,47 @@ gaint len,i;
   return (ch);
 }
 
-/*  Resolve compound variable name */
+/*  Resolve compound variable name: a part between dots that is itself
+    a variable stands for its value.  name is as in the script, up to 16
+    characters padded with blanks; oname has room for GSNAM.  */
 
 gaint gsrvar (struct gscmn *pcmn, char *name, char *oname) {
 struct gsvar *var;
-char rname[16],sname[16];
-gaint len,pos,tpos,cnt,i;
+char sname[17], *val;
+gaint len,pos,cnt;
 
-  for (i=0; i<16; i++) rname[i] = ' ';
   pos = 0;
   len = 0;
-  while (pos<16) {
-    if (len>15) {
-      if (*(name+pos)!=' ') {
-        printf ("Compound variable name too long: ");
-        for (i=0; i<16; i++) printf ("%c",*(name+i));
-        return (1);
-      }
-      break;
+  while (pos<16 && *(name+pos)!=' ' && *(name+pos)!='\0') {
+    if (len>GSNAM-2) goto toolong;
+    *(oname+len) = *(name+pos);
+    len++; pos++;
+    if (*(name+pos-1)!='.') continue;
+    cnt = 0;                                 /* Split off sub name */
+    while (pos+cnt<16 && *(name+pos+cnt)!='.' && *(name+pos+cnt)!=' ' && *(name+pos+cnt)!='\0') {
+      sname[cnt] = *(name+pos+cnt);
+      cnt++;
     }
-    rname[len] = *(name+pos);
-    len++;
-    if (*(name+pos)=='.') {                  /* Split off sub name */
-      pos++;
-      cnt = 0;
-      tpos = pos;
-      for (i=0; i<16; i++) sname[i] = ' ';
-      while (*(name+tpos)!='.' && *(name+tpos)!=' ' && tpos<16) {
-        sname[cnt] = *(name+tpos);
-        tpos++; cnt++;
-      }
-      if (cnt>0) {                          /* See if it's a var  */
-        if (*sname=='_') var = pcmn->gvar;
-        else var = pcmn->fvar;
-        while (var) {
-          for (i=0; i<16; i++) {
-            if (*(sname+i) != var->name[i]) break;
-          }
-          if (i==16) break;
-          var = var->forw;
-        }
-        if (var!=NULL) {                    /* If so, use value   */
-          cnt = 0;
-          while (len<16 && *(var->strng+cnt)!='\0') {
-            rname[len] = *(var->strng+cnt);
-            cnt++; len++;
-          }
-          if (len==16 && *(var->strng+cnt)=='\0') {
-            printf ("Compound variable name too long: ");
-            for (i=0; i<16; i++) printf ("%c",*(name+i));
-            return (1);
-          }
-          pos = tpos;                       /* Advance pointer    */
-        }
-      }
-    } else pos++;
+    sname[cnt] = '\0';
+    if (cnt==0) continue;
+    var = gsnfnd (pcmn, sname);              /* See if it's a var  */
+    if (var==NULL) continue;
+    for (val=var->strng; *val; val++) {      /* If so, use value   */
+      if (len>GSNAM-2) goto toolong;
+      *(oname+len) = *val;
+      len++;
+    }
+    pos += cnt;                              /* Advance pointer    */
   }
-
-  for (i=0; i<16; i++) *(oname+i) = rname[i];
-/*
-  for (i=0; i<16; i++) printf ("%c",*(oname+i));
-  printf ("\n");
-*/
+  while (len>0 && *(oname+len-1)==' ') len--;
+  *(oname+len) = '\0';
   return (0);
+
+toolong:
+  printf ("Compound variable name longer than %i characters: ",GSNAM-1);
+  for (pos=0; pos<16 && *(name+pos)!=' '; pos++) printf ("%c",*(name+pos));
+  printf ("\n");
+  return (1);
 }
 
 
@@ -2662,6 +2695,7 @@ gaint ret,n;
     ret = 1;
     goto retrn;
   }
+  *(res+2) = '\0';           /* nothing read yet */
   name = gsfname(pvar);
   if (*name=='\0') {
     printf ("Error in read:  NULL File Name\n");
@@ -2759,7 +2793,7 @@ char *res, *name, rc, *orec;
 gaint ret,appflg,len;
 
   pcmn->rres = NULL;
-  res = (char *)malloc(2);
+  res = (char *)malloc(3);
   if (res==NULL) {
     printf ("Memory allocation error\n");
     ret = 1;
@@ -2855,6 +2889,7 @@ rslt:
 
   *res = rc;
   *(res+1) = '\n';
+  *(res+2) = '\0';
   ret = 0;
   pcmn->rres = res;
   res = NULL;
@@ -2921,6 +2956,7 @@ gaint ret;
     fclose (iob->file);
     if (iob==pcmn->iob) pcmn->iob = iob->forw;
     else iobo->forw = iob->forw;
+    if (iob->name) free (iob->name);
     free (iob);
     rc = '0';
   }
@@ -3408,7 +3444,7 @@ gadouble v,v2;
   if (mathflg==7) v = atan2(v,v2);
   if (mathflg==8) v = sqrt(v);
   if (mathflg==9) v = fabs(v);
-  if (mathflg==10) v = fabs(v);
+  if (mathflg==10) v = acosh(v);
   if (mathflg==11) v = asinh(v);
   if (mathflg==12) v = atanh(v);
   if (mathflg==13) v = cosh(v);
@@ -3433,7 +3469,25 @@ gadouble v,v2;
   }
 
   if(mathflg==22) {
-    snprintf(buf,24,vformat,v);
+    /* One number format, as %.2f; %d and the like get a whole number.
+       %% stands for a percent sign, and text without a format is kept. */
+    char *pf, *pe, *pc, lformat[20];
+    pf = strchr(vformat,'%');
+    while (pf && *(pf+1)=='%') pf = strchr(pf+2,'%');
+    if (pf==NULL) snprintf(buf,24,vformat,v);
+    else {
+      pe = pf+1+strspn(pf+1,"-+ #0123456789.");      /* flags, width, precision */
+      pc = pe+strspn(pe,"hlLq");                     /* and the conversion */
+      ret = *pc=='\0' || strchr("diouxXeEfFgGaA",*pc)==NULL;
+      for (pf=pc; !ret && (pf=strchr(pf+1,'%'))!=NULL; pf++) if (*(pf+1)!='%') ret = 1;
+      if (ret) {
+        printf ("Error in math_format:  %s is not a number format\n",vformat);
+        goto retrn;
+      }
+      snprintf(lformat,20,"%.*s%s%s",(int)(pe-vformat),vformat,strchr("diouxX",*pc) ? "l" : "",pc);
+      if (strchr("diouxX",*pc)) snprintf(buf,24,lformat,(long)floor(v+0.5));
+      else snprintf(buf,24,lformat,v);
+    }
   } else {
     snprintf(buf,24,"%.15g",v);
   }
@@ -3483,6 +3537,20 @@ retrn:
 
      Code originally by M.Fiorino   */
 
+/* Open a script for reading.  A directory opens too, but is not one. */
+
+static FILE *gsopen (char *name) {
+struct stat st;
+FILE *ifile;
+
+  ifile = fopen(name,"rb");
+  if (ifile && (fstat(fileno(ifile),&st) || S_ISDIR(st.st_mode))) {
+    fclose(ifile);
+    ifile = NULL;
+  }
+  return (ifile);
+}
+
 FILE *gsonam (struct gscmn *pcmn, struct gsfdef *pfdf) {
 FILE *ifile;
 char *uname,*xname,*dname,*lname,*oname;
@@ -3499,7 +3567,7 @@ gaint len;
              
   uname = gsstad(pcmn->fname,"\0");
   if (uname==NULL) return(NULL);
-  ifile = fopen(uname,"rb");
+  ifile = gsopen(uname);
 
   /* If that failed, then try adding a .gs extension,
      but only if one is not already there */ 
@@ -3508,11 +3576,11 @@ gaint len;
     xname = NULL;
     len = 0;
     while (*(uname+len)) len++;
-    if (*(uname+len-1)!='s' || *(uname+len-2)!='g' || 
+    if (len<3 || *(uname+len-1)!='s' || *(uname+len-2)!='g' ||
         *(uname+len-3)!='.' ) { 
       xname = gsstad(uname,".gs");
       if (xname==NULL) return(NULL);
-      ifile = fopen(xname,"rb");
+      ifile = gsopen(xname);
       if (ifile!=NULL) {
         oname = xname;
         xname = NULL;
@@ -3526,11 +3594,7 @@ gaint len;
 
       sdir = getenv("GASCRP");
 
-      while (sdir!=NULL) {
-        while (gsdelim(*sdir)) sdir++;
-        if (*sdir=='\0') break;
-        dname = gsstcp(sdir);
-        if (dname==NULL) return(NULL);
+      while ((dname=gsdirnxt(&sdir))!=NULL) {
         len = 0;              /* add slash to dir name if needed */
         while (*(dname+len)) len++;
         if (*(dname+len-1)!='/') {
@@ -3541,7 +3605,7 @@ gaint len;
         }
         lname = gsstad(dname,uname);    /* try uname plus dirname */
         if (lname==NULL) return(NULL);
-        ifile = fopen(lname,"rb");
+        ifile = gsopen(lname);
         if (ifile!=NULL) {
           oname = lname;
           lname = NULL;
@@ -3552,7 +3616,7 @@ gaint len;
           if (xname) {
             lname = gsstad(dname,xname);
             if (lname==NULL) return(NULL);
-            ifile = fopen(lname,"rb");
+            ifile = gsopen(lname);
             if (ifile!=NULL) {
               oname = lname;
               lname = NULL;
@@ -3563,7 +3627,6 @@ gaint len;
             }
           }
         }
-        while (!gsdelim(*sdir) && *sdir!='\0') sdir++;   /* Advance */
         free(dname);
         dname = NULL;
       }
@@ -3620,7 +3683,7 @@ char nname[20];
 
   tname = gsstad(pcmn->fprefix,fname);
   if (tname == NULL) return (NULL);
-  ifile = fopen(tname,"rb");
+  ifile = gsopen(tname);
   if (ifile) {
     free (fname);
     pfdf->name = tname;
@@ -3634,11 +3697,7 @@ char nname[20];
 
   sdir = pcmn->ppath;
 
-  while (sdir!=NULL) {
-    while (gsdelim(*sdir)) sdir++;
-    if (*sdir=='\0') break;
-    dname = gsstcp(sdir);
-    if (dname==NULL) return(NULL);
+  while ((dname=gsdirnxt(&sdir))!=NULL) {
     len = 0;              /* add slash to dir name if needed */
     while (*(dname+len)) len++;
     if (*(dname+len-1)!='/') {
@@ -3651,25 +3710,20 @@ char nname[20];
     free (dname);
     dname = gsstad(pcmn->fprefix,tname);  
     free (tname);
-    ifile = fopen(dname,"rb");
+    ifile = gsopen(dname);
     if (ifile) {
       pfdf->name = dname;
       free (fname);
       return (ifile);
     }
     free (dname);
-    while (!gsdelim(*sdir) && *sdir!='\0') sdir++;   /* Advance */
   }
 
   /* If we fall thru, next try the GASCRP path */
 
   sdir = getenv("GASCRP");
 
-  while (sdir!=NULL) {
-    while (gsdelim(*sdir)) sdir++;
-    if (*sdir=='\0') break;
-    dname = gsstcp(sdir);
-    if (dname==NULL) return(NULL);
+  while ((dname=gsdirnxt(&sdir))!=NULL) {
     len = 0;              /* add slash to dir name if needed */
     while (*(dname+len)) len++;
     if (*(dname+len-1)!='/') {
@@ -3680,14 +3734,13 @@ char nname[20];
     }
     tname = gsstad(dname,fname);
     free(dname);
-    ifile = fopen(tname,"rb");
+    ifile = gsopen(tname);
     if (ifile) {
       pfdf->name = tname;
       free (fname);
       return (ifile);
     }
     free (tname);
-    while (!gsdelim(*sdir) && *sdir!='\0') sdir++;   /* Advance */
   }
   
   /* If we fall thru, we didn't find anything.  */
@@ -3696,26 +3749,49 @@ char nname[20];
   return (NULL);
 }
 
-/* Copy a string to a new dynamically allocated area.
-   Copy until a delimiter or null is encountered.
-   Caller is responsible for freeing the storage.  */
+/* The next directory in a list of them, such as GASCRP: its name, in
+   storage that the caller frees, or NULL at the end of the list.  The list
+   pointer moves past it.
 
-char *gsstcp (char *ch) {
-char *res;
-gaint i,len;
-  len = 0;
-  while (!gsdelim(*(ch+len)) && *(ch+len)!='\0') len++;
-  res = (char *)malloc(len+1);
+   Blanks, commas, semicolons, and colons separate the directories.  One of
+   these that belongs to a name has a backslash before it, as in a shell:
+   /data/My\ Scripts.  On Windows a backslash separates the parts of a path
+   instead; there the colon of a drive (C:\) belongs to the name, and so does
+   a blank, unless another drive or a slash follows it. */
+
+char *gsdirnxt (char **list) {
+char *ch,*res;
+gaint len;
+#ifdef _WIN32
+char *next;
+#endif
+
+  ch = *list;
+  if (ch==NULL) return (NULL);
+  while (gsdelim(*ch)) ch++;
+  if (*ch=='\0') return (NULL);
+  res = (char *)malloc(strlen(ch)+1);
   if (res==NULL) {
     printf ("Memory Allocation Error:  Script initialization\n");
     return (NULL);
   }
-  i = 0;
-  while (i<len) {
-    *(res+i) = *(ch+i);
-    i++;
+  for (len=0; *ch!='\0'; ch++) {
+#ifdef _WIN32
+    if (*ch==' ') {
+      for (next=ch; *next==' '; next++) ;
+      if (*next=='\0' || *next=='/' || *next=='\\' ||
+          (isalpha((unsigned char)*next) && *(next+1)==':')) break;
+    }
+    else if (*ch==':' && len==1 && isalpha((unsigned char)res[0])) ;
+    else if (gsdelim(*ch)) break;
+#else
+    if (*ch=='\\' && gsdelim(*(ch+1))) ch++;
+    else if (gsdelim(*ch)) break;
+#endif
+    res[len++] = *ch;
   }
-  *(res+len) = '\0';
+  res[len] = '\0';
+  *list = ch;
   return (res);
 }
 

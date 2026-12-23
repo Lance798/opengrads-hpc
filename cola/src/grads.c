@@ -942,13 +942,13 @@ int script,directory,category;
 }
 
 static void candscripts(const char *text) {
-char *path,*dir,*save=NULL;
+char *path,*dir;
   if (strchr(text,'/')) return;
   path = getenv("GASCRP");
-  if (path==NULL || (path=strdup(path))==NULL) return;
-  for (dir=strtok_r(path," :;,",&save); dir; dir=strtok_r(NULL," :;,",&save))
+  while ((dir=gsdirnxt(&path))!=NULL) {
     canddir(dir,"",text,2);
-  free(path);
+    free(dir);
+  }
 }
 
 static void candpathkind(const char *text, int scripts) {

@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# Script language regression, added in 2026. GPLv2; see COPYING.
+#
+# What a script used to get wrong without a word, or crash on: names of array
+# variables longer than 16 characters, a last line without a line end, tabs,
+# empty scripts, commands without their argument, math_format and math_acosh,
+# the text that read() and write() return, and script folders with a blank in
+# their name.
+set -euo pipefail
+repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+build_root="${OPENGRADS_BUILD_ROOT:-$repo_root/build}"
+launcher="${OPENGRADS_LAUNCHER:-$repo_root/opengrads}"
+test_root="$(mktemp -d /tmp/opengrads-script-language.XXXXXX)"
+trap 'rm -rf -- "$test_root"' EXIT
+cat > "$test_root/check.py" <<'PY'
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+LAUNCHER, BUILD, ROOT = sys.argv[1:4]
+
+
+class Scripts(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp(dir=ROOT))
+
+    def grads(self, commands, *options, **settings):
+        env = dict(os.environ, HOME=str(self.folder), OPENGRADS_BUILD_ROOT=BUILD, OPENGRADS_COLOR='0',
+                   OPENGRADS_UPDATE_CHECK='0', OPENGRADS_HISTORY='0', **settings)
+        run = subprocess.run([LAUNCHER, '-bl', '-d', 'gxdummy', '-h', 'gxdummy', *options], input=commands.encode(),
+                             cwd=str(self.folder), env=env, timeout=60,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        text = run.stdout.decode('latin1')
+        self.assertEqual(run.returncode, 0, text)
+        return text
+
+    def script(self, text, args='', **settings):
+        """The lines that a script says, between two marks around it."""
+        (self.folder/'test.gs').write_bytes(text.encode('latin1'))
+        text = self.grads('q undef\nrun test.gs '+args+'\nq undef\nquit\n', **settings)
+        lines = text.split('Output undef value')[1].splitlines()[1:]
+        return [line for line in lines if line.strip() and not line.startswith('ga-> ')]
+
+    def test_long_names(self):
+        """Names keep their whole length once their parts have been filled in."""
+        said = self.script("""id=202301010010
+temp.id=5
+id=202301010019
+temp.id=7
+id=202301010010
+say temp.id
+name='with a blank, and a comma'
+_all.name.id=9
+other='with a blank, and a commb'
+_all.other.id=8
+say _all.name.id' '_all.other.id
+say nothing.name.id
+""")
+        self.assertEqual(said, ['5', '9 8', 'nothing.with a blank, and a comma.202301010010'])
+        said = self.script("""k='x'
+i=1
+while(i<9);k=k''k;i=i+1;endwhile
+k=substr(k,1,250)
+a.k=3
+say 'kept 'a.k
+k=k'yyyyyyyyyy'
+a.k=4
+say 'not reached'
+""")
+        self.assertEqual(said[0], 'kept 3')
+        self.assertIn('longer than 255 characters', '\n'.join(said))
+        self.assertNotIn('not reached', '\n'.join(said))
+
+    def test_last_line_without_line_end(self):
+        self.assertEqual(self.script("say 'first'\nsay 'last'"), ['first', 'last'])
+        self.assertEqual(self.script("say f(2)\nfunction f(x)\nreturn(x*3)"), ['6'])
+        self.assertEqual(self.script("if(1)\nsay 'in'\nendif"), ['in'])
+
+    def test_tabs(self):
+        """A tab is a blank, but not inside quotes."""
+        said = self.script("function main(args)\n\ti\t=\t1\n\twhile\t(i<=2)\n\t\tif\t(i=2)\n\t\t\tsay 'two\t'i\n"
+                           "\t\telse\n\t\t\tsay\t'one 'i\n\t\tendif\n\t\ti=i+1\n\tendwhile\n\tsay\tadd(1,\t2)\nreturn\n"
+                           "\nfunction\tadd(a,\tb)\n\treturn\ta+b\n")
+        self.assertEqual(said, ['one 1', 'two\t2', '3'])
+
+    def test_nothing_to_run(self):
+        for text in ('', '\n', '* only a comment\n', '* only a comment', '\n\n   \n'):
+            with self.subTest(text=text):
+                self.script(text)
+
+    def test_missing_arguments(self):
+        for text in ('pull\n', 'if\nendif\n', 'while\nendwhile\n', 'if ()\nendif\n'):
+            with self.subTest(text=text):
+                self.script("say 'started'\n"+text)
+
+    def test_stray_break(self):
+        """The message says that it is ignored, so the script goes on."""
+        for word in ('break', 'continue'):
+            said = self.script("say 'one'\n"+word+"\nsay 'two'\n")
+            self.assertEqual([line for line in said if line in ('one', 'two')], ['one', 'two'], said)
+
+    def test_numbers(self):
+        said = self.script("say math_acosh(2)\nsay math_format('%d',5)\nsay math_format('%5.2f',3.14159)\n"
+                           "say math_format('%03i',7)\nsay math_format('%x',255)\nsay math_format('%.1f%%',12.34)\n"
+                           "say math_format('t%2.0fh',6)\nsay math_format('%d',-2.6)\nsay math_format('%ld',5)\n")
+        self.assertAlmostEqual(float(said[0]), math.acosh(2), places=5)
+        self.assertEqual(said[1:], ['5', ' 3.14', '007', 'ff', '12.3%', 't 6h', '-3', '5'])
+        self.assertIn('math_format', '\n'.join(self.script("say math_format('%s',5)\nsay 'not reached'\n")))
+
+    def test_read_and_write(self):
+        """The status is a line, the record is the next one, and nothing follows them."""
+        said = self.script("""rc=write('out.txt','a line')
+say '['rc']'
+rc=close('out.txt')
+rec=read('out.txt')
+say '['rec']'
+rec=read('out.txt')
+say '['rec']'
+rec=read('absent.txt')
+say '['rec']'
+""")
+        self.assertEqual(said, ['[0', ']', '[0', 'a line', ']', '[2', ']', '[1', ']'])
+
+    def test_folder_of_the_same_name(self):
+        (self.folder/'plot').mkdir()
+        (self.folder/'plot.gs').write_text("say 'the script'\n")
+        self.assertIn('\nthe script\n', self.grads('run plot\nquit\n'))
+
+    def test_script_folders(self):
+        """Folders on GASCRP; a backslash keeps a blank or a comma in a name."""
+        folders = [self.folder/'one', self.folder/'My own, new scripts']
+        for folder in folders:
+            folder.mkdir()
+        (folders[1]/'mine.gs').write_text("rc=gsfallow('on')\nsay 'mine says 'twice(4)\n")
+        (folders[1]/'twice.gsf').write_text('function twice(n)\nreturn(n*2)\n')
+        name = str(folders[1])
+        for character in ' ,':
+            name = name.replace(character, '\\'+character)
+        for separator in ' ', ':', ';', ',':
+            with self.subTest(separator=separator):
+                text = self.grads('run mine.gs\nmine\nquit\n', GASCRP=str(folders[0])+separator+name)
+                self.assertEqual(text.count('\nmine says 8\n'), 2, text)
+
+    def test_end_of_the_commands(self):
+        """Commands from a pipe or a file may end without a quit, with and without line editing."""
+        for options in (), ('-E',):
+            for commands in 'q undef\n', 'q undef':
+                with self.subTest(options=options, commands=commands):
+                    self.assertIn('Output undef value', self.grads(commands, *options))
+
+    def test_long_commands(self):
+        """A line longer than the limit is refused, not cut off or written over other data."""
+        for options in (), ('-E',):
+            with self.subTest(options=options):
+                text = self.grads('set undef 1'+' '*4000+'\nq undef\nset undef 2'+' '*20000+'\nq undef\n', *options)
+                values = [float(value) for value in re.findall(r'Output undef value is set to +(\S+)', text)]
+                self.assertEqual(values, [1, 1, 1], text[-3000:])      # the first SET says it as well
+                self.assertIn('Command too long', text)
+
+
+unittest.main(argv=['TestScriptLanguage'])
+PY
+python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root"

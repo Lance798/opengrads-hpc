@@ -102,11 +102,10 @@ if (dotrig)
   tanhf = math_format(fmt,tanh)
   print 'tanh of 'dang' = 'tanhf
 
-  demo = dang
   ang = math_acosh(cosh)
   dang = ang * r2d
   dangf = math_format(fmt,dang)
-  print 'acosh of 'coshf' = 'dangf' <-- math_acosh() may have a bug ... this value should be 'demo
+  print 'acosh of 'coshf' = 'dangf
 
   ang = math_asinh(sinh)
   dang = ang * r2d

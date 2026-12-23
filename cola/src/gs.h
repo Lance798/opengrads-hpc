@@ -40,9 +40,14 @@ struct gsfdef {
 /* Following structure is a member of a link list providing the
    current value of a variable.    */
 
+/* A name may have 16 characters in a script.  A compound name may grow
+   longer, to GSNAM-1 characters, once the values of its parts are filled in. */
+
+#define GSNAM 256
+
 struct gsvar {
   struct gsvar *forw;      /* Forward pointer             */
-  char name[16];           /* Variable name               */
+  char *name;              /* Variable name, filled in; NULL for an argument in passing */
   char *strng;             /* Value of variable           */
 };
 
@@ -159,7 +164,6 @@ struct stck *gsoper (struct stck *);
 gaint gsgsfrd (struct gscmn *, gaint, char *);
 FILE *gsonam (struct gscmn *, struct gsfdef *);
 FILE *gsogsf(struct gscmn *, struct gsfdef *, char *);
-char *gsstcp (char *);
 gaint gsdelim (char);
 char *gsstad (char *, char *);
 
