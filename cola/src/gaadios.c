@@ -1048,7 +1048,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     gaprnt(0,"BPOPEN error: missing BP5 dataset pathname\n");
     return 1;
   }
-  if (strlen(requested)>400) {
+  if (wrdlen(args)>4095) {
     gaprnt(0,"BPOPEN error: dataset pathname is too long\n");
     return 1;
   }

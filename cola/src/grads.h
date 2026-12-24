@@ -838,6 +838,12 @@ typedef struct {
     char *edimname;
 } GASDFPARMS ;
 
+/* A line of a descriptor file (garecnext) */
+struct garec {
+  char *rec,*mrec;           /* in lower case, and as it is */
+  size_t rsize,msize;        /* their sizes */
+};
+
 struct sdfnames {
   char abbrv[16];            /* GrADS var name                    */
   char longnm[257];          /* netcdf/hdf var name if different  */
@@ -920,6 +926,8 @@ gaint prntgaattr (struct gafile *, char *, gaint, gaint);
 
 /* Functions in GAUTIL.C: progress of long calculations */
 
+char *ganumfmt (const char *, size_t, gaint);
+void ganumstr (char *, size_t, const char *, gadouble);
 gaint gaprogbeg (const char *, gaint);
 void gaprogtotal (gaint);
 void gaprogstep (gaint);
@@ -956,7 +964,10 @@ gaint sdfdefdim (gaint, char *, gaint, gaint *, gaint *, gaint, gaint);
 
 gaint gaddes (char *, struct gafile *, gaint);
 gaint deflin (char *, struct gafile *, gaint, gaint);
-gaint deflev (char *, char *, struct gafile *, gaint);
+gaint deflev (char *, struct garec *, struct gafile *, gaint);
+gaint garecnext (struct garec *, FILE *);
+void garecfree (struct garec *);
+void garecshow (struct garec *);
 gaint ddfattr (char *, struct gafile *);
 struct gaattr *parseattr (char *);
 struct gafile *getpfi (void);
@@ -1327,6 +1338,7 @@ void gabswp8 (void *, gaint);
 void gahswp (struct rpthdr *);
 gaint dayweek (struct dt *);
 gaint wrdlen (char *);
+gaint gagetline (FILE *, char **, size_t *);
 void ganbswp(char *, gaint);
 /* Wesley Ebisuzaki routines */
 gaint flt2ibm(gafloat x, unsigned char *ibm);

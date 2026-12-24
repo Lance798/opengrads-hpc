@@ -1229,15 +1229,10 @@ char srcnm[16],varnm[GSNAM];
       printf ("Memory allocation Error\n");
       return (99);
     }
-    for (i=0; i<10; i++) *(res+i) = '\0';
     gapicflag (PIC_ACTS);
     gxidle();
-    fgets(res,512,stdin);
-    /* Replace newline character or return character at end of user input string with null */
-    for (i=0; i<512; i++) {
-/*       if (*(res+i) == '\n') *(res+i)='\0';  */
-      if ((*(res+i) == '\n') || (*(res+i) == '\r')) *(res+i)='\0';   
-    }
+    if (fgets(res,RSIZ,stdin)==NULL) *res = '\0';
+    *(res+strcspn(res,"\r\n")) = '\0';               /* without the line end */
   } else {
     res = gsexpr (recd->epos, pcmn);
     if (res==NULL) {
@@ -2168,7 +2163,7 @@ gaint len,pos,cnt;
 
 toolong:
   printf ("Compound variable name longer than %i characters: ",GSNAM-1);
-  for (pos=0; pos<16 && *(name+pos)!=' '; pos++) printf ("%c",*(name+pos));
+  for (pos=0; pos<16 && *(name+pos)!=' ' && *(name+pos)!='\0'; pos++) printf ("%c",*(name+pos));
   printf ("\n");
   return (1);
 }
@@ -2679,11 +2674,12 @@ gaint gsfrd (struct gscmn *pcmn) {
 FILE *ifile;
 struct gsvar *pvar;
 struct gsiob *iob,*iobo;
-char *res,*name,rc,*ch;
-gaint ret,n;
+char *res,*name,rc,*ch,*more;
+size_t size=RSIZ,n;
+gaint ret;
 
   pcmn->rres = NULL;
-  res = (char *)malloc(RSIZ);
+  res = (char *)malloc(size);
   if (res==NULL) {
     printf ("Memory allocation error\n");
     ret = 1;
@@ -2749,16 +2745,25 @@ gaint ret,n;
 
   /* Read the next record into the buffer area */
 
-  ch = fgets(res+2, RSIZ-3, ifile);
+  ch = fgets(res+2, (gaint)size-3, ifile);
   if (ch==NULL) {
     if (feof(ifile)) rc = '2';
     else rc = '9';
     goto rslt;
   }
   rc = '0';
+  /* All of the line, if it is longer than that */
+  n = strlen(res+2);
+  while (n==size-4 && *(res+1+n)!='\n' && size<((size_t)1<<28)) {
+    more = (char *)realloc(res,2*size);
+    if (more==NULL) break;
+    res = more;
+    size = 2*size;
+    if (fgets(res+2+n, (gaint)(size-3-n), ifile)==NULL) break;
+    n += strlen(res+2+n);
+  }
   /* Remove cr for PC/cygwin version */
   ch = res+2;
-  n=strlen(ch);
   if ( n > 1 ) {
     if ( (gaint)ch[n-2] == 13 ) {
        ch[n-2] = ch[n-1];
@@ -3261,7 +3266,7 @@ retrn:
 
 gaint gsfmath (struct gscmn *pcmn, gaint mathflg) {
 struct gsvar *pvar;
-char *res, buf[25],vformat[15];
+char *res, buf[400],vformat[15];
 char *mathmsg1 = "log";
 char *mathmsg2 = "log10";
 char *mathmsg3 = "cos";
@@ -3480,25 +3485,16 @@ gadouble v,v2;
   if(mathflg==22) {
     /* One number format, as %.2f; %d and the like get a whole number.
        %% stands for a percent sign, and text without a format is kept. */
-    char *pf, *pe, *pc, lformat[20];
-    pf = strchr(vformat,'%');
-    while (pf && *(pf+1)=='%') pf = strchr(pf+2,'%');
-    if (pf==NULL) snprintf(buf,24,vformat,v);
-    else {
-      pe = pf+1+strspn(pf+1,"-+ #0123456789.");      /* flags, width, precision */
-      pc = pe+strspn(pe,"hlLq");                     /* and the conversion */
-      ret = *pc=='\0' || strchr("diouxXeEfFgGaA",*pc)==NULL;
-      for (pf=pc; !ret && (pf=strchr(pf+1,'%'))!=NULL; pf++) if (*(pf+1)!='%') ret = 1;
-      if (ret) {
-        printf ("Error in math_format:  %s is not a number format\n",vformat);
-        goto retrn;
-      }
-      snprintf(lformat,20,"%.*s%s%s",(int)(pe-vformat),vformat,strchr("diouxX",*pc) ? "l" : "",pc);
-      if (strchr("diouxX",*pc)) snprintf(buf,24,lformat,(long)floor(v+0.5));
-      else snprintf(buf,24,lformat,v);
+    char *fmt = ganumfmt(vformat,strlen(vformat),1);
+    if (fmt==NULL) {
+      printf ("Error in math_format:  %s is not a number format\n",vformat);
+      ret = 1;
+      goto retrn;
     }
+    ganumstr (buf,sizeof(buf),fmt,v);
+    gree (fmt,"numfmt");
   } else {
-    snprintf(buf,24,"%.15g",v);
+    snprintf(buf,sizeof(buf),"%.15g",v);
   }
 
 

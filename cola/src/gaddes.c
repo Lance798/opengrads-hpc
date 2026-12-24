@@ -18,6 +18,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <limits.h>
 #include "grads.h"
 
 extern struct gamfcmn mfcmn;
@@ -41,6 +42,50 @@ void ll2ops (gadouble *, gadouble , gadouble , gadouble *, gadouble *);
    opened, but will not read it; mflag==2 will also turn off 
    calculation of the pdef interpolation values */
 
+/* Read the next line of a descriptor, without the blanks before it. rec gets it
+   in lower case and mrec as it is; pointers into the line before are of no use
+   any more. Returns 1 at the end of the file. */
+
+gaint garecnext (struct garec *line, FILE *f) {
+char *more;
+gaint n,i;
+
+  n = gagetline (f,&line->mrec,&line->msize);
+  if (n<0) return (1);
+  if (n>0 && line->mrec[n-1]=='\r') line->mrec[--n] = '\0';
+  for (i=0; line->mrec[i]==' '; i++) ;
+  if (i>0) memmove (line->mrec,line->mrec+i,n-i+1);
+  if (line->rsize<line->msize) {
+    more = (char *)realloc(line->rec,line->msize);
+    if (more==NULL) {
+      gaprnt (0,"Memory allocation error reading a descriptor file\n");
+      return (1);
+    }
+    line->rec = more;
+    line->rsize = line->msize;
+  }
+  strcpy (line->rec,line->mrec);
+  lowcas (line->rec);
+  return (0);
+}
+
+void garecfree (struct garec *line) {
+  free (line->rec);
+  free (line->mrec);
+  memset (line,0,sizeof(struct garec));
+}
+
+/* The line that something is wrong with */
+
+void garecshow (struct garec *line) {
+  if (line->mrec==NULL) return;
+  snprintf (pout,1255,"  --> %.1000s%s\n",line->mrec,strlen(line->mrec)>1000 ? " ..." : "");
+  gaprnt (0,pout);
+}
+
+/* The next line, as rec and mrec; not 0 at the end */
+#define NEXTREC (garecnext(&line,descr) ? 1 : (rec=line.rec, mrec=line.mrec, 0))
+
 gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   struct gavar *pvar,*pvar2;
   struct gaens *ens;
@@ -56,14 +101,16 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   gafloat fdum;
   off_t levs,acum,acumvz,recacm;
   gaint pdefop1=0,pdefop2=0,havesf,haveao;
-  gaint acumstride=0, npairs, idum, reclen;
-  gaint size=0,rc,len,swpflg,cnt,flag,tim1,tim2,ichar;
+  gaint acumstride=0, npairs, idum;
+  gaint size=0,rc,len,swpflg,cnt,flag,tim1,tim2;
   gaint flgs[8],e,t,i,j,ii,jj,err,hdrb,trlb,mflflg,cal365;
   gaint mcnt,maxlv,foundvar1,foundvar2;
   size_t sz;
-  char rec[512], mrec[512], *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
+  struct garec line={NULL,NULL,0,0};
+  char *rec, *mrec, *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
   char path[4096],pdefnm[4096],var1[256],var2[256],ekwrd[6];
   char *varname,*attrname,*attrtype;
+  char maphdr[16];
   unsigned char vermap, urec[8];
   static char *errs[9] = {"XDEF","YDEF","ZDEF","TDEF","UNDEF",
 			    "DSET","VARS","TITLE","DTYPE"};
@@ -109,34 +156,17 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 
   /* Copy descriptor file name into gafile structure */
   if (sname != NULL) {
-    getwrd (pfi->dnam,sname,512);
+    getwrd (pfi->dnam,sname,sizeof(pfi->dnam)-1);
     gree(sname,"f173");
   } else {
-    getwrd (pfi->dnam,name,512);
+    getwrd (pfi->dnam,name,sizeof(pfi->dnam)-1);
   }
 
   /* initialize error flags */
   for (i=0;i<8;i++) flgs[i] = 1;
 
   /* Parse the data descriptor file */
-  while (fgets(rec,512,descr)!=NULL) {
-    /* Remove any leading blanks from rec */
-    reclen = strlen(rec);
-    jj = 0;
-    while (jj<reclen && rec[0]==' ') {
-      for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-      jj++;
-    }
-    /* replace newline with null at end of record */
-    for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-      if (rec[ichar] == '\n') {
-	rec[ichar] = '\0' ;
-	break ; 
-      }
-    }
-    /* Keep mixed case and lower case versions of rec handy */
-    strcpy (mrec,rec);   
-    lowcas(rec);
+  while (!NEXTREC) {
 
     if (!isalnum(mrec[0])) {
       /* check if comment contains attribute metadata */
@@ -739,7 +769,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if (*ch=='^' || *ch=='$' || *ch=='~') {
         fnmexp (pfi->name,sizeof(pfi->name),ch,name);
       } else {
-        getwrd (pfi->name,ch,512);
+        getwrd (pfi->name,ch,sizeof(pfi->name)-1);
       }
       flgs[5] = 0;
 
@@ -910,7 +940,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         if (fabs(temp-v1)<0.01) pfi->wrap = 1;
       }
       else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, rec, pfi, 0);
+        rc = deflev (ch, &line, pfi, 0);
         if (rc==-1)  goto err8; 
         if (rc) goto err9;
       } else goto err2;
@@ -933,7 +963,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         if (rc==-1) goto err8; 
         if (rc) goto err9;
       } else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, rec, pfi, 1);
+        rc = deflev (ch, &line, pfi, 1);
         if (rc==-1) goto err8;
         if (rc) goto err9;
       } else if (cmpwrd("gausr40",ch)) {
@@ -1011,7 +1041,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
         if (rc) goto err9;
       }
       else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, rec, pfi, 2);
+        rc = deflev (ch, &line, pfi, 2);
         if (rc==-1) goto err8; 
         if (rc) goto err9;
       } else goto err2;
@@ -1101,10 +1131,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	  while (j<pfi->dnum[4]) {
 	    if ((ch=nxtwrd(ch))==NULL) {
 	      /* ensemble names are listed in more than one line */
-	      if (fgets(rec,512,descr)==NULL) goto err7a;  /* read line, keep as mixed case */
-	      ch = rec;
+	      if (NEXTREC) goto err7a;
+	      ch = mrec;                                   /* the names keep their case */
 	      while (*ch==' ' || *ch=='\t') ch++;          /* advance through white space */
-	      if (*ch=='\0' || *ch=='\n') goto err7b;      /* nothing there */
+	      if (*ch=='\0') goto err7b;                   /* nothing there */
 	    }
 	    /* get the ensemble name */
 	    if ((getenm(ens, ch))!=0) goto err7d;
@@ -1128,24 +1158,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	/* this is the pathway for separate lines 
 	   containing name, length, initial time, and optional grib2 codes */
 	while (j<pfi->dnum[4]) {
-	  /* read the record and remove leading blanks */
-	  fgets(rec,512,descr);       
-	  reclen = strlen(rec);
-	  jj = 0;
-	  while (jj<reclen && rec[0]==' ') {
-	    for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	    jj++;
-	  }
-	  /* replace newline with null at end of record */
-	  for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	    if (rec[ichar] == '\n') {
-	      rec[ichar] = '\0' ;
-	      break ; 
-	    }
-	  }
-	  /* Keep mixed case and lower case versions of rec handy */
-	  strcpy (mrec,rec);
-	  lowcas(rec);
+	  if (NEXTREC) goto err7a;
 	  /* Allow comments between EDEF and ENDEDEF */
 	  if (!isalnum(*(mrec))) {
 	    /* Parse comment if it contains attribute metadata  */
@@ -1194,27 +1207,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	}
 
 	/* Get ENDEDEF statement and any additional comments */
-	if (fgets(rec,512,descr)==NULL) {
+	if (NEXTREC) {
 	  gaprnt (0,"Open Error:  Missing ENDEDEF statement.\n");
 	  goto retrn;
 	}
-	/* Remove any leading blanks from rec */
-	reclen = strlen(rec);
-	jj = 0;
-	while (jj<reclen && rec[0]==' ') {
-	  for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	  jj++;
-	}
-	/* replace newline with null at end of record */
-	for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	  if (rec[ichar] == '\n') {
-	    rec[ichar] = '\0' ;
-	    break ; 
-	  }
-	}
-	/* Keep mixed case and lower case versions handy */
-	strcpy (mrec,rec);
-	lowcas(rec);
 	while (!cmpwrd("endedef",rec)) {
 	  
 	  /* see if it's an attribute comment */
@@ -1228,27 +1224,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    goto err9;
 	  }
 	  /* get a new record */
-	  if (fgets(rec,512,descr)==NULL) {
+	  if (NEXTREC) {
 	    gaprnt (0,"Open Error:  Missing ENDEDEF statement.\n");
 	    goto retrn;
 	  }
-	  /* Remove any leading blanks from rec */
-	  reclen = strlen(rec);
-	  jj = 0;
-	  while (jj<reclen && rec[0]==' ') {
-	    for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	    jj++;
-	  }
-	  /* replace newline with null at end of record */
-	  for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	    if (rec[ichar] == '\n') {
-	      rec[ichar] = '\0' ;
-	      break ; 
-	    }
-	  }
-	  /* Keep mixed case and lower case versions handy */
-	  strcpy (mrec,rec);
-	  lowcas(rec);
 	}
       }
 	
@@ -1285,29 +1264,12 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 #endif
 
 	/* get the complete variable declaration */
-        if (fgets(rec,512,descr)==NULL) {
+        if (NEXTREC) {
           gaprnt (0,"Open Error:  Unexpected EOF reading variables\n");
           snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           gaprnt (2,pout);
           goto retrn;
         }
-	/* remove any leading blanks from rec */
-	reclen = strlen(rec);
-	jj = 0;
-	while (jj<reclen && rec[0]==' ') {
-	  for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	  jj++;
-	}
-	/* replace newline with null at end of record */
-        for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	  if (rec[ichar] == '\n') {
-	    rec[ichar] = '\0' ;
-	    break ; 
-	  }
-        }
-	/* Keep mixed case and lower case versions of rec handy */
-        strcpy (mrec,rec);
-        lowcas(rec);
 
 	/* Allow comments between VARS and ENDVARS */
 	/* For hdf5 datasets, the varnames may begin with a "/", so along with the 
@@ -1432,27 +1394,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       }
 
       /* Get ENDVARS statement and any additional comments */
-      if (fgets(rec,512,descr)==NULL) {
+      if (NEXTREC) {
         gaprnt (0,"Open Error:  Missing ENDVARS statement.\n");
         goto retrn;
       }
-      /* Remove any leading blanks from rec */
-      reclen = strlen(rec);
-      jj = 0;
-      while (jj<reclen && rec[0]==' ') {
-	for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	jj++;
-      }
-      /* replace newline with null at end of record */
-      for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	if (rec[ichar] == '\n') {
-	  rec[ichar] = '\0' ;
-	  break ; 
-	}
-      }
-      /* Keep mixed case and lower case versions handy */
-      strcpy (mrec,rec);
-      lowcas(rec);
       while (!cmpwrd("endvars",rec)) {
 	/* see if it's an attribute comment */
         if (!isalnum(*(mrec))) {
@@ -1466,27 +1411,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	  goto err9;
 	}
 	/* get a new record */
-  	if (fgets(rec,512,descr)==NULL) {
+  	if (NEXTREC) {
 	  gaprnt (0,"Open Error:  Missing ENDVARS statement.\n");
 	  goto retrn;
 	}
-	/* Remove any leading blanks from new record */
-	reclen = strlen(rec);
-	jj = 0;
-	while (jj<reclen && rec[0]==' ') {
-	  for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	  jj++;
-	}
-	/* replace newline with null at end of record */
-	for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	  if (rec[ichar] == '\n') {
-	    rec[ichar] = '\0' ;
-	    break ; 
-	  }
-	}
-	/* Keep mixed case and lower case versions handy */
-	strcpy (mrec,rec);
-	lowcas(rec);
       }
       /* vars block parsed without error */
       flgs[6] = 0;
@@ -1516,7 +1444,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
      a global 2D grid of 8-byte data values */
   if (pfi->cachesize == (long)-1) {
     sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
-    pfi->cachesize = (long)floor(sf) ;
+    pfi->cachesize = sf<(gadouble)LONG_MAX ? (long)floor(sf) : LONG_MAX;
   }
 
   /* If no EDEF entry was found, set up the default values */
@@ -1850,9 +1778,10 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
     
     else {
       /* stnmap file processing */
-      fread(rec,1,16,mfile);  /* minimum map file is 16 bytes */
+      memset(maphdr,0,sizeof(maphdr));
+      fread(maphdr,1,16,mfile);  /* minimum map file is 16 bytes */
       vermap=1;
-      if (strncmp(rec,"GrADS_stnmapV002",16)==0) {
+      if (strncmp(maphdr,"GrADS_stnmapV002",16)==0) {
 	vermap=2;
       }
       if (vermap==2) {
@@ -2434,6 +2363,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
     pfi->fnumc = 0;
     pfi->fnume = 0;
   }
+  garecfree (&line);
   fclose (descr);
   if (pdfi) fclose(pdfi);
 
@@ -2535,12 +2465,11 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 
  err9:
   gaprnt (0,"  --> The invalid description file record is: \n");
-  gaprnt (0,"  --> ");
-  gaprnt (0,mrec);
-  gaprnt (0,"\n");
+  garecshow (&line);
 
  retrn:
   gaprnt (0,"  The data file was not opened. \n");
+  garecfree (&line);
   fclose (descr);
   if (mflflg) fclose(mfile);
   if (pdfi) fclose(pdfi);
@@ -2595,7 +2524,7 @@ err2:
 /* Process levels values in def record */
 /* Return codes:  -1 is memory allocation error, 1 is other error */
 
-gaint deflev (char *ch, char *rec, struct gafile *pfi, gaint dim) {
+gaint deflev (char *ch, struct garec *line, struct gafile *pfi, gaint dim) {
 gadouble *vvs,*vals,v1;
 gaint i;
 size_t sz;
@@ -2614,10 +2543,10 @@ size_t sz;
   vvs++;
   for (i=0; i<pfi->dnum[dim]; i++) {
     if ( (ch = nxtwrd(ch))==NULL) {
-      if (fgets(rec,512,descr)==NULL) goto err2;
-      ch = rec;
+      if (garecnext(line,descr)) goto err2;
+      ch = line->rec;
       while (*ch==' ' || *ch=='\t') ch++;
-      if (*ch=='\0' || *ch=='\n') goto err3;
+      if (*ch=='\0') goto err3;
     }
     if (getdbl(ch,&v1)==NULL) goto err1;
     *vvs = v1;
@@ -2835,11 +2764,10 @@ struct gaattr *parseattr (char *ch) {
     value = (void*)lvalues;
     ptr = &attrvalue[0];  
     for (jj=0;jj<len;jj++) {
-      if ((ptr=intprs(ptr,&ival)) == NULL) {
+      if ((ptr=longprs(ptr,lvalues)) == NULL) {
        gaprnt (0,"Error: failed to parse int attribute metadata\n");
        goto err;
       }
-      *lvalues = (long)ival;
       lvalues++;
       ptr++;    /* advance past the comma */
     }

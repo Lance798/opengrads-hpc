@@ -2872,7 +2872,8 @@ double end;
     r = read(fd,&c,1);
     if (r==0 || (r<0 && errno!=EAGAIN && errno!=EINTR)) return (-1);   /* the pane is gone */
     if (r<0) { if (intr) return (-1); continue; }
-    if (n==0 && c!='\033') continue;
+    if (c=='\033') n = 0;                    /* begins anew, whatever came before */
+    else if (n==0) continue;
     if (n<(gaint)sizeof(buf)-1) buf[n++] = c;
     if (n>=2 && buf[1]!='[') { n = 0; continue; }
     if (n>=3 && buf[2]!='<') { n = 0; continue; }

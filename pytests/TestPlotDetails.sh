@@ -128,13 +128,36 @@ class Plots(unittest.TestCase):
         text = grads('open %s/grid.ctl\nset gxout stat\nd a\nset gxout contour\nd a\ngxprint %s/plot.png' % (deep, deep))
         self.assertIn('Valid count = 200', text)
         self.assertTrue((deep/'plot.png').exists(), text)
+        # the name of the data in full, and a descriptor without its suffix
+        (deep/'full.ctl').write_text((ROOT/'grid.ctl').read_text().replace('^', str(deep)+'/'))
+        self.assertIn('Valid count = 200', grads('open %s/full\nset gxout stat\nd a' % deep))
+
+    def test_long_lines(self):
+        """A line of a descriptor may have any length: levels cut in two were other levels."""
+        levels = ['%.3f' % (1000-7.3*k-0.013*k*k) for k in range(100)]
+        head = 'dset ^long.dat\noptions little_endian\nundef -9.99e8\nxdef 1 linear 0 1\nydef 1 linear 0 1\n'
+        tail = 'tdef 1 linear 00z01jan2020 1hr\nvars 1\nq 100 99 %s\nendvars\n'
+        (ROOT/'long.dat').write_bytes(struct.pack('<100f', *range(100)))
+        words = 'more than enough words '*60
+        for name, text in [('one%d' % n, head+'zdef 100 levels '+' '*n+' '.join(levels)+'\n'+tail % 'q') for n in range(9)] + [
+                ('two', head+'zdef 100 levels '+' '.join(levels[:90])+'\n  '+' '.join(levels[90:])+'\n'+tail % 'q'),
+                ('words', '* '+words+'\n'+head+'title '+words+'\nzdef 100 levels\n'+'\n'.join(levels)+'\n'
+                          + tail % words+'@ global String history '+words+'\n')]:
+            (ROOT/(name+'.ctl')).write_text(text)
+            said = grads('open %s.ctl\nset z 1 100\nset gxout print\nset prnopts %%.3f 100 1\nd lev' % name)
+            self.assertIn('\n'+' '.join(levels)+' \n', said, name+said[:1500])
+        # the name in the file, before =>, has room for 256 characters
+        (ROOT/'name.ctl').write_text(head+'zdef 1 linear 1 1\n'+(tail % 'q').replace('q 100', 'n'*600+'=>q 0'))
+        self.assertIn('Invalid variable record', grads('open name.ctl'))
 
     def test_formats(self):
         """A format for a number may be %d, may have text and a percent sign, and is refused when it is not one."""
         setup = 'open grid.ctl\nset gxout print\nset x 1 4\nset y 5\n'
-        for given, line in ('%d', '-10 -8 -8 -6'), ('%5.1f', ' -9.5  -8.5  -7.5  -6.5'), ('%03d', '-10 -08 -08 -06'), \
-                           ('%g%', '-9.5% -8.5% -7.5% -6.5%'):
+        for given, line in ('%d', '-9 -8 -7 -6'), ('%5.1f', ' -9.5  -8.5  -7.5  -6.5'), ('%03d', '-09 -08 -07 -06'), \
+                           ('%g%', '-9.5% -8.5% -7.5% -6.5%'), ('%ld', '-9 -8 -7 -6'), ('%5lli', '   -9    -8    -7    -6'), \
+                           ('%.3d', '-009 -008 -007 -006'), ('%.1lf', '-9.5 -8.5 -7.5 -6.5'), ('%1.2.3f', '%1.2.3f '*4):
             self.assertIn('\n'+line, grads(setup+'set prnopts '+given+' 4 1\nd a'), given)
+        self.assertIn('\n100000000000000000000 \n', grads(setup+'set x 1\nset prnopts %d\nd const(a,1e20)'))
         for command in 'xlab', 'ylab', 'clab', 'prnopts':
             for given in '%s', '%g%g', '%n', '%99999f':
                 text = grads(setup+'set '+command+' '+given+'\nset gxout contour\nset y 1 10\nd a\nq undef')

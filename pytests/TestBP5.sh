@@ -456,4 +456,16 @@ check_text '1000 1001 1002 1003'
 check_text "BP5 I/O Error: Grid read failed for variable 'temperature'"
 check_text '500 501 502 503'
 
+# Folders on clusters can be deep: a path of more than 512 characters.
+deep="$test_root/$(printf 'd%.0s' {1..200})/$(printf 'e%.0s' {1..200})/$(printf 'f%.0s' {1..200})"
+mkdir -p "$deep"
+ln -s "$test_root/bp5_fixture.bp" "$deep/run.bp"
+output="$(OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" OPENGRADS_COLOR=0 \
+  "$launcher" -bl -d gxdummy -h gxdummy <<GRADS_COMMANDS
+bpopen $deep/run.bp
+quit
+GRADS_COMMANDS
+)"
+check_text "$deep/run.bp is open as file 1"
+
 printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, long texts, height-time sections, unfinished datasets, errors, and repeated lifecycle.\n'

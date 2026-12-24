@@ -1459,8 +1459,8 @@ size_t sz;
         stid[8] = '\0';
         pos = ch+5;
         i=0;
-        while (*pos!=',' && *pos!=')' && i<8) {
-          stid[i] = *pos;
+        while (*pos!=',' && *pos!=')' && *pos!='\0') {
+          if (i<8) stid[i] = *pos;
           pos++;
           i++;
         }
@@ -1468,8 +1468,8 @@ size_t sz;
           gaprnt (0,"Dimension Expression Error: No stid provided\n");
           pos=NULL;
         }
-        if (i>8) {
-          gaprnt (0,"Dimension Expression Error: stid too long\n");
+        else if (i>8) {
+          gaprnt (0,"Dimension Expression Error: stid is longer than 8 characters\n");
           pos=NULL;
         }
 	dim=11; 
@@ -1481,7 +1481,7 @@ size_t sz;
         gaprnt (0,pout);
         return (NULL);
       }
-      if (dim<6 && id[dim]>1) {
+      if (id[dim]>1) {
         gaprnt (0,"Syntax Error: Invalid dimension expression\n");
         gaprnt (0,"  Same dimension specified more than twice ");
         snprintf(pout,1255,"for variable = %s\n",vnam);

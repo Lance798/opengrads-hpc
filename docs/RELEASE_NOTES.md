@@ -105,6 +105,10 @@ Results that were wrong without a message:
   data instead of a constant mask, and `oabin(...,-f)` averaged the first two
   reports.
 - `lterp(...,bessel)` left out the cubic term.
+- A line of a descriptor was cut in two after 511 characters. With all levels
+  of a `ZDEF ... LEVELS` on one long line, one level became two and those after
+  it were wrong, without a message; a long title or comment was an error. Lines
+  may have any length now, and may end as in Windows.
 - In a NetCDF-4 file whose missing values are all unsigned or 64-bit whole
   numbers, they were not recognized: 255 or 65535 was drawn as data.
 - A variable without levels, such as surface pressure, has its value at every
@@ -119,7 +123,9 @@ Results that were wrong without a message:
 - `q pos` without a mouse, as in batch mode, printed whatever was in memory.
 - In a script: `math_acosh` returned another number, `math_format('%d',5)`
   returned 0, and a last line without a line end was not run. The bundled
-  `mconv` and `sweat_index` therefore drew nothing.
+  `mconv` and `sweat_index` therefore drew nothing. `math_format` cut off
+  numbers after 23 characters, and `read()` gave a line over 3596 characters in
+  pieces.
 
 Crashes, and commands that never came back:
 
@@ -135,6 +141,9 @@ Crashes, and commands that never came back:
   metres: with a point every 35 m the globe has 6x10^11 points. A request of
   that size in any other form, as `set lon 0 360` for such a file, now ends
   with a message instead of the program.
+- `exec` of a file whose last line has no line end, with a line over 299
+  characters, or with long arguments. It also finds files whose name has more
+  than 49 characters now, and takes `~` for the home directory.
 - Titles and labels over 250 characters, function arguments over 1000
   characters, `vint` with a constant surface pressure or a top within the
   lowest layer, grid functions while the default file holds station data,
@@ -142,7 +151,8 @@ Crashes, and commands that never came back:
 - Descriptors with a Gaussian `YDEF` that starts at row 0 or below, and
   `define` with any Gaussian `YDEF`, which read past the table of latitudes.
 - Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
-  type, or with a blank inside a `VECTORPAIRS` pair, as in `u, v`.
+  type, with a blank inside a `VECTORPAIRS` pair, as in `u, v`, or with a name
+  over 256 characters before `=>`.
 - `set sdfattr` with a value over 511 characters, `set mpdset` with eight map
   sets, and `set xaxis` that asks for more labels than `set xlabs` gives.
 - `set xlab`, `ylab`, `clab`, and `prnopts` with a format that is not one for a
@@ -183,9 +193,9 @@ Functions and commands that did not do what they say:
   next one, and `q gxconfig` still names the plug-ins after a `reset`.
 - After `clear canvas` (`cc`, `x`) or `clear norset`, a line plot had its Y axis
   too far to the left if the plot before it had two.
-- Long messages in color were cut off after about 245 characters, and the
-  paths given to `open`, `gxprint`, and `printim` after 255. Paths may have
-  4095 characters now.
+- Long messages in color were cut off after about 245 characters, and paths
+  after 255 or 511. Paths may have 4095 characters now, in commands as well as
+  after `DSET`, and with averages that several processes share.
 - In scripts, a tab counts as a blank, `run plot` finds `plot.gs` next to a
   folder named `plot`, a stray `break` is ignored as its message says, and
   `read()` and `write()` return nothing after the status and the record.

@@ -758,7 +758,7 @@ char *e2ens (struct gafile *pfi, gadouble e) {
              */
 
 char *intprs (char *ch, gaint *val) {
-
+int64_t v=0;
 gaint nflag,flag;
 
   nflag = 0;
@@ -769,20 +769,20 @@ gaint nflag,flag;
   flag = 1;
 
   while (*ch>='0' && *ch<='9') {
-    *val = *val*10 + (gaint)(*ch-'0');
+    v = v*10 + (*ch-'0');
+    if (v>(int64_t)INT_MAX+nflag) return (NULL);     /* more than it can hold */
     flag = 0;
     ch++;
   }
 
   if (flag) return (NULL);
 
-  if (nflag) *val = -1 * *val;
+  *val = (gaint)(nflag ? -v : v);
   return (ch);
 }
 
 char *longprs (char *ch, long *val) {
-
-gaint nflag,flag;
+gaint nflag,flag,dig;
 
   nflag = 0;
   if (*ch=='-') { nflag = 1; ch++; }
@@ -792,7 +792,8 @@ gaint nflag,flag;
   flag = 1;
 
   while (*ch>='0' && *ch<='9') {
-    *val = *val*10 + (gaint)(*ch-'0');
+    dig = (gaint)(*ch-'0');
+    *val = *val>(LONG_MAX-dig)/10 ? LONG_MAX : *val*10+dig;
     flag = 0;
     ch++;
   }
@@ -892,8 +893,11 @@ char name[15],ename[20];
   else if (*ch == '-') op = 2;
   else {
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-    snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
-    gaprnt (0,pout);
+    if (*ch=='\0' || *ch=='\n') gaprnt (0,"  Expecting +/-/= operator, found the end; is a ) missing?\n");
+    else {
+      snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
+      gaprnt (0,pout);
+    }
     return (NULL);
   }
 
@@ -1140,6 +1144,36 @@ char *ch;
     ch1++;  ch2++;
   }
   *ch1 = '\0';
+}
+
+/* Read a line, however long it is, into *buf, which grows as needed. Returns
+   its length without the line end, or -1 at the end of the file (or without
+   memory for it). In a file that is no text, a zero byte ends the line too. */
+
+gaint gagetline (FILE *f, char **buf, size_t *size) {
+char *more;
+size_t n=0;
+
+  while (1) {
+    if (n+256>*size && *size<((size_t)1<<28)) {
+      more = (char *)realloc(*buf,*size>0 ? 2*(*size) : 1024);
+      if (more==NULL) {
+        gaprnt (0,"Memory allocation error reading a line of a file\n");
+        return (-1);
+      }
+      *buf = more;
+      *size = *size>0 ? 2*(*size) : 1024;
+    }
+    if (n+1>=*size || fgets(*buf+n,(gaint)(*size-n),f)==NULL) {
+      if (n==0) return (-1);
+      break;
+    }
+    n += strlen(*buf+n);
+    if (n+1<*size || *(*buf+n-1)=='\n') break;     /* there was room for more: all of it */
+  }
+  if (n>0 && *(*buf+n-1)=='\n') n--;
+  *(*buf+n) = '\0';
+  return ((gaint)n);
 }
 
 /* Determines word length up to next delimiter */
@@ -2422,6 +2456,7 @@ gaint ib,i,j,k,len,flag;
   }
 
   if (flag) {
+    if (len>(gaint)sizeof(pvar->longnm)-1) return (1);
     for (j=ib; j<i; j++) {
       k = j-ib;
       pvar->longnm[k] = *(mrec+j); 
@@ -2503,6 +2538,99 @@ off_t ftello(FILE *stream) {
 
 
 #ifndef STNDALN
+
+/* ---- number formats that the user gives: set xlab, set prnopts, math_format ---- */
+
+/* What follows a % sign: how long flags, width and precision are, where the
+   conversion is, and whether width and precision have at most three digits */
+
+static size_t numspec (const char *ch, const char **conv, gaint *ok) {
+size_t n,wid,prc=0;
+  n = strspn(ch,"-+ #0'");
+  wid = strspn(ch+n,"0123456789");
+  n += wid;
+  if (*(ch+n)=='.') {
+    n++;
+    prc = strspn(ch+n,"0123456789");
+    n += prc;
+  }
+  *conv = ch+n+strspn(ch+n,"hlLqjzt");
+  *ok = wid<4 && prc<4;
+  return (n);
+}
+
+/* Check a format of len characters for one number, such as "%.1f m". Returns a
+   copy that ganumstr can print any number with, or NULL when it has a format
+   for something else, for a second number, or for an absurd width. A % that is
+   part of the text is doubled, or with strict set not allowed either. */
+
+char *ganumfmt (const char *fmt, size_t len, gaint strict) {
+char *copy;
+const char *conv;
+size_t i,siz;
+gaint n=0,num=0,ok;
+
+  copy = (char *)galloc(2*len+1,"numfmt");
+  if (copy==NULL) {
+    gaprnt (0,"Memory Allocation Error: format of a number\n");
+    return (NULL);
+  }
+  for (i=0; i<len; i++) {
+    copy[n++] = fmt[i];
+    if (fmt[i]!='%') continue;
+    if (i+1<len && fmt[i+1]=='%') {
+      copy[n++] = fmt[++i];
+      continue;
+    }
+    siz = numspec (fmt+i+1,&conv,&ok);
+    if (conv>=fmt+len || *conv=='\0' || strchr("diouxXeEfFgGaAcspn",*conv)==NULL) {
+      if (strict) goto err;
+      copy[n++] = '%';
+      continue;
+    }
+    if (num || !ok || strchr("cspn",*conv)) goto err;
+    num = 1;
+    memcpy (copy+n,fmt+i+1,siz);
+    n += siz;
+    copy[n++] = *conv;
+    i = conv-fmt;
+  }
+  copy[n] = '\0';
+  return (copy);
+
+err:
+  gree (copy,"numfmt");
+  return (NULL);
+}
+
+/* Print a number with a format that ganumfmt has checked. %d and the like get
+   the nearest whole number, however large it is. */
+
+void ganumstr (char *out, size_t size, const char *fmt, gadouble val) {
+char *copy;
+const char *ch,*conv;
+size_t n;
+gaint ok;
+
+  for (ch=fmt; (ch=strchr(ch,'%'))!=NULL && *(ch+1)=='%'; ch+=2) ;
+  if (ch) n = numspec (ch+1,&conv,&ok);
+  if (ch==NULL || strchr("diouxX",*conv)==NULL || (copy=(char *)malloc(strlen(fmt)+4))==NULL) {
+    snprintf (out,size,fmt,val);
+    return;
+  }
+  val = floor(val+0.5);
+  memcpy (copy,fmt,ch+1-fmt+n);
+  if (fabs(val)<9.0e18) {
+    snprintf (copy+(ch+1-fmt)+n,3+strlen(conv),"ll%s",conv);
+    snprintf (out,size,copy,(long long)val);
+  } else {                                         /* more than an integer holds, or not a number */
+    copy[ch+1-fmt+n] = '\0';
+    n = strcspn(copy+(ch+1-fmt),".");
+    snprintf (copy+(ch+1-fmt)+n,4+strlen(conv+1),".0f%s",conv+1);
+    snprintf (out,size,copy,val);
+  }
+  free (copy);
+}
 
 /* Progress of a long calculation (ave, sum, tloop, define and the like),
    shown on the terminal so it is plain how much is left. A loop says how

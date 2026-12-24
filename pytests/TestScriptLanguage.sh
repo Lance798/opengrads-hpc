@@ -111,6 +111,10 @@ say 'not reached'
         self.assertAlmostEqual(float(said[0]), math.acosh(2), places=5)
         self.assertEqual(said[1:], ['5', ' 3.14', '007', 'ff', '12.3%', 't 6h', '-3', '5'])
         self.assertIn('math_format', '\n'.join(self.script("say math_format('%s',5)\nsay 'not reached'\n")))
+        # more than an integer holds, and more characters than there was room for
+        said = self.script("say math_format('%d',1e20)\nsay math_format('%d',-9.99e33)\nsay math_format('%x',-1)\n"
+                           "say math_format('%.3d',5)\nsay math_format('%.2f',1e25)\n")
+        self.assertEqual(said, ['100000000000000000000', '%.0f' % -9.99e33, 'f'*16, '005', '%.2f' % 1e25])
 
     def test_calls_within_calls(self):
         text = self.script("""function main(args)
@@ -142,6 +146,33 @@ rec=read('absent.txt')
 say '['rec']'
 """)
         self.assertEqual(said, ['[0', ']', '[0', 'a line', ']', '[2', ']', '[1', ']'])
+
+    def test_long_records(self):
+        """read gives all of a line, however long."""
+        (self.folder/'long.txt').write_text('a'*300+'\n'+'b'*20000+'\n'+'c'*3596+'\n'+'d'*3597)
+        said = self.script("while(1)\n rec=read('long.txt')\n if(sublin(rec,1)!=0);break;endif\n rec=sublin(rec,2)\n"
+                           " say substr(rec,1,1)' 'math_strlen(rec)\nendwhile\n")
+        self.assertEqual(said, ['a 300', 'b 20000', 'c 3596', 'd 3597'])
+
+    def test_pull(self):
+        (self.folder/'ask.gs').write_text("pull a\nsay math_strlen(a)\npull b\nsay '['b']'\n")
+        self.assertIn('\n2000\n[next one]\n', self.grads('run ask.gs\n'+'x'*2000+'\nnext one\nquit\n'))
+
+    def test_exec(self):
+        """Commands from a file: long lines, long names, arguments, and a last line without its end."""
+        levels = ' '.join('%.3f' % (n*0.013) for n in range(150))
+        folder = self.folder/('a folder with a long name'.replace(' ', '-')*3)
+        folder.mkdir()
+        (folder/'commands').write_text('* &0\nset clevs '+levels+'\nset undef &1&1\r\nset undef 3')
+        text = self.grads('exec %s/commands one 12\nexec ~/%s/commands ~two words~ 7\nq undef\nquit\n'
+                          % (folder, folder.name))
+        self.assertEqual(text.count('Number of clevs = 150'), 2, text)
+        values = [float(value) for value in re.findall(r'Output undef value is set to +(\S+)', text)]
+        self.assertEqual(values, [1212, 3, 77, 3, 3], text)
+        (folder/'one').write_text('set undef 5')
+        text = self.grads('exec %s/one ~/data\nexec %s/one %s\nexec absent\nq undef\nquit\n' % (folder, folder, '&0 '*200))
+        self.assertEqual(text.count('EOF EXECuting'), 2, text)
+        self.assertIn("Can't open file", text)
 
     def test_folder_of_the_same_name(self):
         (self.folder/'plot').mkdir()

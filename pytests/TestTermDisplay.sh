@@ -1226,6 +1226,8 @@ def click(col, row, release=None):          # within the picture pane, 1-based
 keys('open ' + ctl, 'Enter'); pump(1)
 keys('d ts', 'Enter'); pump(3)
 keys('run pos.gs', 'Enter'); pump(2)
+# a key in the picture pane before the click must not swallow it
+subprocess.run(tm + ['send-keys', '-t', 'c:0.1', 'Escape'], env=env, check=True); pump(0.7)
 click(40, 10)
 click(10, 5, release=(60, 25))
 keys('zoomin ts', 'Enter'); pump(2)

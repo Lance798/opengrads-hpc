@@ -28,6 +28,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <limits.h>
 #include "grads.h"
 #if USENETCDF==1
 #include "netcdf.h"
@@ -1694,13 +1695,13 @@ utUnit timeunit ;
   if ((pfi->ubuf = (char *)galloc(sz,"ubuf")) == NULL) goto err1;
 
   /* Set one last parameter in the gafile structure */
-  pfi->gsiz = pfi->dnum[XINDEX] * pfi->dnum[YINDEX];
+  pfi->gsiz = (gadouble)pfi->dnum[XINDEX]*pfi->dnum[YINDEX] > INT_MAX ? INT_MAX : pfi->dnum[XINDEX]*pfi->dnum[YINDEX];
 
   /* Set the default netcdf/hdf5 cache size to be big enough to contain 
      a global 2D grid of 8-byte data values */
   if (pfi->cachesize == (long)-1) {
     sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
-    pfi->cachesize = (long)floor(sf) ;
+    pfi->cachesize = sf<(gadouble)LONG_MAX ? (long)floor(sf) : LONG_MAX;
   }
 
   if (pfi->calendar == 1) gaopnote("The time axis uses the 365-day calendar.\n");
@@ -3641,6 +3642,9 @@ void handle_error(gaint status) {
 #endif
 }
 
+/* The next line of the descriptor, as rec and mrec; not 0 at the end */
+#define NEXTREC (garecnext(&line,descr) ? 1 : (rec=line.rec, mrec=line.mrec, 0))
+
 gaint gadxdf(struct gafile *pfi, GASDFPARMS *parms) 
 {
 struct gaens *ens;
@@ -3648,9 +3652,10 @@ struct gachsub *pchsub;
 struct sdfnames *varnames=NULL;
 struct dt tdef,tdefi,tdefe,dt1,dt2;
 gadouble *tvals,*evals,v1,v2,temp;
-gaint rc,len,ichar,tim1,tim2;
-gaint flgs[1],i,j,ii,jj,t,e,reclen,err,flag;
-char rec[512], mrec[512], *ch, *pos, *sname; 
+gaint rc,len,tim1,tim2;
+gaint flgs[1],i,j,jj,t,e,err,flag;
+struct garec line={NULL,NULL,0,0};
+char *rec, *mrec, *ch, *pos, *sname; 
 size_t sz;
   
   /* Initialize variables */
@@ -3681,7 +3686,7 @@ size_t sz;
   
   /* Copy modified descriptor file name into gafile structure */
   if (sname != NULL) {
-    getwrd (pfi->dnam,sname,255);
+    getwrd (pfi->dnam,sname,sizeof(pfi->dnam)-1);
     if (sname) gree(sname,"f46");
   } 
   
@@ -3690,25 +3695,7 @@ size_t sz;
   
   /* Parse the descriptor file */
   pfi->vnum = 0 ;
-  while (fgets(rec,512,descr)!=NULL) {
-    
-    /* Remove any leading blanks from rec */
-    reclen = strlen(rec);
-    jj = 0;
-    while (jj<reclen && rec[0]==' ') {
-      for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-      jj++;
-    }
-    /* replace newline with null at end of record */
-    for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-      if (rec[ichar] == '\n') {
-	rec[ichar] = '\0' ;
-	break ; 
-      }
-    }
-    /* Keep mixed case and lower case versions of rec handy */
-    strcpy (mrec,rec);
-    lowcas(rec);
+  while (!NEXTREC) {
     
     /* Parse comment -- check for attribute metadata */
     if (!isalnum(*(mrec))) {
@@ -3768,7 +3755,7 @@ size_t sz;
       if (*ch=='^' || *ch=='$' || *ch=='~') {
         fnmexp (pfi->name,sizeof(pfi->name),ch,pfi->dnam);
       } else {
-        getwrd (pfi->name,ch,511);
+        getwrd (pfi->name,ch,sizeof(pfi->name)-1);
       }
       flgs[0] = 0;
     } 
@@ -3903,7 +3890,7 @@ size_t sz;
 	  if (fabs(temp-v1)<0.01) pfi->wrap = 1;
         } 
 	else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 0);
+	  rc = deflev (ch, &line, pfi, 0);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else goto err2;
@@ -3942,7 +3929,7 @@ size_t sz;
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 1);
+	  rc = deflev (ch, &line, pfi, 1);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("gausr40",ch)) {
@@ -4025,7 +4012,7 @@ size_t sz;
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 2);
+	  rc = deflev (ch, &line, pfi, 2);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else goto err2;
@@ -4206,29 +4193,12 @@ size_t sz;
       parms->dvcount = pfi->vnum ;
       i = 0;
       while (i<pfi->vnum) {
-        if (fgets(rec,512,descr)==NULL) {
+        if (NEXTREC) {
           gaprnt (0,"gadxdf error: Unexpected EOF reading variables\n");
           snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           gaprnt (2,pout);
           goto retrn;
         }
-	/* Remove any leading blanks from rec */
-	reclen = strlen(rec);
-	jj = 0;
-	while (jj<reclen && rec[0]==' ') {
-	  for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	  jj++;
-	}
-	/* replace newline with null at end of record */
-        for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	  if (rec[ichar] == '\n') {
-	    rec[ichar] = '\0' ;
-	    break ; 
-	  }
-        }
-	/* Keep mixed case and lower case versions of rec handy */
-        strcpy (mrec,rec);
-        lowcas(rec);
 	/* Allow comments between VARS and ENDVARS */
         if (!isalnum(*(mrec))) {
 	  /* Parse comment if it contains attribute metadata  */
@@ -4251,14 +4221,12 @@ size_t sz;
       }
 
       /* Check for final record */
-      if (fgets(rec,512,descr)==NULL) {
+      if (NEXTREC) {
         gaprnt (0,"gadxdf error: Missing ENDVARS statement.\n");
         goto retrn;
       }
 
       /* See if final record is an attribute comment or 'endvars'. If not, send error message */
-      strcpy (mrec,rec);
-      lowcas(rec);
       while (!cmpwrd("endvars",rec)) {
 	if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
 	  if ((ddfattr(mrec,pfi)) == -1) goto retrn;
@@ -4268,7 +4236,7 @@ size_t sz;
 	  gaprnt (0,pout);
 	  goto err9;
 	}
-  	if (fgets(rec,256,descr)==NULL) {
+  	if (NEXTREC) {
 	  gaprnt (0,"gadxdf error: Missing ENDVARS statement.\n");
 	  goto retrn;
 	}
@@ -4432,6 +4400,7 @@ size_t sz;
     pfi->fnume = 0;
   }
 
+  garecfree (&line);
   fclose (descr);
   return Success;
   
@@ -4486,12 +4455,11 @@ size_t sz;
   
  err9:
   gaprnt (0,"  --> The invalid description file record is: \n");
-  gaprnt (0,"  --> ");
-  gaprnt (0,rec);
-  gaprnt (0,"\n");
+  garecshow (&line);
   
  retrn:
   gaprnt (0,"  The data file was not opened. \n");
+  garecfree (&line);
   fclose (descr);
   return Failure;
   
@@ -4524,6 +4492,7 @@ gaint ib,i,j,k,len,flag;
   }
 
   if (flag) {
+    if (len>(gaint)sizeof(var->longnm)-1) return (1);
     for (j=ib; j<i; j++) {
       k = j-ib;
       var->longnm[k] = *(mrec+j); 

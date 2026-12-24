@@ -360,6 +360,11 @@ class Stations(unittest.TestCase):
         self.same(got[1], [100, 101, 102, 103, 104, 105])
         self.same(got[2], [None, None, 0, 1, math.sqrt(2), math.sqrt(3)])
 
+    def test_arguments_of_a_station_variable(self):
+        for given, said in ('v(stid=s1', 'is a ) missing?'), ('v(stid=', 'No stid provided'), ('v(r=1', 'is a ) missing?'), \
+                           ('v(stid=abcdefghi)', 'longer than 8 characters'), ('v(stid=a,stid=b,stid=c)', 'more than twice'):
+            self.assertIn(said, grads('open series.ctl\nset lon 121\nset lat 21\nset t 1 6\nd '+given), given)
+
     def test_grid_functions_on_a_station_file(self):
         """They need a grid, and say so."""
         for expression in 'ave(v,x=1,x=3)', 'aave(v,x=1,x=3,y=1,y=3)', 'amax(v,x=1,x=3,y=1,y=3)', 'sumg(v,x=1,x=3)':

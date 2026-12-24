@@ -495,10 +495,10 @@ char *gru;
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
         } 
 	else if (*gru==0) {
-          snprintf(pout,1255,pcm->prstr,pcm->undef);
+          ganumstr(pout,1255,pcm->prstr,pcm->undef);
 	}
 	else {
-          snprintf(pout,1255,pcm->prstr,*gr);
+          ganumstr(pout,1255,pcm->prstr,*gr);
         }
 	/* pad with blanks? */
         if (pcm->prbnum>0) {
@@ -545,10 +545,10 @@ char *gru;
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
         } 
 	else if (rpt->umask==0) {
-          snprintf(pout,1255,pcm->prstr,pcm->undef);
+          ganumstr(pout,1255,pcm->prstr,pcm->undef);
 	}
 	else {
-          snprintf(pout,1255,pcm->prstr,rpt->val);
+          ganumstr(pout,1255,pcm->prstr,rpt->val);
         }
       } else {
         if (rpt->umask==0) 
@@ -5505,7 +5505,7 @@ size_t sz;
         }
 	if (pcm->ccolor > 0 && pcm->ccflg == 0) cntrcol = pcm->ccolor;
         if (pcm->clstr) 
-	  snprintf(chlab,49,pcm->clstr,rr);
+	  ganumstr(chlab,49,pcm->clstr,rr);
         else 
 	  snprintf(chlab,49,"%g",rr);
         chlab[21] = '\0';   /* Limit length of label to 20 chars */
@@ -5589,7 +5589,7 @@ size_t sz;
         }
         if (clflg) {
           if (pcm->clstr) {
-	    snprintf(chlab,49,pcm->clstr,rr);
+	    ganumstr(chlab,49,pcm->clstr,rr);
 	  } else {
 	    snprintf(chlab,49,"%g",rr);
 	  }
@@ -5895,9 +5895,9 @@ char lab[30],olab[30],*chlb=NULL;
       if (axis) v = *(pcm->xlevs+i);
       else v = *(pcm->ylevs+i);
       if (axis==1 && pcm->xlstr) 
-        snprintf(lab,29,pcm->xlstr,v);
+        ganumstr(lab,29,pcm->xlstr,v);
       else if (axis==0 && pcm->ylstr) 
-        snprintf(lab,29,pcm->ylstr,v);
+        ganumstr(lab,29,pcm->ylstr,v);
       else if (( axis==1 && pcm->xlabs ) || ( axis==0 && pcm->ylabs)) {
         /* there may be fewer labels than places for them (set xaxis) */
         lab[0] = '\0';

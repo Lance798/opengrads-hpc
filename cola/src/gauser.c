@@ -577,7 +577,7 @@ struct gaclct *clct,*clct2;
 gaint rc,reinit,fnum,i,j,len,retcod,flag,xin,yin,bwin,fmtflg,tcolor,pos,size,*ioff,rem;
 gadouble border,*dx,*dy;
 gafloat *rvals=NULL,*ivals=NULL,*jvals=NULL,*ival,*jval;
-char cc[4096], bgImage[256], fgImage[256], pdefname[256];
+char cc[4096], bgImage[4096], fgImage[4096], pdefname[4096];
 char *cmd,*rslt,*ccc,*ch,ext[10];
 size_t sz;
 void *ustep;
@@ -1219,7 +1219,7 @@ FILE *pdefid=NULL;
         if((cmd=nxtwrd(cmd)) != NULL) {
 	  /* use mixed case version for bgImage */
           if (strlen(com) < 256){
-            getwrd(bgImage,com,255);
+            getwrd(bgImage,com,sizeof(bgImage)-1);
           }
         } else {
           gaprnt(1,"GXPRINT warning: Background image file name not provided\n");
@@ -1232,7 +1232,7 @@ FILE *pdefid=NULL;
         if((cmd=nxtwrd(cmd)) != NULL) {
 	  /* use mixed case version for fgImage */
           if (strlen(com) < 256){
-            getwrd(fgImage,com, 255);
+            getwrd(fgImage,com,sizeof(fgImage)-1);
           }
 	} else {
           gaprnt(1,"GXPRINT warning: Foreground image file name not provided\n");
@@ -1506,7 +1506,7 @@ FILE *pdefid=NULL;
     /* Get the name of the output file and open it */
     if ((cmd=nxtwrd(cmd)) != NULL) {
       if (strlen(cmd) < 256) {
-        getwrd(pdefname,cmd, 255);
+        getwrd(pdefname,cmd,sizeof(pdefname)-1);
       } else {
         gaprnt (0,"PDEFWRITE error: name of output file is missing \n"); retcod=1; goto retrn;}
     }
@@ -2655,93 +2655,81 @@ char *mbuf, *ch;
    call gacmd.  */
 
 gaint gaexec (char *cmd, struct gacmn *pcm) {
-FILE *efile;
-gaint i,j,n,flag,iarg;
-char ename[50];
-char ccc[500],cout[500];
-char *args[10],*ptr;
-gaint rc, savflg, ret;
+FILE *efile=NULL;
+char *ename=NULL,*line=NULL,*out=NULL,*args[10],*ch,*ptr,*more;
+size_t size=0,outsize=0,need;
+gaint i,j,len,rc,savflg,ret=1;
 
-  efile = NULL;
   savflg = msgflg;
   msgflg = 0;         /* Don't buffer messages */
 
   if ((cmd=nxtwrd(cmd)) == NULL) {
     gaprnt (0,"EXEC error:  missing file name \n");
-    ret = 1;
     goto retrn;
   }
 
   /* Get file name and open file.  If we cannot open file, exit */
 
-  getwrd (ename,cmd,49);
+  len = wrdlen(cmd);
+  ename = (char *)galloc(len+4097,"execname");
+  if (ename==NULL) goto err;
+  if (!gahome(cmd,ename,len+4097)) getwrd (ename,cmd,len);
   efile = fopen(ename,"r");
   if (efile==NULL) {
     gaprnt (0,"EXEC error:  Can't open file\n");
     snprintf(pout,1255,"  File name is: %s\n",ename);
     gaprnt (0,pout);
-    ret = 1;
     goto retrn;
   }
 
   /* Locate any arguments, save pointers to them, and terminate them
-     with a null.  We modify the cmd line at this point.  */
+     with a null.  We modify the cmd line at this point.  An argument
+     with blanks in it is between two ~ */
 
-  for (i=0;i<10;i++) args[i]=NULL;
+  for (i=0; i<10; i++) args[i] = NULL;
   i = 0;
   cmd = nxtwrd(cmd);
-  while (cmd != NULL && i<10) {
+  while (cmd!=NULL && i<10) {
     args[i] = cmd;
-    ptr = cmd;
-    if (*ptr == '~') {
-      ptr++;
-      args[i] = ptr;
-      while (*ptr != '~') ptr++;
+    if (*cmd=='~' && (ptr=strchr(cmd+1,'~'))!=NULL) {
+      args[i] = cmd+1;
       cmd = nxtwrd(ptr);
-      *ptr = '\0';
     } else {
+      ptr = cmd+wrdlen(cmd);
       cmd = nxtwrd(cmd);
-      while (*ptr!=' ' && *ptr!='\0' && *ptr!='\n') ptr++;
-      *ptr = '\0';
     }
+    *ptr = '\0';
     i++;
   }
-
 
   /* Read and execute the commands in the file.  Scan each command for
      any arg tokens and replace them with the arg strings */
 
-  while ( (fgets(ccc,300,efile))!=NULL) {
-    if (*ccc=='*') continue;
-    /* Remove cr for PC/cygwin version */
-    n=strlen(ccc);
-    if ( n > 1 ) {
-      if ((gaint)ccc[n-2] == 13) ccc[n-2] = ' ';
+  while ((len=gagetline(efile,&line,&size))>=0) {
+    if (*line=='*') continue;
+    if (len>0 && line[len-1]=='\r') line[len-1] = '\0';
+    need = 2;
+    for (ch=line; *ch; ch++) {
+      if (*ch=='&' && *(ch+1)>='0' && *(ch+1)<='9' && args[*(ch+1)-'0']) need += strlen(args[*(++ch)-'0']);
+      else need++;
     }
-    i = 0; j = 0;
-    while (ccc[i]!='\n') {
-      flag = 1;
-      if (ccc[i] == '&' && ccc[i+1]>='0' && ccc[i+1]<='9') {
-        iarg = (gaint)(ccc[i+1]) - 48;
-        ptr = args[iarg];
-        if (ptr!=NULL) {
-          while (*ptr!='\0') {
-            cout[j] = *ptr;
-            j++; ptr++;
-          }
-          i+=2;
-          flag = 0;
-        }
-      }
-      if (flag) {
-        cout[j] = ccc[i];
-        i++; j++;
-      }
+    if (need>outsize) {
+      more = (char *)realloc(out,need+200);
+      if (more==NULL) goto err;
+      out = more;
+      outsize = need+200;
     }
-    cout[j] = ccc[i];
-    cout[j+1] = '\0';
-    gaprnt (0,cout);
-    rc = gacmd(cout,pcm,1);
+    j = 0;
+    for (ch=line; *ch; ch++) {
+      if (*ch=='&' && *(ch+1)>='0' && *(ch+1)<='9' && args[*(ch+1)-'0']) {
+        for (ptr=args[*(++ch)-'0']; *ptr; ptr++) out[j++] = *ptr;
+      }
+      else out[j++] = *ch;
+    }
+    out[j++] = '\n';
+    out[j] = '\0';
+    gaprnt (0,out);
+    rc = gacmd(out,pcm,1);
     if (rc) {
       snprintf(pout,1255,"EXEC error:  error in %s.  EXEC stopped.\n",ename);
       gaprnt (0,pout);
@@ -2752,9 +2740,16 @@ gaint rc, savflg, ret;
   snprintf(pout,1255,"EOF EXECuting %s \n",ename);
   gaprnt (0,pout);
   ret = 0;
+  goto retrn;
+
+err:
+  gaprnt (0,"EXEC error:  Memory allocation error\n");
 
 retrn:
   if (efile) fclose(efile);
+  if (ename) gree(ename,"execname");
+  free(line);
+  free(out);
   msgflg = savflg;
   return (ret);
 }
@@ -5937,58 +5932,18 @@ static gaint gasetdimvalue (char *cmd, struct gafile *pfi, gaint axis,
   return 0;
 }
 
-/* A format that the user gives for a number, as in SET CLAB, made fit for the
-   double that is printed with it: %d and %i get whole numbers, and a % that
-   begins no format is a percent sign.  There may be text around it, or no
-   format at all.  Returns a copy, or NULL when it asks for more than one
-   number, or for something else: %s would look for a text in memory.  The
-   format ends with the line, or with the word if there are more arguments. */
+/* The number format in a SET command, checked (ganumfmt): to the end of the
+   command, or of its first word */
 
-static char *ganumfmt (const char *fmt, gaint word) {
+static char *numset (const char *fmt, gaint word) {
 char *copy;
-const char *ch,*end,*conv,*dig;
-gaint n=0,num=0;
-size_t siz;
-
-  end = fmt;
-  while (*end!='\0' && *end!='\n' && !(word && *end==' ')) end++;
-  copy = (char *)galloc(3*(end-fmt)+3,"numfmt");
+size_t len;
+  len = strcspn(fmt,word ? " \n" : "\n");
+  copy = ganumfmt (fmt,len,0);
   if (copy==NULL) {
-    gaprnt (0,"Memory Allocation Error: format of a number\n");
-    return (NULL);
+    snprintf (pout,1255,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)len,fmt);
+    gaprnt (0,pout);
   }
-  for (ch=fmt; ch<end; ch++) {
-    copy[n++] = *ch;
-    if (*ch!='%') continue;
-    if (*(ch+1)=='%') {
-      copy[n++] = *(++ch);
-      continue;
-    }
-    siz = strspn(ch+1,"-+ #0123456789.");               /* flags, width, precision */
-    conv = ch+1+siz+strspn(ch+1+siz,"hlLq");            /* and what to print */
-    if (conv>=end || strchr("eEfFgGaAdiuoxXcspn",*conv)==NULL) {
-      copy[n++] = '%';
-      continue;
-    }
-    for (dig=ch+1; dig<conv; dig++) if (strspn(dig,"0123456789")>3) num = 1;
-    if (num || strchr("eEfFgGaAdi",*conv)==NULL) {
-      snprintf (pout,1255,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)(end-fmt),fmt);
-      gaprnt (0,pout);
-      gree (copy,"numfmt");
-      return (NULL);
-    }
-    num = 1;
-    if (*conv=='d' || *conv=='i') siz = strcspn(ch+1,".di");
-    memcpy (copy+n,ch+1,siz);
-    n += siz;
-    if (*conv=='d' || *conv=='i') {
-      memcpy (copy+n,".0f",3);
-      n += 3;
-    }
-    else copy[n++] = *conv;
-    ch = conv;
-  }
-  copy[n] = '\0';
   return (copy);
 }
 
@@ -7366,7 +7321,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     else {
       com = nxtwrd(com);
       com = nxtwrd(com);
-      ch = ganumfmt(com,0);
+      ch = numset(com,0);
       if (ch==NULL) goto err;
       if (strng) gree(strng,"f232");
       strng = ch;
@@ -7382,7 +7337,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     com = nxtwrd(com);
     com = nxtwrd(com);
-    strng = ganumfmt(com,1);
+    strng = numset(com,1);
     if (strng==NULL) goto err;
     if (pcm->prstr) gree(pcm->prstr,"f233");
     pcm->prstr = strng;
