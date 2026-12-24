@@ -518,6 +518,10 @@ void gxfrmkeep (void) {
 gaint gxundo (void **state) {
 
   if (gxhundo(state)) return (1);    /* Nothing to undo */
+  if (bufmod && !gxhdouble()) {      /* An animation is undone */
+    if (intflg) dsubs.gxdsgl ();
+    bufmod = 0;
+  }
   if (intflg) {
     dsubs.gxdfrm (7);                /* Clear graphics, keep the event queue */
     gxhdrw (0,0);                    /* Replay what is left of the buffer */

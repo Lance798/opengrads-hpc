@@ -24,7 +24,8 @@
    the picture with one command left out at a time, and compares the result
    with the original line by line (gxhwalk). What can go, goes. The picture
    drawn from the final list has been compared as well, so when it is
-   reported to be the same, it is. */
+   reported to be the same, it is. The trials do not read the data and
+   calculate again: they are given what the displays had calculated. */
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -39,7 +40,9 @@
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
+#include <stdarg.h>
 #include <time.h>
+#include <unistd.h>
 #include "grads.h"
 #include "gx.h"
 #include "gaomp.h"
@@ -48,7 +51,6 @@
 
 #if !defined(_WIN32) && !defined(__GO32__) && !defined(SHRDOBJ)
 #define PIC_TRIALS 1
-#include <unistd.h>
 #include <errno.h>
 #include <signal.h>
 #include <sys/types.h>
@@ -84,7 +86,8 @@ struct picent {
   gaint kind;
   gaint num;                    /* they are numbered in the order given */
   struct piccall *call;         /* the script that gave it, NULL at the prompt */
-  gaint gen;                    /* PIC_DRAW and PIC_PASS: the frame, and how much */
+  gaint gen;                    /* the frame that a clear began, or for PIC_DRAW */
+                                /* and PIC_PASS the frame it is in, and how much */
   gadouble words;               /* of the buffer was in use before it */
   gaint how;                    /* PIC_SET: the kind of option, OPT_... */
   gaint value;                  /* and what to compare it with */
@@ -96,12 +99,14 @@ struct picent {
   unsigned char *val;
   struct picset *deps;          /* what it needs itself (define, coll, clear) */
   gaint ngen,*gens;             /* the frames that something drawn with it is in */
+  char *data[2];                /* displays, defines: what was calculated (struct piccalc) */
   gaint mark;                   /* scratch */
 };
 
 struct piclist { struct picent **e; gaint n,max; };
 
 static char pout[1256];                /* messages */
+extern struct gamfcmn mfcmn;            /* the calendar */
 static struct piclist all;             /* everything kept, in order */
 static struct piclist live;            /* settings in effect, and displays that left
                                           something behind: the plot area, say */
@@ -121,7 +126,8 @@ static gaint prunenext=1000;
 static char *pend=NULL;                /* the command running */
 static gadouble pendwords;             /* how much was drawn before it */
 static gaint pendgen;                  /* and in which frame */
-static gaint replaying=0;
+static gaint replaying=0;                /* this is a trial, */
+static gaint storing=0;                  /* and it keeps what it calculates */
 static struct gacmn before;            /* the state before it */
 static unsigned char claimed[sizeof(struct gacmn)/4+1];   /* by word of four bytes */
 
@@ -233,8 +239,17 @@ static void picsetfree (struct picset *s) {
   if (s && --s->refs<=0) free(s);
 }
 
+static void picunkeep (char **);
+static struct piclist kept;              /* displays that have calculations */
+
 static void picentfree (struct picent *e) {
+gaint i;
   if (e==NULL) return;
+  if (e->data[0]) {
+    for (i=kept.n-1; i>=0; i--) if (kept.e[i]==e) picdrop(&kept,i);
+    picunkeep(&(e->data[0]));
+    picunkeep(&(e->data[1]));
+  }
   free(e->cmd); free(e->run); free(e->val); free(e->gens);
   picsetfree(e->deps);
   free(e);
@@ -247,7 +262,8 @@ struct piccall *c;
 gaint i;
   for (i=0; i<all.n; i++) picentfree(all.e[i]);
   while ((c=calls)) { calls = c->next; free(c->cmd); picsetfree(c->deps); free(c); }
-  free(all.e); free(live.e); free(opens.e); free(defs.e); free(colls.e);
+  free(all.e); free(live.e); free(opens.e); free(defs.e); free(colls.e); free(kept.e);
+  memset(&kept,0,sizeof(kept));
   memset(&all,0,sizeof(all)); memset(&live,0,sizeof(live)); memset(&opens,0,sizeof(opens));
   memset(&defs,0,sizeof(defs)); memset(&colls,0,sizeof(colls));
   picsetfree(curset);
@@ -439,6 +455,448 @@ gaint i;
   return (0);
 }
 
+/* ---- what was calculated ---- */
+
+/* Drawing a picture again, as the trials do, would mean to read the data and
+   to calculate again, and that is what takes the time. So what a display
+   calculated is kept as long as its picture can be seen or come back by undo,
+   up to a limit, with a key that names all it depends on: the expression, the
+   dimensions, the files, and the variables defined. The trials get it in a
+   file, and draw what they find there under the same key. Defined variables
+   are in memory anyway, and are written to that file when it is needed.
+
+   A record is in memory as it is in the file: struct piccalc, the key, the
+   expression, and the results, each part filled up to a multiple of 8. */
+
+#define PICDATAMAX 134217728.0   /* bytes kept at most, */
+#define PICDATAONE  67108864.0   /* and for one display */
+
+enum { CALC_DISPLAY=1, CALC_DEFINE };
+
+struct piccalc {
+  gadouble seconds;              /* it took so long */
+  gadouble dmin[5],dmax[5];      /* the dimensions it was for */
+  struct dt tmin,tmax;
+  gaint idim,jdim;
+  gaint rdim[2];                 /* those of them that the results have */
+  gaint kind;                    /* CALC_... */
+  gaint n;                       /* results that follow, 0 if they were not kept */
+  size_t keylen,exprlen;         /* the key and the expression, with their ends */
+  size_t len;                    /* everything */
+};
+
+struct picgrid {                 /* a result */
+  struct gagrid grid;
+  gaint conv[4];                 /* its conversion routines: igrab, iabgr, jgrab, jabgr */
+  gaint scal[4];                 /* how many numbers the scaling for them has. They follow, */
+  size_t size;                   /* and then so many values and their mask */
+};
+
+struct picvar {                  /* a defined variable, instead */
+  struct gafile file;
+  gaint conv[5][2];
+  gaint scal[5][2];
+  size_t size;
+};
+
+#define PICFILL(len) (((len)+7) & ~(size_t)7)
+#define PICKEY(rec) ((const char *)(rec)+PICFILL(sizeof(struct piccalc)))
+#define PICEXPR(rec) (PICKEY(rec)+PICFILL((rec)->keylen))
+#define PICDATA(rec) (PICEXPR(rec)+PICFILL((rec)->exprlen))
+
+static char *calcs[2];           /* by the running command: the first and the last */
+static gadouble keptbytes=0.0;
+
+static gadouble (*const convs[]) (gadouble *, gadouble) = {NULL,liconv,gr2lev,lev2gr};
+
+static gaint picconv (gadouble (*fn) (gadouble *, gadouble)) {
+gaint i;
+  for (i=0; i<4; i++) if (convs[i]==fn) return (i);
+  return (-1);
+}
+
+/* How many numbers a scaling array has: see cpscal */
+
+static gaint picscal (const gadouble *vals, gaint linear, gaint dim) {
+  if (vals==NULL || dim<0) return (0);
+  if (dim==3) return (8);
+  return (linear==1 ? 3 : (gaint)(*vals+0.5)+5);
+}
+
+struct pictext { char *s; size_t n,max; gaint bad; };
+
+static void picput (struct pictext *t, const char *s) {
+size_t len=strlen(s),max;
+char *more;
+  if (t->bad) return;
+  if (t->n+len+1>t->max) {
+    max = (t->n+len+1)*2+200;
+    more = (char *)realloc(t->s,max);
+    if (more==NULL) { t->bad = 1; return; }
+    t->s = more;
+    t->max = max;
+  }
+  memcpy(t->s+t->n,s,len+1);
+  t->n += len;
+}
+
+static void picsay (struct pictext *t, const char *format, ...) {
+char text[400];
+va_list args;
+  va_start(args,format);
+  vsnprintf(text,sizeof(text),format,args);
+  va_end(args);
+  picput(t,text);
+}
+
+static void pickeyfile (struct pictext *t, struct gafile *pfi, gaint n) {
+  picsay(t," %d:%d:%d,%d,%d,%d,%d:",(int)n,(int)pfi->type,(int)pfi->dnum[0],(int)pfi->dnum[1],
+         (int)pfi->dnum[2],(int)pfi->dnum[3],(int)pfi->dnum[4]);
+  picput(t,pfi->dnam);
+  picput(t,":");
+  picput(t,pfi->name);
+}
+
+/* All that a result depends on, as text. range is that of a define in Z, T,
+   and E. t->bad is set if it can't be told. */
+
+static void picall (struct pictext *t, const char *expr, struct gastat *pst, gadouble undef, const gaint *range) {
+const char *p;
+struct gafile *pfi;
+struct gadefn *pdf;
+struct dt *when;
+size_t len;
+gaint i,n;
+
+  picput(t,expr);
+  picsay(t," %d,%d",(int)pst->idim,(int)pst->jdim);
+  for (i=0; i<5; i++) if (i!=3) picsay(t,",%.17g,%.17g",pst->dmin[i],pst->dmax[i]);
+  for (i=0; i<2; i++) {
+    when = i ? &(pst->tmax) : &(pst->tmin);
+    picsay(t,",%d-%d-%d-%d-%d",(int)when->yr,(int)when->mo,(int)when->dy,(int)when->hr,(int)when->mn);
+  }
+  if (range) for (i=0; i<6; i++) picsay(t,",%d",(int)range[i]);
+  picsay(t," %d %.17g",(int)mfcmn.cal365,undef);
+  pickeyfile(t,pst->pfid,0);
+  for (p=expr; *p; p++) {                          /* other files: ts.2 */
+    if (*p!='.' || !isdigit((unsigned char)p[1])) continue;
+    n = (gaint)strtol(p+1,NULL,10);
+    for (pfi=pst->pfi1,i=1; pfi && i<n; pfi=pfi->pforw) i++;
+    if (pfi && i==n) pickeyfile(t,pfi,n);
+  }
+  for (p=expr; *p; p+=len) {                       /* variables that are defined */
+    for (len=0; isalnum((unsigned char)p[len]) || p[len]=='_'; len++) ;
+    if (len==0) { len = 1; continue; }
+    if (len==7 && !strncmp(p,"coll2gr",7)) t->bad = 1;
+    for (pdf=pst->pdf1; pdf; pdf=pdf->pforw) {
+      if (strlen(pdf->abbrv)!=len || strncmp(pdf->abbrv,p,len)) continue;
+      if (pdf->id[0]==0) t->bad = 1;
+      picsay(t," %s=%llx.%llx",pdf->abbrv,pdf->id[0],pdf->id[1]);
+    }
+  }
+}
+
+/* The key, to be freed, or NULL if there can't be one */
+
+char *gapickey (const char *expr, struct gastat *pst, gadouble undef, const gaint *range) {
+struct pictext t;
+  memset(&t,0,sizeof(t));
+  picall(&t,expr,pst,undef,range);
+  if (!t.bad) return (t.s);
+  free(t.s);
+  return (NULL);
+}
+
+/* A number, or two, for a key */
+
+static void pichash (const char *s, unsigned long long *id) {
+unsigned long long a=14695981039346656037ULL,b=0x9e3779b97f4a7c15ULL;
+  for ( ; *s; s++) {
+    a = (a^(unsigned char)*s)*1099511628211ULL;
+    b = (b+(unsigned char)*s)*0xff51afd7ed558ccdULL;
+    b ^= b>>32;
+  }
+  id[0] = a ? a : 1;
+  id[1] = b;
+}
+
+/* A new record for a calculation, with room for data bytes after it */
+
+static struct piccalc *piccalcnew (gaint kind, const char *expr, struct gastat *pst, const char *key,
+                                   gadouble seconds, size_t data) {
+struct piccalc *rec;
+size_t keylen,exprlen,len;
+gaint i;
+
+  keylen = key ? strlen(key)+1 : 1;
+  exprlen = strlen(expr)+1;
+  len = PICFILL(sizeof(struct piccalc))+PICFILL(keylen)+PICFILL(exprlen)+data;
+  rec = (struct piccalc *)malloc(len);
+  if (rec==NULL) return (NULL);
+  memset(rec,0,len-data);
+  rec->seconds = seconds;
+  for (i=0; i<5; i++) if (i!=3) { rec->dmin[i] = pst->dmin[i]; rec->dmax[i] = pst->dmax[i]; }
+  rec->tmin = pst->tmin;
+  rec->tmax = pst->tmax;
+  rec->idim = rec->rdim[0] = pst->idim;
+  rec->jdim = rec->rdim[1] = pst->jdim;
+  rec->kind = kind;
+  rec->keylen = keylen;
+  rec->exprlen = exprlen;
+  rec->len = len;
+  if (key) memcpy((char *)PICKEY(rec),key,keylen);
+  memcpy((char *)PICEXPR(rec),expr,exprlen);
+  return (rec);
+}
+
+/* The parts of a result: puts them at out, or only counts their bytes. Returns
+   0 if it can't be kept. */
+
+static size_t picpack (struct gagrid *pgr, char *out) {
+struct picgrid g;
+gadouble *vals[4];
+size_t len=0;
+gaint i;
+
+#define PART(from,bytes) { size_t b_=(bytes); if (out) { \
+    memcpy(out+len,from,b_); memset(out+len+b_,0,PICFILL(b_)-b_); } len += PICFILL(b_); }
+  memset(&g,0,sizeof(g));
+  g.grid = *pgr;
+  if (pgr->idim>=0 && pgr->idim!=3) {              /* time has its own routines */
+    g.conv[0] = picconv(pgr->igrab);
+    g.conv[1] = picconv(pgr->iabgr);
+  }
+  if (pgr->jdim>=0 && pgr->jdim!=3) {
+    g.conv[2] = picconv(pgr->jgrab);
+    g.conv[3] = picconv(pgr->jabgr);
+  }
+  vals[0] = pgr->ivals; vals[1] = pgr->iavals; vals[2] = pgr->jvals; vals[3] = pgr->javals;
+  for (i=0; i<4; i++) {
+    if (g.conv[i]<0) return (0);
+    g.scal[i] = i<2 ? picscal(vals[i],pgr->ilinr,pgr->idim) : picscal(vals[i],pgr->jlinr,pgr->jdim);
+  }
+  if (pgr->idim>=0) g.size = (size_t)pgr->isiz*(size_t)pgr->jsiz;
+  if (g.size && (pgr->grid==NULL || pgr->umask==NULL)) return (0);
+  PART(&g,sizeof(g));
+  for (i=0; i<4; i++) if (g.scal[i]) PART(vals[i],sizeof(gadouble)*g.scal[i]);
+  if (g.size) { PART(pgr->grid,sizeof(gadouble)*g.size); PART(pgr->umask,g.size); }
+#undef PART
+  return (len);
+}
+
+static void picunkeep (char **rec) {
+  if (*rec) keptbytes -= (gadouble)((struct piccalc *)*rec)->len;
+  free(*rec);
+  *rec = NULL;
+}
+
+/* Only how long it took */
+
+static void picthin (char **rec) {
+struct piccalc *c=(struct piccalc *)*rec;
+char *less;
+size_t len;
+  if (c==NULL || c->n==0 || c->kind==CALC_DEFINE) return;
+  len = (size_t)(PICDATA(c)-(const char *)c);
+  keptbytes -= (gadouble)(c->len-len);
+  c->n = 0;
+  c->len = len;
+  less = (char *)realloc(c,len);
+  if (less) *rec = less;
+}
+
+/* A display has calculated its results: keep them for the running command. One
+   that goes through times does so for each. The first counts for the axes of
+   the others, and the last one is what stays. */
+
+static void pictimer (gadouble);
+
+void gapicstore (const char *expr, struct gastat *pst, struct gacmn *pcm, gadouble seconds) {
+struct piccalc *rec;
+size_t len=0,more;
+char *at,*key;
+gaint i,k,n;
+
+  if (replaying) pictimer(0.0);
+  if (picoff || (replaying ? !storing : leaf!=1)) return;
+  key = gapickey(expr,pst,pcm->undef,NULL);
+  n = key ? pcm->numgrd : 0;
+  for (i=0; i<n; i++) {
+    more = pcm->type[i]==1 ? picpack(pcm->result[i].pgr,NULL) : 0;
+    len += more;
+    if (more==0 || (gadouble)len>PICDATAONE) { n = 0; len = 0; }
+  }
+  if (len>1000000 && (gadouble)len>ga_available_memory()/20.0) { n = 0; len = 0; }
+  rec = piccalcnew(CALC_DISPLAY,expr,pst,key,seconds,len);
+  free(key);
+  if (rec==NULL) return;
+  rec->n = n;
+  for (i=0, at=(char *)PICDATA(rec); i<n; i++) at += picpack(pcm->result[i].pgr,at);
+  for (k=0; k<2; k++) {
+    for (i=0; i<pcm->numgrd; i++)
+      if (pcm->type[i]!=1 || pcm->result[i].pgr->idim==rec->rdim[k] || pcm->result[i].pgr->jdim==rec->rdim[k]) break;
+    if (i==pcm->numgrd) rec->rdim[k] = -1;
+  }
+  i = calcs[0]!=NULL;
+  picunkeep(&calcs[i]);
+  calcs[i] = (char *)rec;
+  keptbytes += (gadouble)rec->len;
+}
+
+/* It goes with the display that has just been noted, or if there was none, away */
+
+static void picattach (struct picent *e) {
+gaint i,j;
+
+  if (calcs[0]==NULL) return;
+  if (e==NULL || picadd(&kept,e)) {
+    picunkeep(&calcs[0]);
+    picunkeep(&calcs[1]);
+    return;
+  }
+  e->data[0] = calcs[0];
+  e->data[1] = calcs[1];
+  calcs[0] = calcs[1] = NULL;
+  for (i=j=0; i<kept.n; i++) {                     /* what can't be seen any more goes */
+    if (kept.e[i]==e || picframe(kept.e[i]->gen)) { kept.e[j++] = kept.e[i]; continue; }
+    picunkeep(&(kept.e[i]->data[0]));
+    picunkeep(&(kept.e[i]->data[1]));
+  }
+  kept.n = j;
+  for (i=0; i<kept.n && keptbytes>PICDATAMAX; i++) {          /* and the oldest */
+    picthin(&(kept.e[i]->data[0]));
+    picthin(&(kept.e[i]->data[1]));
+  }
+}
+
+/* A variable has been defined: note what from, which is its id from now on */
+
+void gapicdefined (const char *key, const char *expr, struct gastat *pst, struct gadefn *pdf, gadouble seconds) {
+struct piccalc *rec;
+
+  pdf->id[0] = pdf->id[1] = 0;
+  if (key) pichash(key,pdf->id);
+  if (replaying) pictimer(0.0);
+  if (picoff || (replaying ? !storing : leaf!=1)) return;
+  rec = piccalcnew(CALC_DEFINE,expr,pst,key,seconds,0);
+  if (rec) {
+    picunkeep(&calcs[0]);
+    calcs[0] = (char *)rec;
+    keptbytes += (gadouble)rec->len;
+  }
+}
+
+/* It has been changed by a command: modify, or set defval */
+
+void gapicchanged (struct gadefn *pdf, const char *cmd) {
+struct pictext key;
+  if (pdf->id[0]==0) return;
+  memset(&key,0,sizeof(key));
+  picsay(&key,"%llx.%llx ",pdf->id[0],pdf->id[1]);
+  picput(&key,cmd);
+  if (key.bad) pdf->id[0] = 0;
+  else pichash(key.s,pdf->id);
+  free(key.s);
+}
+
+/* Does the variable of that name still have the values of a record? Returns it
+   if so. */
+
+static struct gadefn *picvalues (const struct piccalc *rec, const char *name, struct gacmn *pcm) {
+struct gadefn *pdf;
+unsigned long long id[2];
+  if (rec->keylen<=1) return (NULL);
+  pichash(PICKEY(rec),id);
+  for (pdf=pcm->pdf1; pdf && strcmp(pdf->abbrv,name); pdf=pdf->pforw) ;
+  return (pdf && pdf->id[0]==id[0] && pdf->id[1]==id[1] ? pdf : NULL);
+}
+
+/* Write a record of a variable, with the values if there are any */
+
+static gaint picwritedef (FILE *f, const struct piccalc *rec, struct gadefn *pdf) {
+struct piccalc head;
+struct picvar *v=NULL;
+struct gafile *pfi=NULL;
+size_t len,part;
+gaint i;
+static const char zeros[8]={0};
+
+  head = *rec;
+  if (pdf) {
+    pfi = pdf->pfi;
+    v = (struct picvar *)calloc(1,sizeof(struct picvar));
+  }
+  if (v) {
+    v->file = *pfi;
+    v->size = 1;
+    len = PICFILL(sizeof(struct picvar));
+    for (i=0; i<5; i++) {
+      v->size *= (size_t)pfi->dnum[i];
+      v->conv[i][0] = picconv(i==3 ? NULL : pfi->gr2ab[i]);
+      v->conv[i][1] = picconv(i==3 ? NULL : pfi->ab2gr[i]);
+      v->scal[i][0] = picscal(pfi->grvals[i],pfi->linear[i],i);
+      v->scal[i][1] = picscal(pfi->abvals[i],pfi->linear[i],i);
+      len += sizeof(gadouble)*(v->scal[i][0]+v->scal[i][1]);
+      if (v->conv[i][0]<0 || v->conv[i][1]<0) v->size = 0;
+    }
+    len += sizeof(gadouble)*v->size+PICFILL(v->size);
+    if (v->size==0 || (gadouble)len>PICDATAMAX) { free(v); v = NULL; }
+    else { head.n = 1; head.len = rec->len+len; }
+  }
+  part = PICFILL(sizeof(struct piccalc));
+  fwrite(&head,sizeof(head),1,f);
+  fwrite(zeros,1,part-sizeof(head),f);
+  fwrite((const char *)rec+part,1,rec->len-part,f);
+  if (v) {
+    fwrite(v,sizeof(struct picvar),1,f);
+    fwrite(zeros,1,PICFILL(sizeof(struct picvar))-sizeof(struct picvar),f);
+    for (i=0; i<5; i++) {
+      fwrite(pfi->grvals[i],sizeof(gadouble),v->scal[i][0],f);
+      fwrite(pfi->abvals[i],sizeof(gadouble),v->scal[i][1],f);
+    }
+    fwrite(pfi->rbuf,sizeof(gadouble),v->size,f);
+    fwrite(pfi->ubuf,1,v->size,f);
+    fwrite(zeros,1,PICFILL(v->size)-v->size,f);
+    free(v);
+  }
+  return (ferror(f));
+}
+
+/* Write what is known of the displays of frame gen, and of the variables that
+   are marked, for the trials. dear is how long the calculations take that
+   are not kept, and all how long all of them. */
+
+static gaint picwritedata (const char *name, gaint gen, struct gacmn *pcm, gadouble *dear, gadouble *most) {
+struct picent *e;
+struct piccalc *rec;
+struct gadefn *pdf;
+FILE *f;
+gaint i,k,rc=0;
+
+  *dear = *most = 0.0;
+  f = name ? fopen(name,"wb") : NULL;
+  if (name && f==NULL) return (1);
+  for (i=0; i<all.n && !rc; i++) {
+    e = all.e[i];
+    if (!(picshows(e) ? e->gen==gen || e->mark : e->mark)) continue;
+    for (k=0; k<2; k++) {
+      rec = (struct piccalc *)e->data[k];
+      if (rec==NULL) continue;
+      *most += rec->seconds;
+      if (rec->kind==CALC_DISPLAY) {
+        if (rec->n==0) *dear += rec->seconds;
+        if (f) rc = fwrite(rec,1,rec->len,f)!=rec->len;
+      } else {
+        pdf = picvalues(rec,e->key,pcm);
+        if (pdf==NULL) *dear += rec->seconds;
+        if (f) rc = picwritedef(f,rec,pdf);
+      }
+    }
+  }
+  if (f && fclose(f)) rc = 1;
+  return (rc);
+}
+
 /* What can't be needed any more goes: not in effect, and nothing drawn with
    it can still be seen or come back. The latest stay in any case, because
    undo can bring a setting back that was not used yet. */
@@ -511,6 +969,8 @@ gaint i;
   if (picoff) return (0);
   if (leaf) { leaf++; return (0); }
   leaf = 1;
+  picunkeep(&calcs[0]);
+  picunkeep(&calcs[1]);
   while (*com==' ') com++;
   len = strcspn(com,"\r\n");
   while (len>0 && com[len-1]==' ') len--;
@@ -619,6 +1079,7 @@ gaint i,j,size=(gaint)(sizeof(struct gacmn)/4)*4,bytes=0,max=0;
 static void picclear (struct gacmn *pcm, gaint how, const char *key, const char *cmd) {
 struct picent *e;
 char *text=NULL;
+gadouble words;
 gaint i;
 
   if (cmd) {
@@ -630,6 +1091,7 @@ gaint i;
   e = picnew(PIC_SET);
   if (e==NULL || picchanges(e,pcm,-1,0) || picadd(&live,e)) { picstop(); return; }
   e->how = how;
+  e->gen = gxhplace(&words);
   snprintf(e->key,sizeof(e->key),"%s",key);
   for (i=0; i<live.n; i++) if (live.e[i]->how==OPT_BACK) {
     e->deps = (struct picset *)malloc(sizeof(struct picset));
@@ -707,6 +1169,8 @@ gaint i;
   if (e==NULL || picchanges(e,pcm,-1,0)) { picstop(); return; }
   e->gen = gen;
   e->words = pendwords;
+  picattach(e);
+  if (picoff) return;
   if (kind==PIC_PASS) e->deps = picneeds(e->cmd);
   else {
     for (i=0; i<live.n; i++) picused(live.e[i],&gen);
@@ -739,6 +1203,31 @@ gaint i;
   }
 }
 
+/* The last command so far. Then, when undo has put all settings back that the
+   commands from num0 to num1 made: those are over. Colours, fonts and the like
+   are not among them. */
+
+gaint gapicnumber (void) {
+  return (picnum);
+}
+
+void gapicundone (gaint num0, gaint num1) {
+struct picent *e;
+gaint i,j,k;
+
+  for (i=j=0; i<all.n; i++) {
+    e = all.e[i];
+    if (e->kind==PIC_SET && e->num>num0 && e->num<=num1 && e->how!=OPT_KEPT && e->how!=OPT_NUMBER &&
+        e->how!=OPT_FONT && e->how!=OPT_HERSHEY && e->how!=OPT_BACK && e->how!=OPT_MAPS) {
+      for (k=live.n-1; k>=0; k--) if (live.e[k]==e) picdrop(&live,k);
+      picentfree(e);
+    }
+    else all.e[j++] = e;
+  }
+  all.n = j;
+  stale = 2;
+}
+
 /* Is one of those it released wanted? */
 
 static gaint picends (struct picent *e) {
@@ -761,7 +1250,7 @@ void gapicend (gaint rc, struct gacmn *pcm) {
 struct picent *e;
 struct picset *needs;
 char w1[24],w2[24],name[40];
-gaint i,j,k,gen,drew;
+gaint i,j,k,gen,drew,past;
 gadouble words;
 
   if (picoff || replaying) return;
@@ -783,6 +1272,8 @@ gadouble words;
       e = picnew(PIC_DEFINE);
       if (e==NULL) { picsetfree(needs); picstop(); return; }
       e->deps = needs;
+      e->data[0] = calcs[0];
+      calcs[0] = NULL;
       snprintf(e->key,sizeof(e->key),"%s",name);
       for (i=defs.n-1; i>=0; i--) if (!strcmp(defs.e[i]->key,name)) picdrop(&defs,i);
       if (picadd(&defs,e)) { picstop(); return; }
@@ -794,14 +1285,20 @@ gadouble words;
     if (picisin(w2,"pos dialog commands")) gapicflag(PIC_ACTS);
   }
   else if (!strcmp(w1,"undo")) {
-    /* What began past the end of the plot is not in it any more */
+    /* What began past the end of the plot is not in it any more. Nor are the
+       frames begun after it, which have higher numbers, with the clears that
+       began them. */
     gen = gxhplace(&words);
     for (i=0; i<all.n; i++)
       if (all.e[i]->kind==PIC_DRAW && all.e[i]->gen==gen && all.e[i]->words>=words) break;
-    for (j=i; i<all.n; i++) {
-      if (!picshows(all.e[i]) || all.e[i]->gen!=gen) { all.e[j++] = all.e[i]; continue; }
-      for (k=live.n-1; k>=0; k--) if (live.e[k]==all.e[i]) picdrop(&live,k);
-      picentfree(all.e[i]);
+    past = i;
+    for (i=j=0; i<all.n; i++) {
+      e = all.e[i];
+      if (picshows(e) ? e->gen>gen || (e->gen==gen && i>=past) : e->how==OPT_CLEAR && e->gen>gen) {
+        for (k=live.n-1; k>=0; k--) if (live.e[k]==e) picdrop(&live,k);
+        picentfree(e);
+      }
+      else all.e[j++] = e;
     }
     all.n = j;
     stale = 2;
@@ -884,6 +1381,7 @@ struct picline {
   const char *cmd;
   gaint fixed;                  /* there is no point in trying without: it drew */
   gaint keep;                   /* still in */
+  gaint dear;                   /* not tried, as it would mean to calculate for long */
   gaint without;                /* left out of the trial about to start */
 };
 
@@ -984,30 +1482,330 @@ gaint i,j,n,last=-1,shows=-1,back=0;
 
 /* ---- the trials: in the other GrADS ---- */
 
-/* Comparing two pictures. The records of the first come from a file, each
-   with its length before it. */
+enum { TRIAL_SAME=0, TRIAL_OTHER=1, TRIAL_FAILED=2,
+       TRIAL_LABEL=3,            /* the same apart from the GrADS label and the time */
+       TRIAL_DEAR=4,             /* gave up: it would have had to calculate for long */
+       TRIAL_BLIND=8 };          /* added to the others: looking ahead is no use */
+
+/* What has been calculated for the picture already */
+
+static const struct piccalc **known=NULL;
+static gaint nknown=0;
+static gaint lastknown=-1;       /* the one used last */
+static gadouble longest=1.0e30;  /* seconds that a calculation may take in this trial */
+
+static char *picread (const char *name, size_t *len) {
+FILE *f=fopen(name,"rb");
+char *text=NULL;
+long n;
+  *len = 0;
+  if (f==NULL) return (NULL);
+  if (fseek(f,0L,SEEK_END)==0 && (n=ftell(f))>0 && fseek(f,0L,SEEK_SET)==0 &&
+      (text=(char *)malloc((size_t)n))!=NULL && fread(text,1,(size_t)n,f)!=(size_t)n) {
+    free(text);
+    text = NULL;
+  }
+  fclose(f);
+  if (text) *len = (size_t)n;
+  return (text);
+}
+
+static void picknown (const char *name) {
+const struct piccalc *rec,**more;
+char *text;
+size_t len,at;
+
+  text = picread(name,&len);
+  for (at=0; text && at+sizeof(struct piccalc)<=len; at+=rec->len) {
+    rec = (const struct piccalc *)(text+at);
+    if (rec->len<sizeof(struct piccalc) || rec->len>len-at) break;
+    more = (const struct piccalc **)realloc(known,sizeof(struct piccalc *)*(nknown+1));
+    if (more==NULL) break;
+    known = more;
+    known[nknown++] = rec;
+  }
+}
+
+/* A result from its record. The scaling stays where it is, as that of a file does. */
+
+static struct gagrid *picunpack (const char **from) {
+const struct picgrid *g=(const struct picgrid *)*from;
+struct gagrid *pgr;
+gadouble *vals[4];
+gaint i;
+
+  *from += PICFILL(sizeof(struct picgrid));
+  for (i=0; i<4; i++) {
+    vals[i] = g->scal[i] ? (gadouble *)*from : NULL;
+    *from += sizeof(gadouble)*g->scal[i];
+  }
+  pgr = (struct gagrid *)galloc(sizeof(struct gagrid),"picgrid");
+  if (pgr==NULL) return (NULL);
+  *pgr = g->grid;
+  pgr->pfile = NULL;
+  pgr->pvar = NULL;
+  pgr->exprsn = NULL;
+  pgr->alocf = 0;
+  pgr->igrab = convs[g->conv[0]]; pgr->iabgr = convs[g->conv[1]];
+  pgr->jgrab = convs[g->conv[2]]; pgr->jabgr = convs[g->conv[3]];
+  pgr->ivals = vals[0]; pgr->iavals = vals[1]; pgr->jvals = vals[2]; pgr->javals = vals[3];
+  if (g->size==0) {
+    pgr->grid = &(pgr->rmin);
+    pgr->umask = &(pgr->umin);
+    return (pgr);
+  }
+  pgr->grid = (gadouble *)galloc(sizeof(gadouble)*g->size,"picgridd");
+  pgr->umask = (char *)galloc(g->size,"picgridu");
+  if (pgr->grid==NULL || pgr->umask==NULL) return (NULL);
+  memcpy(pgr->grid,*from,sizeof(gadouble)*g->size);
+  *from += sizeof(gadouble)*g->size;
+  memcpy(pgr->umask,*from,g->size);
+  *from += PICFILL(g->size);
+  return (pgr);
+}
+
+static const struct piccalc *pichave (gaint kind, const char *key) {
+gaint i;
+  for (i=0; key && i<nknown; i++)
+    if (known[i]->kind==kind && known[i]->n && !strcmp(PICKEY(known[i]),key)) { lastknown = i; return (known[i]); }
+  return (NULL);
+}
+
+/* The next record of this kind with this expression after the last one used,
+   or any: what the calculation was for the picture */
+
+static const struct piccalc *piclike (gaint kind, const char *expr) {
+const struct piccalc *rec=NULL;
+gaint i;
+  for (i=0; i<nknown; i++) {
+    if (known[i]->kind!=kind || strcmp(PICEXPR(known[i]),expr)) continue;
+    if (rec==NULL) rec = known[i];
+    if (i>lastknown) { lastknown = i; return (known[i]); }
+  }
+  return (rec);
+}
+
+/* Is a dimension one of two? */
+
+static gaint picamong (gaint d, const gaint *dims) {
+  return (d>=0 && (d==dims[0] || d==dims[1]));
+}
+
+/* Can the picture not be the same, going by the axes of a calculation? They are
+   the dimensions that the results had (rec->rdim), which need not be all that
+   varied. */
+
+static gaint picaxes (const struct piccalc *rec, struct gastat *pst) {
+struct dt a,b;
+gaint k,d,dims[2];
+  dims[0] = pst->idim;
+  dims[1] = pst->jdim;
+  for (k=0; k<2; k++) {
+    d = rec->rdim[k];
+    if (d<0) continue;
+    if (!picamong(d,dims)) return (1);
+    if (d==3) {
+      a = rec->tmin; b = rec->tmax;
+      if (timdif(&(pst->tmin),&a,0)!=0 || timdif(&(pst->tmax),&b,0)!=0) return (1);
+    }
+    else if (fabs(rec->dmin[d]-pst->dmin[d])+fabs(rec->dmax[d]-pst->dmax[d])>
+             0.02*fabs(rec->dmax[d]-rec->dmin[d])) return (1);
+  }
+  return (0);
+}
+
+/* Does an expression give something else in the dimensions of this trial than
+   it gave in those of the picture? Tells from two places on the axes, which
+   takes little time. Returns 1 if so, and 0 if there is no telling. */
+
+static gaint picpoints (const char *expr, struct gastat *pst, const struct piccalc *rec) {
+static const gadouble at[2]={0.37,0.71};
+struct gastat s[2];
+struct dt when;
+char *copy,*part,*next;
+gadouble v[2],x,*vals;
+gaint rc[2],defined[2],varies[2],dims[2],i,k,d,other=0;
+
+  for (k=0; k<2 && !other; k++) {
+    s[0] = s[1] = *pst;                            /* this trial, and the picture */
+    for (d=0; d<5; d++) if (d!=3) { s[1].dmin[d] = rec->dmin[d]; s[1].dmax[d] = rec->dmax[d]; }
+    s[1].tmin = rec->tmin;
+    s[1].tmax = rec->tmax;
+    s[1].idim = rec->idim;
+    s[1].jdim = rec->jdim;
+    for (i=0; i<2; i++) {
+      d = rec->rdim[i];
+      if (d<0) continue;
+      if (d==3) {
+        vals = pst->pfid->abvals[3];
+        when = rec->tmin; x = t2gr(vals,&when);
+        when = rec->tmax; x += (t2gr(vals,&when)-x)*at[k];
+        gr2t(pst->pfid->grvals[3],floor(x+0.5),&when);
+        s[0].tmin = s[0].tmax = s[1].tmin = s[1].tmax = when;
+      } else {
+        x = rec->dmin[d]+(rec->dmax[d]-rec->dmin[d])*at[k];
+        x = floor(pst->pfid->ab2gr[d](pst->pfid->abvals[d],x)+0.5);           /* a point of the grid */
+        x = pst->pfid->gr2ab[d](pst->pfid->grvals[d],x);
+        s[0].dmin[d] = s[0].dmax[d] = s[1].dmin[d] = s[1].dmax[d] = x;
+      }
+    }
+    for (i=0; i<2; i++) {                          /* what still varies */
+      dims[0] = s[i].idim;
+      dims[1] = s[i].jdim;
+      if (picamong(dims[0],rec->rdim)) dims[0] = -1;
+      if (picamong(dims[1],rec->rdim)) dims[1] = -1;
+      s[i].idim = dims[0]>=0 ? dims[0] : dims[1];
+      s[i].jdim = dims[0]>=0 ? dims[1] : -1;
+    }
+    copy = piccopy(expr,strlen(expr));
+    if (copy==NULL) return (0);
+    for (part=copy; part && !other; part=next) {
+      next = strchr(part,';');
+      if (next) *next++ = '\0';
+      for (i=0; i<2; i++) {
+        v[i] = 0.0;
+        defined[i] = varies[i] = 0;
+        s[i].type = 1;
+        s[i].result.pgr = NULL;
+        dims[0] = s[i].idim;
+        dims[1] = s[i].jdim;
+        rc[i] = gaexpr(part,&s[i]);
+        s[i].idim = dims[0];
+        s[i].jdim = dims[1];
+        if (rc[i]) continue;
+        if (s[i].type!=1) rc[i] = 1;
+        else if (s[i].result.pgr->idim>=0) varies[i] = 1;
+        else if (*(s[i].result.pgr->umask)) { defined[i] = 1; v[i] = *(s[i].result.pgr->grid); }
+        gafree(&s[i]);
+      }
+      other = rc[0]!=rc[1] || (!rc[0] && (varies[0]!=varies[1] || defined[0]!=defined[1] || v[0]!=v[1]));
+    }
+    free(copy);
+  }
+  return (other);
+}
+
+/* This trial has to calculate something. If that took long for the picture, tell
+   without it that the picture is another one, or give the trial up. If not, it
+   may take longer here all the same: without set x 1, say, display would go
+   through all times. Then stop on the way. */
+
+static gaint picgiveup;
+
+#if PIC_TRIALS
+static void piclate (int sig) {
+  (void)sig;
+  _exit(picgiveup);
+}
+#endif
+
+static void pictimer (gadouble seconds) {
+#if PIC_TRIALS
+struct itimerval t;
+  memset(&t,0,sizeof(t));
+  t.it_value.tv_sec = (time_t)seconds;
+  t.it_value.tv_usec = (suseconds_t)((seconds-floor(seconds))*1.0e6);
+  if (seconds>0.0) signal(SIGALRM,piclate);
+  setitimer(ITIMER_REAL,&t,NULL);
+#else
+  (void)seconds;
+#endif
+}
+
+static void picmiss (gaint kind, const char *expr, struct gastat *pst) {
+const struct piccalc *rec=piclike(kind,expr);
+
+  if (rec==NULL || longest>1.0e29) return;
+  picgiveup = kind==CALC_DISPLAY && picaxes(rec,pst) ? TRIAL_OTHER : TRIAL_DEAR;
+  if (rec->seconds<=longest) { pictimer(longest*3.0+rec->seconds*3.0); return; }
+  if (picgiveup==TRIAL_OTHER || picpoints(expr,pst,rec)) _exit(TRIAL_OTHER);
+  _exit(TRIAL_DEAR);
+}
+
+/* A display is about to calculate. Returns 0 with the results in place when
+   this is a trial that has them, and -1 otherwise. */
+
+gaint gapicrecall (const char *expr, struct gastat *pst, struct gacmn *pcm) {
+const struct piccalc *rec;
+const char *at;
+char *key;
+gaint i;
+
+  if (!replaying || nknown==0) return (-1);
+  key = gapickey(expr,pst,pcm->undef,NULL);
+  rec = pichave(CALC_DISPLAY,key);
+  free(key);
+  if (rec) {
+    for (i=0, at=PICDATA(rec); i<rec->n; i++) {
+      pcm->type[i] = 1;
+      pcm->result[i].pgr = picunpack(&at);
+      if (pcm->result[i].pgr==NULL) _exit(TRIAL_FAILED);
+    }
+    pcm->numgrd = pcm->relnum = rec->n;
+    return (0);
+  }
+  picmiss(CALC_DISPLAY,expr,pst);
+  return (-1);
+}
+
+/* The same for define: the file structure of the variable, or NULL */
+
+struct gafile *gapicrecalled (const char *key, const char *expr, struct gastat *pst) {
+const struct piccalc *rec;
+const struct picvar *v;
+struct gafile *pfi;
+const char *at;
+gaint i;
+
+  if (!replaying || nknown==0) return (NULL);
+  rec = pichave(CALC_DEFINE,key);
+  if (rec==NULL) {
+    picmiss(CALC_DEFINE,expr,pst);
+    return (NULL);
+  }
+  v = (const struct picvar *)PICDATA(rec);
+  at = PICDATA(rec)+PICFILL(sizeof(struct picvar));
+  pfi = (struct gafile *)galloc(sizeof(struct gafile),"picvar");
+  if (pfi==NULL) _exit(TRIAL_FAILED);
+  *pfi = v->file;
+  for (i=0; i<5; i++) {
+    pfi->gr2ab[i] = convs[v->conv[i][0]];
+    pfi->ab2gr[i] = convs[v->conv[i][1]];
+    pfi->grvals[i] = (gadouble *)galloc(sizeof(gadouble)*(v->scal[i][0]+1),"picvarg");
+    pfi->abvals[i] = (gadouble *)galloc(sizeof(gadouble)*(v->scal[i][1]+1),"picvara");
+    if (pfi->grvals[i]==NULL || pfi->abvals[i]==NULL) _exit(TRIAL_FAILED);
+    memcpy(pfi->grvals[i],at,sizeof(gadouble)*v->scal[i][0]);
+    at += sizeof(gadouble)*v->scal[i][0];
+    memcpy(pfi->abvals[i],at,sizeof(gadouble)*v->scal[i][1]);
+    at += sizeof(gadouble)*v->scal[i][1];
+  }
+  pfi->sbuf = NULL;
+  pfi->rbuf = (gadouble *)galloc(sizeof(gadouble)*v->size,"picvard");
+  pfi->ubuf = (char *)galloc(v->size,"picvaru");
+  if (pfi->rbuf==NULL || pfi->ubuf==NULL) _exit(TRIAL_FAILED);
+  memcpy(pfi->rbuf,at,sizeof(gadouble)*v->size);
+  memcpy(pfi->ubuf,at+sizeof(gadouble)*v->size,v->size);
+  return (pfi);
+}
+
+/* Comparing two pictures: this one, and the records of another, each with its
+   length before it */
 
 struct piccmp {
-  FILE *f;
-  gaint nolabel;                /* leave the GrADS label and the time out */
-  float *rec;                   /* a record of the file */
-  gaint max;                    /* the longest that fits */
+  const char *at,*end;           /* the other one, from here on */
+  gaint nolabel;                 /* leave the GrADS label and the time out */
+  const float *rec;              /* a record of it */
 };
 
 static gaint picnext (struct piccmp *c) {          /* the next record; its length, 0 at the end */
 float len;
-gaint n;
   for (;;) {
-    if (fread(&len,sizeof(float),1,c->f)!=1 || len<1.0) return (0);
-    n = (gaint)len;
-    if (n>c->max) {
-      free(c->rec);
-      c->max = n+100;
-      c->rec = (float *)malloc(sizeof(float)*c->max);
-      if (c->rec==NULL) { c->max = 0; return (0); }
-    }
-    if (fread(c->rec,sizeof(float),n,c->f)!=(size_t)n) return (0);
-    if (!(c->nolabel && c->rec[0]=='G')) return (n);
+    if (c->end-c->at<(long)sizeof(float)) return (0);
+    memcpy(&len,c->at,sizeof(float));
+    if (!(len>=1.0) || (gadouble)len*sizeof(float)>(gadouble)(c->end-c->at)-sizeof(float)) return (0);
+    c->rec = (const float *)c->at+1;
+    c->at += sizeof(float)*((size_t)len+1);
+    if (!(c->nolabel && c->rec[0]=='G')) return ((gaint)len);
   }
 }
 
@@ -1029,29 +1827,70 @@ gaint i;
   return (0);
 }
 
-/* Is the picture the one in the file? 0 yes, 3 yes apart from the GrADS label
-   and the time, 1 no */
+/* Is the picture the other one? */
 
-static gaint picsame (const char *name) {
+static gaint picsame (const char *other, size_t len) {
 struct piccmp c;
 gaint rc=1;
 
   c.rec = NULL;
-  c.max = 0;
-  for (c.nolabel=0; c.nolabel<2 && rc; c.nolabel++) {
-    c.f = fopen(name,"rb");
-    if (c.f==NULL) break;
+  for (c.nolabel=0; c.nolabel<2 && other; c.nolabel++) {
+    c.at = other;
+    c.end = other+len;
     rc = gxhwalk(piccompare,&c);
     if (rc==0 && picnext(&c)>0) rc = 1;
-    fclose(c.f);
-    if (rc==0) rc = c.nolabel ? 3 : 0;
-    if (rc==3) break;
+    if (rc==0) return (c.nolabel ? TRIAL_LABEL : TRIAL_SAME);
   }
-  free(c.rec);
-  return (rc==2 ? 1 : rc);
+  return (TRIAL_OTHER);
 }
 
-static gaint picput (void *ctx, const float *rec, gaint n) {
+/* Most of those that are not show it soon. Look while it is being drawn, each
+   time twice as much has been. That goes wrong when something later still
+   changes what is drawn already, as set background does, or a colour that was
+   there before the picture. So look at the picture with all of its commands
+   first, before those that could do that as well (which is 2 then). If it seems
+   to be another one, though it turns out the same, there is no looking ahead. */
+
+static struct piccmp ahead;
+static gaint aheadnext=100;
+static gaint aheadwhich=0;
+static gaint aheadblind=0;
+
+static gaint piclook (void) {
+struct piccmp c=ahead;
+  if (gxhdouble()) return (aheadnext);             /* a frame that does not stay */
+  if (!aheadblind && gxhwalk(piccompare,&c)==2) {
+    if (aheadwhich==1) _exit(TRIAL_OTHER);
+    aheadblind = 1;
+  }
+  aheadnext *= 2;
+  return (aheadnext);
+}
+
+static void piclookbefore (const char *cmd) {
+struct piccmp c=ahead;
+char w[2][24];
+gaint i;
+  for (i=0; i<2; i++) picword(cmd,i,w[i],sizeof(w[i]));
+  if (!strcmp(w[0],"set") ? !picisin(w[1],"rgb lwid tile font hershey background display") :
+      picisin(w[0],"d display draw define q query open sdfopen xdfopen bpopen close undefine modify coll collect "
+                   "c clear cc x swap reset")) return;
+  if (!aheadblind && !gxhdouble() && gxhwalk(piccompare,&c)==2) aheadblind = 1;
+}
+
+/* Add one file to the end of another */
+
+static void picappend (const char *name, FILE *from) {
+char part[65536];
+size_t n;
+FILE *f=fopen(name,"ab");
+  if (f==NULL) return;
+  rewind(from);
+  while ((n=fread(part,1,sizeof(part),from))>0) if (fwrite(part,1,n,f)!=n) break;
+  fclose(f);
+}
+
+static gaint picputrec (void *ctx, const float *rec, gaint n) {
 float len=(float)n;
   return (fwrite(&len,sizeof(float),1,(FILE *)ctx)!=1 ||
           fwrite(rec,sizeof(float),n,(FILE *)ctx)!=(size_t)n);
@@ -1063,36 +1902,71 @@ static gaint picsave (const char *name) {
 FILE *f=fopen(name,"wb");
 gaint rc;
   if (f==NULL) return (1);
-  rc = gxhwalk(picput,f);
+  rc = gxhwalk(picputrec,f);
   if (fclose(f)) rc = 1;
   return (rc);
 }
 
 /* A trial: run the commands in a file and compare the picture. The file has
-   the name of the picture to compare with, that of a file to write this one to
-   (or nothing), and the commands. The answer is the exit status, as picsame
-   gives it. */
+   the name of the picture to compare with; that of a file to write this one to,
+   or nothing; the seconds that a calculation may take, and whether to look
+   while it draws; and the commands. The answer is the exit status. What was
+   calculated for the picture is in the file calc in the same directory, and in
+   the one named as the picture to compare with, with .calc after it. If there
+   was no limit to the calculations and the picture is the same, those that
+   this trial had to make are added to it, for the others. */
 
 gaint gapicreplay (const char *file, struct gacmn *pcm) {
-char *line=NULL,target[4096],save[4096];
-size_t size=0;
-FILE *f;
+char *line=NULL,target[4096],save[4096],name[4200],*other;
+size_t size=0,len;
+gaint look=0,i,rc;
+const struct piccalc *rec;
+struct gadefn *pdf;
+FILE *f,*out;
 
   replaying = 1;
   gxhundoset(0);
   f = fopen(file,"r");
-  if (f==NULL) return (2);
-  if (fgets(target,sizeof(target),f)==NULL || fgets(save,sizeof(save),f)==NULL) { fclose(f); return (2); }
+  if (f==NULL) return (TRIAL_FAILED);
+  if (fgets(target,sizeof(target),f)==NULL || fgets(save,sizeof(save),f)==NULL ||
+      gagetline(f,&line,&size)<0 || sscanf(line,"%lg %d",&longest,&look)!=2) { fclose(f); return (TRIAL_FAILED); }
   target[strcspn(target,"\n")] = '\0';
   save[strcspn(save,"\n")] = '\0';
+  storing = longest>1.0e29;
+  strcpy(name,file);
+  if (strrchr(name,'/')) strcpy(strrchr(name,'/')+1,"calc");
+  picknown(name);
+  snprintf(name,sizeof(name),"%s.calc",*save ? save : target);
+  if (!*save) picknown(name);
+  other = picread(target,&len);
+  aheadwhich = other ? look : 0;
+  if (aheadwhich) {
+    ahead.at = other;
+    ahead.end = other+len;
+    gxhwatch(piclook,aheadnext);
+  }
+  out = storing ? tmpfile() : NULL;
   while (gagetline(f,&line,&size)>=0) {
     pcm->sig = 0;
+    if (aheadwhich==2) piclookbefore(line);
     gacmd(line,pcm,0);
+    for (i=0; i<2; i++) {                          /* what it had to calculate */
+      rec = (const struct piccalc *)calcs[i];
+      if (rec && out && rec->kind==CALC_DISPLAY) fwrite(rec,1,rec->len,out);
+      if (rec && out && rec->kind==CALC_DEFINE) {
+        for (pdf=pcm->pdf1; pdf && picvalues(rec,pdf->abbrv,pcm)!=pdf; pdf=pdf->pforw) ;
+        picwritedef(out,rec,pdf);
+      }
+      picunkeep(&calcs[i]);
+    }
   }
+  gxhwatch(NULL,0);
   free(line);
   fclose(f);
-  if (*save && picsave(save)) return (1);          /* no picture */
-  return (picsame(target));
+  if (*save && picsave(save)) return (TRIAL_OTHER);          /* no picture */
+  rc = picsame(other,len);
+  if (out && ftell(out)>0 && (rc==TRIAL_SAME || rc==TRIAL_LABEL)) picappend(name,out);
+  return (rc+(aheadblind ? TRIAL_BLIND : 0));
 }
 
 /* ---- the trials: here ---- */
@@ -1101,10 +1975,12 @@ FILE *f;
 
 #define PICWAYS 8                /* most trials at a time */
 
+#define PICLONG 0.3              /* seconds that a calculation may take in most trials */
+
 struct pictrial {
   pid_t pid;
   gaint what;                   /* what it tries to do without */
-  gaint status;                 /* the exit status, -1 while running, -2 cut short */
+  gaint status;                 /* TRIAL_..., -1 while running, -2 cut short */
   gadouble rss;                 /* memory it took, bytes */
 };
 
@@ -1115,9 +1991,14 @@ struct pictry {                 /* everything about the trials for one picture *
   const char *target;           /* name of the picture to compare with */
   char page[32];                /* start-up option for the page, or its shape */
   struct gacmn *pcm;
-  gadouble until;               /* when to stop */
+  gadouble until;               /* when to stop, */
+  gadouble dearuntil;           /* and with those that calculate for long */
+  gadouble longest;             /* seconds that a calculation may take */
+  gaint look;                   /* 1: a trial ends when it sees that the picture is another one, */
+                                /* 2: it finds out whether that works */
   gaint threads;
   gaint cut;                    /* it was time, or Ctrl-C */
+  gaint done;                   /* trials so far, for the progress line */
 };
 
 static gadouble picclock (void) {
@@ -1138,7 +2019,7 @@ gaint i,k=0;
   snprintf(name,sizeof(name),"%s/list%d",t->dir,(int)slot);
   f = fopen(name,"w");
   if (f==NULL) return;
-  fprintf(f,"%s\n%s\n",t->target,save ? save : "");
+  fprintf(f,"%s\n%s\n%g %d\n",t->target,save ? save : "",t->longest,(int)t->look);
   for (i=0; i<t->n; i++)
     if (t->line[i].keep && !t->line[i].without) fprintf(f,"%s\n",t->line[i].cmd);
   if (fclose(f)) return;
@@ -1167,13 +2048,14 @@ pid_t pid;
       if (trial[i].status!=-1) continue;
       pid = wait4(trial[i].pid,&st,WNOHANG,&use);
       if (pid==0 || (pid<0 && errno==EINTR)) { running = 1; continue; }
-      trial[i].status = pid>0 && WIFEXITED(st) ? WEXITSTATUS(st) : 2;
+      trial[i].status = pid>0 && WIFEXITED(st) ? WEXITSTATUS(st) : TRIAL_FAILED;
 #ifdef __APPLE__
       trial[i].rss = (gadouble)use.ru_maxrss;
 #else
       trial[i].rss = (gadouble)use.ru_maxrss*1024.0;
 #endif
       any = 1;
+      gaprogstep(++t->done);
     }
     if (any || !running) return (0);
     if (gaqsig() || picclock()>t->until) break;
@@ -1191,33 +2073,34 @@ pid_t pid;
 }
 
 /* Try the picture without several lines at once. The same picture: they are
-   out. If not, and halves is set, try halves of them. */
+   out. If not, and halves is set, try halves of them. Returns what the trial of
+   all of them said. */
 
 static gaint picwithout (struct pictry *t, const gaint *group, gaint n, gaint halves) {
 struct pictrial trial;
 gaint i;
 
-  if (n<1 || t->cut) return (0);
+  if (n<1 || t->cut) return (-2);
   for (i=0; i<n; i++) t->line[group[i]].without = 1;
   picstart(t,0,NULL,t->threads,&trial);
   for (i=0; i<n; i++) t->line[group[i]].without = 0;
   picwait(t,&trial,1);
-  if (trial.status==0) for (i=0; i<n; i++) t->line[group[i]].keep = 0;
+  if (trial.status==TRIAL_SAME) for (i=0; i<n; i++) t->line[group[i]].keep = 0;
   else if (halves && n>1) {
     picwithout(t,group,n/2,1);
     picwithout(t,group+n/2,n-n/2,1);
   }
-  return (trial.status==0);
+  return (trial.status);
 }
 
 /* Try to do without each of n lines, several at a time, as long as there is
-   time. told: 1 if the picture was another one, 2 the same, 0 not tried. */
+   time. told is what the trials said, or -2 for one that was not made. */
 
-static void picmany (struct pictry *t, gaint ways, const gaint *lines, gaint n, char *told) {
+static void picmany (struct pictry *t, gaint ways, const gaint *lines, gaint n, gaint *told) {
 struct pictrial trial[PICWAYS];
 gaint i,next=0,busy=0;
 
-  memset(told,0,n);
+  for (i=0; i<n; i++) told[i] = -2;
   for (i=0; i<ways; i++) trial[i].status = -2;
   for (;;) {
     for (i=0; i<ways && next<n && picclock()<t->until; i++) {
@@ -1231,7 +2114,7 @@ gaint i,next=0,busy=0;
     }
     if (busy==0 || picwait(t,trial,ways)) break;
     for (i=0; i<ways; i++) if (trial[i].status>=0) {
-      told[trial[i].what] = trial[i].status ? 1 : 2;
+      told[trial[i].what] = trial[i].status;
       trial[i].status = -2;
       busy--;
     }
@@ -1255,7 +2138,7 @@ gaint i,j,n,m;
   }
   if (m<2 || n==m) return (0);
   for (i=0; i<m && !t->cut; i++) {                 /* the first in the group stays */
-    if (picwithout(t,group+1,n-1,0)) return (1);
+    if (picwithout(t,group+1,n-1,0)==TRIAL_SAME) return (1);
     j = group[0];
     if (i+1<m) { group[0] = group[i+1]; group[i+1] = j; }
   }
@@ -1264,43 +2147,65 @@ gaint i,j,n,m;
 
 /* Leave out every line that makes no difference. Each is tried by itself, and
    those that seem superfluous then go together. As that can make others
-   superfluous, repeat until nothing goes. Returns how many of the lines left
-   there was no time to try. */
+   superfluous, repeat until nothing goes. A line without which something has to
+   be calculated anew, and that takes long, is tried last, if there is time: most
+   is how long the calculations of the picture took. Such a line is not tried
+   twice. Sets left to how many there was no time for otherwise, and dear to how
+   many of these. */
 
-static gaint picreduce (struct pictry *t, gaint ways) {
-gaint *lines,*group,i,n,m,left;
-char *told;
+static void picreduce (struct pictry *t, gaint ways, gadouble most, gaint *left, gaint *dear) {
+gaint *lines,*group,*told,*settled,i,n,m,rc,gone;
 
-  for (i=left=0; i<t->n; i++) if (!t->line[i].fixed) left++;
+  for (i=n=0; i<t->n; i++) if (!t->line[i].fixed) n++;
+  *left = n;
+  *dear = 0;
   lines = (gaint *)malloc(sizeof(gaint)*(t->n+1));
   group = (gaint *)malloc(sizeof(gaint)*(t->n+1));
-  told = (char *)malloc(t->n+1);
-  while (lines && group && told) {
-    for (i=m=0; i<t->n; i++) if (t->line[i].keep && !t->line[i].fixed) lines[m++] = i;
+  told = (gaint *)malloc(sizeof(gaint)*(t->n+1));
+  settled = (gaint *)calloc(t->n+1,sizeof(gaint));
+  gaprogtotal(2+2*n);
+  while (lines && group && told && settled) {
+    for (i=m=0; i<t->n; i++) if (t->line[i].keep && !t->line[i].fixed && !settled[i]) lines[m++] = i;
+    t->longest = PICLONG;
     picmany(t,ways,lines,m,told);
-    for (i=n=left=0; i<m; i++) {
-      if (told[i]==2) group[n++] = lines[i];
-      if (told[i]==0) left++;
+    for (i=n=*left=0; i<m; i++) {
+      if (told[i]==TRIAL_SAME) group[n++] = lines[i];
+      if (told[i]==-2) (*left)++;
     }
-    if (left && !gaqsig()) {                       /* time's up, but these must still be tried together */
+    if (gaqsig()) break;
+    if (*left) {                                   /* time's up, but these must still be tried together */
       t->cut = 0;
-      t->until = picclock()+5.0;
+      t->until = picclock()+3.0;
     }
+    t->longest = 1.0e30;
     picwithout(t,group,n,1);
-    if (left || t->cut) break;
-    if (n==0 && !piconefile(t,group)) break;
+    gone = n;
+    for (i=0; i<m && !t->cut; i++) {
+      if (told[i]!=TRIAL_DEAR) continue;
+      rc = -2;
+      if (*left==0 && picclock()+most*1.3<t->dearuntil) rc = picwithout(t,&lines[i],1,0);
+      if (rc==TRIAL_SAME) { gone++; continue; }
+      settled[lines[i]] = 1;                       /* needed, or there is no telling */
+      if (rc<0) {
+        t->line[lines[i]].dear = 1;
+        (*dear)++;
+      }
+    }
+    if (*left || t->cut) break;
+    if (gone==0 && !piconefile(t,group)) break;
   }
   free(lines);
   free(group);
   free(told);
-  return (left);
+  free(settled);
 }
 
 #endif   /* PIC_TRIALS */
 
 /* ---- putting it together ---- */
 
-#define PICSECONDS 20.0          /* how long to try, unless told */
+#define PICSECONDS 10.0          /* how long to try, unless told, */
+#define PICDEAR 3.0              /* and for commands that mean to read the data and calculate again */
 
 enum { PICT_UNTRIED=1,          /* not tried, as asked, or it was not possible */
        PICT_SLOW,               /* no time to draw it anew */
@@ -1316,24 +2221,31 @@ static struct picresult {
   gaint how;                    /* PICT_... */
   gaint label;                  /* the same but for the GrADS label */
   gaint left;                   /* lines there was no time to try */
+  gaint dear;                   /* lines not tried, as it would mean to calculate for long: */
+  gadouble most;                /* so many seconds. These are: */
+  char which[200];
+  char anim[100];               /* the animation that it is the last frame of */
   gadouble seconds;             /* it was given */
   gaint gen,num;                /* the picture it is for */
   gadouble words;
 } result;
 
 /* Find the commands, into result. Returns 1, with a message, if there are
-   none to give. */
+   none to give, and also when it was interrupted. given: the user said how many
+   seconds, and does not mind waiting. */
 
-static gaint piccommands (struct gacmn *pcm, gadouble seconds) {
+static gaint piccommands (struct gacmn *pcm, gadouble seconds, gaint given) {
 struct picline *line=NULL;
-gaint gen,i,n;
+struct piccall *c;
+gaint gen,i,j,n;
 gadouble words;
+char anim[24];
 #if PIC_TRIALS
 struct pictry t;
 struct pictrial trial;
 const char *tmp;
-char screen[1100],base[1100];
-gadouble t0,mem;
+char screen[1100],base[1100],name[1200];
+gadouble t0,mem,dear;
 gaint form,ways,lv;
 #endif
 
@@ -1348,7 +2260,7 @@ gaint form,ways,lv;
   }
   gxhplace(&words);
   if (result.n && result.gen==gen && result.num==picnum && result.words==words &&
-      (result.seconds>=seconds || (result.how>=PICT_OTHER && result.left==0))) return (0);
+      (result.seconds>=seconds || (result.how>=PICT_OTHER && result.left==0 && result.dear==0))) return (0);
   for (i=0; i<result.n; i++) free(result.cmd[i]);
   free(result.cmd);
   memset(&result,0,sizeof(result));
@@ -1359,11 +2271,21 @@ gaint form,ways,lv;
     return (1);
   }
   result.how = PICT_UNTRIED;
+  for (i=all.n-1; i>=0 && !(all.e[i]->kind==PIC_DRAW && all.e[i]->gen==gen); i--) ;
+  for (c=i>=0 ? all.e[i]->call : NULL; c && c->up; c=c->up) ;
+  if (c && (c->flags & PIC_LIBRARY)) {
+    picword(c->cmd,0,anim,sizeof(anim));
+    if (!strcmp(anim,"animate") && !strstr(c->cmd," -gs ")) snprintf(result.anim,sizeof(result.anim),"%s",c->cmd);
+  }
 #if PIC_TRIALS
   tmp = getenv("TMPDIR");
   if (tmp==NULL || *tmp!='/' || strlen(tmp)>900) tmp = "/tmp";
   snprintf(t.dir,sizeof(t.dir),"%s/grads-commands-XXXXXX",tmp);
-  if (seconds>0.0 && mkdtemp(t.dir)!=NULL) {
+  picwritedata(NULL,gen,pcm,&dear,&result.most);
+  if (seconds>0.0 && dear>seconds) result.how = PICT_SLOW;     /* there is no time to draw it even once */
+  else if (seconds>0.0 && mkdtemp(t.dir)!=NULL) {
+    snprintf(name,sizeof(name),"%s/calc",t.dir);
+    picwritedata(name,gen,pcm,&dear,&result.most);
     snprintf(screen,sizeof(screen),"%s/screen",t.dir);
     snprintf(base,sizeof(base),"%s/base",t.dir);
     if (pcm->pxsize==11.0 && pcm->pysize==8.5) snprintf(t.page,sizeof(t.page),"-bl");
@@ -1373,8 +2295,11 @@ gaint form,ways,lv;
     t.target = screen;
     t.threads = ga_omp_get_threads();
     t.cut = 0;
+    t.done = 0;
+    t.longest = 1.0e30;
     t0 = picclock();
     t.until = t0+seconds;
+    t.dearuntil = given ? t.until : t0+PICDEAR;
     lv = gaprogbeg("commands",0);
     /* First as they are. When that is not the picture, a script may depend on
        something it does not get this way, or something else played a part: be
@@ -1389,14 +2314,17 @@ gaint form,ways,lv;
       }
       t.line = line;
       t.n = n;
+      t.look = form&4 ? 0 : 2;                     /* that one draws in more than one frame */
       picstart(&t,0,base,t.threads,&trial);
       if (trial.status!=-1) break;                 /* this GrADS can't start another one */
       picwait(&t,&trial,1);
       if (t.cut) { result.how = gaqsig() ? PICT_UNTRIED : PICT_SLOW; break; }
       result.how = PICT_OTHER;
-      if (trial.status==0 || (trial.status==3 && !(form&2))) {
+      if (t.look) t.look = trial.status<TRIAL_BLIND;
+      trial.status %= TRIAL_BLIND;
+      if (trial.status==TRIAL_SAME || (trial.status==TRIAL_LABEL && !(form&2))) {
         result.how = PICT_SAME;
-        result.label = trial.status==3;
+        result.label = trial.status==TRIAL_LABEL;
         break;
       }
     }
@@ -1405,24 +2333,27 @@ gaint form,ways,lv;
          display without output had taken away is back in it. */
       t.target = base;
       ways = t.threads<PICWAYS ? t.threads : PICWAYS;
-      if (picclock()-t0>2.0 && ways>2) ways = 2;
       mem = ga_available_memory();
       while (ways>1 && trial.rss*ways>mem/3.0) ways--;
-      result.left = picreduce(&t,ways);
+      picreduce(&t,ways,result.most,&result.left,&result.dear);
     } else if (form) {                             /* give the plain list then */
       free(line);
       line = NULL;
       n = piclisting(gen,0,&line);
     }
     gaprogend(lv);
+    unlink(name);
     unlink(screen);
     unlink(base);
+    snprintf(name,sizeof(name),"%s.calc",base);
+    unlink(name);
     for (i=0; i<PICWAYS; i++) {
       snprintf(base,sizeof(base),"%s/list%d",t.dir,(int)i);
       unlink(base);
     }
     rmdir(t.dir);
   }
+  if (gacut()) { free(line); return (1); }
 #endif
 
   result.cmd = (char **)calloc(n>0 ? n : 1,sizeof(char *));
@@ -1434,6 +2365,9 @@ gaint form,ways,lv;
   for (i=0; i<n; i++) if (line[i].keep) {
     result.cmd[result.n] = piccopy(line[i].cmd,strlen(line[i].cmd));
     if (result.cmd[result.n]) result.n++;
+    j = (gaint)strlen(result.which);
+    if (line[i].dear && j+strlen(line[i].cmd)+4<sizeof(result.which))
+      snprintf(result.which+j,sizeof(result.which)-j,"%s%s",j ? ", " : "",line[i].cmd);
   }
   free(line);
   result.seconds = seconds;
@@ -1443,15 +2377,31 @@ gaint form,ways,lv;
   return (0);
 }
 
+/* Seconds that should do to try the rest */
+
+static gadouble picenough (void) {
+gadouble s = result.seconds*3.0;
+  if (s<30.0) s = 30.0;
+  if (s<result.most*(result.dear+2)*1.5) s = result.most*(result.dear+2)*1.5;
+  return (ceil(s/30.0)*30.0);
+}
+
 /* What there is to say about the list: comments, as in a script. A script that
    reads them, or that they are written to, only gets what is amiss. */
 
 static void picremark (gaint script, char *msg, size_t size) {
-const char *more="* (\"q commands 120\" takes up to 120 seconds for it.)\n";
+char more[120];
+size_t n;
+  snprintf(more,sizeof(more),"* (\"q commands %d\" takes up to %d seconds for it.)\n",
+           (int)picenough(),(int)picenough());
   msg[0] = '\0';
   if (result.how==PICT_SAME && result.left)
     snprintf(msg,size,"* These draw the same picture%s. There was no time to try doing without %d of them.\n%s",
              result.label ? ", but for the GrADS label" : "",(int)result.left,more);
+  else if (result.how==PICT_SAME && result.dear)
+    snprintf(msg,size,"* These draw the same picture%s. This may not be needed, but to try\n"
+                      "* means to read the data and calculate again: %s\n%s",
+             result.label ? ", but for the GrADS label" : "",result.which,more);
   else if (result.how==PICT_SAME && result.label)
     snprintf(msg,size,"* These draw the same picture, but for the GrADS label in the corner.\n");
   else if (result.how==PICT_SAME && !script)
@@ -1464,12 +2414,16 @@ const char *more="* (\"q commands 120\" takes up to 120 seconds for it.)\n";
   else if (result.how==PICT_OTHER)
     snprintf(msg,size,"* In a new GrADS these did not draw quite the same picture: something else played\n"
                       "* a part, or a data file has changed.\n");
+  n = strlen(msg);
+  if (result.anim[0] && !script)
+    snprintf(msg+n,size-n,"* It is the last one of the animation. For a script with all of them in a loop:\n"
+                          "* %s -gs name\n",result.anim);
 }
 
 /* q commands <quick | seconds> */
 
 gaint gapicquery (const char *arg, struct gacmn *pcm) {
-char w[24],msg[512],*end,*text;
+char w[24],msg[1024],*end,*text;
 gadouble seconds=PICSECONDS;
 size_t len;
 gaint i;
@@ -1483,7 +2437,7 @@ gaint i;
       return (1);
     }
   }
-  if (piccommands(pcm,seconds)) return (0);        /* it has said why there are none */
+  if (piccommands(pcm,seconds,*w!='\0')) return (0);        /* it has said why there are none */
   for (i=0; i<result.n; i++) {
     len = strlen(result.cmd[i]);
     text = piccopy(result.cmd[i],len+1);           /* with room for the line end */
@@ -1533,7 +2487,10 @@ gaint i;
       return (1);
     }
   }
-  if (piccommands(pcm,PICSECONDS)) return (1);
+  if (piccommands(pcm,PICSECONDS,0)) {
+    if (gacut()) gacutfile((char *)name,0);
+    return (1);
+  }
   f = fopen(name,"w");
   if (f==NULL) {
     gaprnt(0,"GXPRINT error: output error\n");

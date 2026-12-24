@@ -753,6 +753,7 @@ struct gadefn {
   struct gadefn *pforw;        /* Linked list pointer                  */
   struct gafile *pfi;          /* File Structure containing the data   */
   char abbrv[20];              /* Abbreviation assigned to this        */
+  unsigned long long id[2];    /* What it was calculated from, 0 if unknown (gapict.c) */
 };
 
 /* Stack to evaluate the expression.  The stack consists of an
@@ -937,7 +938,10 @@ gaint gaprogbeg (const char *, gaint);
 void gaprogtotal (gaint);
 void gaprogstep (gaint);
 void gaprogpulse (void);
-void gaprogahead (gaint);
+void gaprogahead (gaint, gaint);
+void gaprogpart (gaint, gaint);
+gaint gaprogseen (void);
+void gaprogprobe (gadouble (*)(void *), void *, gaint);
 void gaprogcommand (const char *);
 void gaprogend (gaint);
 void gaprogpause (void);

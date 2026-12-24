@@ -42,6 +42,7 @@ LAUNCHER, BUILD = sys.argv[1:3]
 ROOT = Path(sys.argv[3])
 PROMPT = b'ga-> '
 PARTIAL = 'Interrupted: the picture is not complete; undo takes it back, c clears it'
+FRAMES = 'Interrupted; undo takes back what was drawn, c clears it'
 NX, NY = 1200, 600                 # large enough for a picture to take a while
 
 
@@ -222,14 +223,14 @@ class Interrupted(unittest.TestCase):
     def test_animation(self):
         grads = self.start('open many.ctl', 'set timelab off', 'd a', 'printim plain.png x600 y450', 'set t 3', 'd b',
                            'printim more.png x600 y450', 'c', 'set t 1 500', 'd a')
-        self.assertRegex(self.stops('d a', ['c']), r'\n(\^C)?Interrupted\n')
+        self.stops('d a', ['c'], FRAMES)
         # the next picture has its contour labels
         for line in 'c', 'set timelab off', 'set t 1', 'd a', 'printim after.png x600 y450':
             grads.do(line)
         self.assertEqual(pixels('after.png'), pixels('plain.png'))
         # a script with double buffering leaves its last frame as the page, and one can draw on it
         grads.do('run buffered.gs')
-        self.assertRegex(self.stops('run buffered.gs', ['c']), r'\n(\^C)?Interrupted\n')
+        self.stops('run buffered.gs', ['c'], FRAMES)
         for line in 'printim one.png x600 y450', 'draw recf 1 1 3 3', 'printim two.png x600 y450', 'undo', \
                     'printim three.png x600 y450':
             grads.do(line)
@@ -238,6 +239,35 @@ class Interrupted(unittest.TestCase):
         for line in 'c', 'set timelab off', 'set t 1', 'd a', 'set t 3', 'd b', 'printim after.png x600 y450':
             grads.do(line)
         self.assertEqual(pixels('after.png'), pixels('more.png'))
+
+    def test_animation_script(self):
+        """The one of the library, also while it waits between frames. Undo goes back to the picture before."""
+        grads = self.start('open many.ctl', 'set t 7', 'set gxout shaded', 'd a', 'printim before.png x600 y450',
+                           'animate 1 500')
+        for options in '1 500', '1 3 -sec 5':
+            if '-sec' in options:
+                self.assertLess(grads.cut('animate '+options, 1.5) or 0, 1.5, options)
+            else:
+                self.stops('animate '+options, ['undo'], FRAMES)
+            self.assertIn(FRAMES, grads.text())
+            self.assertIn('Undid 1 step', grads.do('undo'))
+            grads.do('printim after.png x600 y450')
+            self.assertEqual(pixels('after.png'), pixels('before.png'), options)
+            self.assertIn('T = 7', grads.do('q dims'))
+
+    def test_commands_of_picture(self):
+        """q commands prints no list then, and gxprint makes no script."""
+        # the list of a picture is kept, so each time another one is drawn
+        picture = ['c', 'set timelab off', 'set gxout shaded', 'd a*2+b', 'set gxout contour', 'set cthick 9', 'd a']
+        grads = self.start('open large.ctl', 'set mpdraw off', 'set lon 0 120', 'set lat -30 30', *picture, 'q commands')
+        said = self.stops('q commands', picture)
+        self.assertNotIn('open large.ctl', said)
+        for line in [*picture, 'gxprint listed.gs']:
+            grads.do(line)
+        (ROOT/'listed.gs').unlink()
+        self.stops('gxprint listed.gs', picture, says='Interrupted: listed.gs was not made')
+        self.assertFalse((ROOT/'listed.gs').exists())
+        self.assertIn('open large.ctl', grads.do('q commands'))
 
     def test_sections(self):
         """The pieces that long sections of NetCDF files are written and read in make a whole."""
@@ -299,4 +329,4 @@ class Interrupted(unittest.TestCase):
 unittest.main(argv=['check.py'], verbosity=0)
 PY
 python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root"
-printf 'Ctrl-C checks passed: pictures, undo, calculations, numbers, printed files, animations, scripts, NetCDF sections, shapefiles\n'
+printf 'Ctrl-C checks passed: pictures, undo, calculations, numbers, printed files, animations, lists of commands, scripts, NetCDF sections, shapefiles\n'

@@ -15,10 +15,13 @@
 *                          it they are those of the picture you drew
 *   -sec 0.5               wait so long after each frame
 *   -png name              also write the frames, as name001.png, name002.png, ...
+*   -gs name               do not show it, but write a script that does, name.gs,
+*                          with a while loop to change as you like
 *
 * It repeats the commands behind the picture (q commands) for each time and shows
 * a frame when all of it is drawn. The time is in the lower right corner. The
-* last frame stays as the picture. Ctrl-C stops on the way.
+* last frame stays as the picture. Ctrl-C stops on the way, and undo brings the
+* picture from before the animation back.
 *
 * set t 1 last and then d does this for one variable; with two, each would run
 * through all the times by itself.
@@ -31,6 +34,7 @@ function main(args)
   free = 0
   sec = 0
   png = ''
+  gs = ''
   i = 1
   k = 0
   wrong = 0
@@ -53,6 +57,11 @@ function main(args)
       png = subwrd(args,i)
       if (png = '' | substr(png,1,1) = '-'); wrong = 1; endif
     else
+    if (w = '-gs')
+      i = i + 1
+      gs = subwrd(args,i)
+      if (gs = '' | substr(gs,1,1) = '-'); wrong = 1; endif
+    else
     if ((valnum(w) = 1 | w = 'last') & k < 3)
       k = k + 1
       num.k = w
@@ -63,11 +72,12 @@ function main(args)
     endif
     endif
     endif
+    endif
     i = i + 1
   endwhile
   if (wrong)
-    say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds> <-png name>'
-    say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20'
+    say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds> <-png name> <-gs name>'
+    say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20    animate -gs movie'
     return
   endif
   size = dimsize(dim)
@@ -84,10 +94,11 @@ function main(args)
 
 * The commands behind the picture. Opening files and clearing is done, and the
 * time that an animation before this one wrote is not wanted again.
-  'q commands 10'
+  'q commands'
   list = result
   world = other(dim)
   _clock = 1
+  _opens = 0
   again = 0
   n = 0
   at = 0
@@ -99,13 +110,24 @@ function main(args)
   i = 1
   while (sublin(list,i) != '')
     line = sublin(list,i)
+    if (subwrd(line,1) = 'draw' & subwrd(line,4) = '0.0801'); again = 1; endif
+    i = i + 1
+  endwhile
+  i = 1
+  while (sublin(list,i) != '')
+    line = sublin(list,i)
     i = i + 1
     w = subwrd(line,1)
-    if (w = 'draw' & subwrd(line,4) = '0.0801')
-      again = 1
-      w = '*'
+    if (again = 1)
+      if (w = 'draw' & subwrd(line,4) = '0.0801'); w = '*'; endif
+      if (line = 'set timelab off' | line = 'set string 1 br 4 0' | line = 'set strsiz 0.12 0.13'); w = '*'; endif
     endif
     if (line = 'set grads off' | line = 'set timelab off'); _clock = 0; endif
+    if (w = 'open' | w = 'sdfopen' | w = 'xdfopen' | w = 'bpopen' | w = 'close')
+      _opens = _opens + 1
+      k = _opens
+      _open.k = line
+    endif
     if (skipped(w) = 0)
       n = n + 1
       _cmd.n = line
@@ -156,7 +178,19 @@ function main(args)
       if (kind.i != ''); rc = levels(i,kind.i); endif
       i = i + 1
     endwhile
-    'set dbuff on'
+    if (gs = ''); 'set dbuff on'; endif
+  endif
+  if (gs != '')
+    rc = script(n,at,dim,first,last,step,sec,png,gs)
+    if (shaded > 1 | lines > 1)
+      'set dbuff off'
+      i = 1
+      while (i <= n)
+        _cmd.i
+        i = i + 1
+      endwhile
+    endif
+    return
   endif
 
   frame = 0
@@ -175,6 +209,12 @@ function main(args)
   'set dbuff off'
   rc = draw(n,at,dim,stay)
   if (_clock = 1); 'set timelab on'; endif
+* and strings are drawn as before
+  i = 1
+  while (i <= n)
+    if (subwrd(_cmd.i,1) = 'set' & (subwrd(_cmd.i,2) = 'string' | subwrd(_cmd.i,2) = 'strsiz')); _cmd.i; endif
+    i = i + 1
+  endwhile
 return
 
 * One frame: all the commands, with the time in place of the one in the picture
@@ -213,6 +253,126 @@ function draw(n,at,dim,now)
 * back to what they are when GrADS starts
   'set string 1 bl 3 0'
   'set strsiz 0.1 0.12'
+return 0
+
+* A script that does the same: the picture is a function in it, called in a loop
+function script(n,at,dim,first,last,step,sec,png,file)
+  if (substr(file,math_strlen(file)-2,3) != '.gs'); file = file'.gs'; endif
+  mark = '* Written by GrADS (animate)'
+  old = read(file)
+  if (sublin(old,1) != 1); rc = close(file); endif
+  if (sublin(old,1) != 1 & substr(sublin(old,2),1,math_strlen(mark)) != mark)
+    say 'animate: 'file' exists, and animate did not write it; give another name'
+    return 1
+  endif
+  rc = write(file,mark': a picture for each 'name(dim)'.')
+  if (sublin(rc,1) != 0)
+    say 'animate: can not write 'file
+    return 1
+  endif
+  rc = write(file,'* animate writes over this file when given its name again: keep changes under another name.')
+  rc = write(file,"'reinit'")
+  i = 1
+  while (i <= _opens)
+    rc = write(file,quoted(_open.i))
+    i = i + 1
+  endwhile
+  rc = write(file,'')
+  rc = write(file,"'set dbuff on'")
+  if (png != ''); rc = write(file,'n = 1'); endif
+  rc = write(file,dim' = 'first)
+  rc = write(file,'while ('dim' <= 'last')')
+  rc = write(file,'  rc = frame('dim')')
+  if (png != '')
+    rc = write(file,"  'gxprint "png"'math_format('%03g',n)'.png'")
+    rc = write(file,'  n = n + 1')
+  endif
+  rc = write(file,"  'swap'")
+  if (sec > 0); rc = write(file,"  '!sleep "sec"'"); endif
+  rc = write(file,'  'dim' = 'dim' + 'step)
+  rc = write(file,'endwhile')
+  rc = write(file,'')
+  rc = write(file,'* Leaving double buffering clears the page, so draw the last one to stay')
+  rc = write(file,"'set dbuff off'")
+  rc = write(file,'rc = frame('first + math_int((last-first)/step)*step')')
+  if (_clock = 1); rc = write(file,"'set timelab on'"); endif
+  rc = write(file,'return')
+  rc = write(file,'')
+  rc = write(file,'* The picture for one 'name(dim))
+  rc = write(file,'function frame('dim')')
+  setting = "  'set "dim" '"dim
+  if (at = 0); rc = write(file,setting); endif
+  if (_clock = 1); rc = write(file,"  'set timelab off'"); endif
+  i = 1
+  while (i <= n)
+    if (i = at)
+      rc = write(file,setting)
+    else
+      if (_fix.i != '')
+        rc = write(file,'  'quoted(_fix.i))
+        rc = write(file,'  'quoted(_more.i))
+      endif
+      rc = write(file,'  'quoted(_cmd.i))
+    endif
+    i = i + 1
+  endwhile
+  'q gxinfo'
+  x = subwrd(sublin(result,2),4) - 0.1
+  if (dim = 't')
+    rc = write(file,"  'q time'")
+    rc = write(file,'  label = subwrd(result,3)')
+  else
+    if (dim = 'e')
+      rc = write(file,"  label = 'E = 'e")
+    else
+      k = 1 + (dim = 'x') + 2 * (dim = 'y') + 3 * (dim = 'z')
+      rc = write(file,"  'q dims'")
+      rc = write(file,'  line = sublin(result,'k')')
+      rc = write(file,"  label = subwrd(line,4)' = 'subwrd(line,6)")
+    endif
+  endif
+  rc = write(file,"  'set string 1 br 4 0'")
+  rc = write(file,"  'set strsiz 0.12 0.13'")
+  rc = write(file,"  'draw string "x" 0.0801 'label")
+  rc = write(file,"  'set string 1 bl 3 0'")
+  rc = write(file,"  'set strsiz 0.1 0.12'")
+  rc = write(file,'return')
+  rc = close(file)
+  say 'Created GS file 'file'; run 'file' shows the animation'
+return 0
+
+* A command as it is in a script: in quotes that it does not have itself, or in
+* pieces when it has both kinds
+function quoted(cmd)
+  one = "'"
+  two = '"'
+  out = ''
+  part = ''
+  with = one
+  k = 1
+  long = math_strlen(cmd)
+  while (k <= long)
+    c = substr(cmd,k,1)
+    if (c = with)
+      other = one
+      if (with = one); other = two; endif
+      if (hasany(part,other))
+        out = out%with%part%with
+        part = ''
+      endif
+      with = other
+    endif
+    part = part%c
+    k = k + 1
+  endwhile
+return out%with%part%with
+
+function hasany(text,c)
+  k = 1
+  while (k <= math_strlen(text))
+    if (substr(text,k,1) = c); return 1; endif
+    k = k + 1
+  endwhile
 return 0
 
 * The settings that give display command i the levels and colours just used

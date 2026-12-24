@@ -23,4 +23,17 @@ gaint gapicquery (const char *, struct gacmn *);
 gaint gapicwrite (const char *, struct gacmn *);
 gaint gapicreplay (const char *, struct gacmn *);
 gaint gapicreplaying (void);
+gaint gapicnumber (void);
+void  gapicundone (gaint, gaint);
+
+/* What displays and defines calculated, for the trials of q commands */
+struct gastat;
+struct gadefn;
+struct gafile;
+void  gapicstore (const char *, struct gastat *, struct gacmn *, gadouble);
+gaint gapicrecall (const char *, struct gastat *, struct gacmn *);
+char *gapickey (const char *, struct gastat *, gadouble, const gaint *);
+void  gapicdefined (const char *, const char *, struct gastat *, struct gadefn *, gadouble);
+struct gafile *gapicrecalled (const char *, const char *, struct gastat *);
+void  gapicchanged (struct gadefn *, const char *);
 #endif

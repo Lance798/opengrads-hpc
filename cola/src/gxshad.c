@@ -80,7 +80,9 @@ char *p1u,*p2u,*p3u,*p4u;
      or with imbedded complex undefined regions.                     */
   imn = 1;
   imx = imax;
+  gaprogtotal(jmax);
   for (jmn=1; jmn<jmax && !gaqsig(); jmn+=3) {
+    gaprogstep(jmn-1);
     jmx = jmn+3;
     if (jmx>jmax) jmx=jmax;
     

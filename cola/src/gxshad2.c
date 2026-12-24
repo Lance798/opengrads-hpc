@@ -148,7 +148,9 @@ gaint k;
   /* Loop through the shade levels and set the color.  Skip the level
      if the color is less than zero.  */
 
+  gaprogtotal(lvs);
   for (k=0; k<lvs && !gaqsig(); k++) {
+    gaprogstep(k);
     if (*(clrs+k) < 0) continue;
     gindex = k;
     clev1 = *(vs+k);
@@ -187,7 +189,9 @@ gaint i,k,ig,jg,ijg;
   /* Loop through the shade levels and set the color.  Skip the level
      if the color is less than zero.  */
 
+  gaprogtotal(lvs);
   for (k=0; k<lvs; k++) {
+    gaprogstep(k);
     if (*(clrs+k) < 0) continue;
     clev1 = *(vs+k);
     if (k<lvs-1) clev2 = *(vs+k+1);

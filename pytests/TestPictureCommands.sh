@@ -7,8 +7,10 @@
 # replaced or that make no difference, files and variables not used, all go. A
 # helper script stays one command; other scripts are given by what they ran.
 # Finding it must not do anything over again that a script did besides
-# drawing. The script that gxprint writes has to draw the same pixels in
-# another GrADS, and animate has to repeat all of the picture for each time.
+# drawing, nor calculate again what the picture took. The script that gxprint
+# writes has to draw the same pixels in another GrADS, and animate has to
+# repeat all of the picture for each time, as does the script that it writes.
+# Undo brings back the picture from before an animation.
 set -euo pipefail
 repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build_root="${OPENGRADS_BUILD_ROOT:-$repo_root/build}"
@@ -83,10 +85,12 @@ stations('stations')
 (ROOT/'tmp').mkdir()
 
 
-def grads(*commands):
+def grads(*commands, threads=None):
     """Type the commands at the prompt; what each of them printed."""
     env = dict(os.environ, OPENGRADS_BUILD_ROOT=BUILD, OPENGRADS_COLOR='0', OPENGRADS_UPDATE_CHECK='0',
                OPENGRADS_HISTORY='0', TMPDIR=str(ROOT/'tmp'))
+    if threads:
+        env['GA_NUM_THREADS'] = str(threads)
     run = subprocess.run([LAUNCHER, '-blu', '-d', 'gxdummy', '-h', 'Cairo'],
                          input=('\n'.join(commands)+'\nquit\n').encode(), cwd=str(ROOT), env=env, timeout=120,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -143,6 +147,9 @@ class Commands(unittest.TestCase):
         self.gives(['open grid.ctl', 'set ccolor 2', 'd a', 'cc', 'd b'], ['open grid.ctl', 'set ccolor 2', 'd b'])
         self.gives(['open grid.ctl', 'set ccolor 2', 'd a', 'c', 'd b', 'undo 2'],
                    ['open grid.ctl', 'set ccolor 2', 'd a'])
+        # a clear that was undone did not happen: the next plot goes on top
+        self.gives(['open grid.ctl', 'set gxout shaded', 'd a', 'c', 'undo', 'set gxout contour', 'd b'],
+                   ['open grid.ctl', 'set gxout shaded', 'd a', 'set gxout contour', 'd b'])
 
     def test_files_and_definitions(self):
         self.gives(['open grid.ctl', 'open other.ctl', 'set dfile 2', 'd a'], ['open other.ctl', 'd a'])
@@ -220,6 +227,22 @@ class Commands(unittest.TestCase):
         self.assertIn('expected nothing, quick, or a number of seconds', out[3])
         self.assertEqual(list((ROOT/'tmp').iterdir()), [])
 
+    def test_calculates_once(self):
+        # with what the picture took at hand, trying each of the commands takes less than drawing it did
+        nx, ny = 700, 500
+        (ROOT/'wide.dat').write_bytes(struct.pack('<%df' % (nx*ny), *((n % 997)*0.01+n//nx for n in range(nx*ny))))
+        (ROOT/'wide.ctl').write_text('dset ^wide.dat\noptions little_endian\nundef -9.99e8\nxdef 700 linear 0 0.1\n'
+                                     'ydef 500 linear 0 0.1\nzdef 1 levels 1000\ntdef 1 linear 00z01jan2020 1hr\n'
+                                     'vars 1\na 0 99 a\nendvars\n')
+        clock = '!%s -c "import time; print(\'clock\', time.time())"' % sys.executable
+        commands = ['open wide.ctl', 'set mpdraw off', 'set grads off', 'set lon 1 60', 'set lat 1 40', 'set gxout shaded',
+                    'set clevs 100 200 300', 'd '+'+'.join(['sin(a)*cos(a+1)*100']*60), 'draw title slow']
+        out = grads(*commands[:7], clock, *commands[7:], clock, 'q commands', clock, threads=1)
+        times = [float(match) for match in re.findall(r'clock (\S+)', '\n'.join(out))]
+        self.assertEqual(len(times), 3)
+        self.assertIn(SAME, ' '.join(out[-2].replace('*', ' ').split()))
+        self.assertLess(times[2]-times[1], times[1]-times[0]+0.5)
+
     def test_no_picture(self):
         self.assertIn('There is no picture', grads('open grid.ctl', 'd a', 'c', 'q commands')[3])
 
@@ -272,8 +295,43 @@ class Frames(unittest.TestCase):
         self.assertIn('Lev = 850', out[15])
         self.assertIn('covers a range', out[19])
         # what is no option, or lacks its value, is told instead of handed to sleep
-        for options in '-sec', '-sec fast', '-sec -1', '-sec 1;echo', '-png', '-png -free', '-slow':
+        for options in '-sec', '-sec fast', '-sec -1', '-sec 1;echo', '-png', '-png -free', '-slow', '-gs', '-gs -free':
             self.assertIn('Usage: animate', grads('open grid.ctl', 'd a', 'animate '+options)[2], options)
+
+    def test_undo_an_animation(self):
+        before = ['open grid.ctl', 'set t 2', 'set gxout shaded', 'set clevs 0 5 10', 'd a', 'cbarn', 'set gxout contour',
+                  'set clevs 3 6', 'd b', 'draw title before', 'printim before.png x300 y225', 'q commands', 'q dims']
+        (ROOT/'frames.gs').write_text("'set dbuff on'\nt = 1\nwhile (t <= 5)\n'set t 't\n'set gxout grfill'\n'd a'\n"
+                                      "'swap'\nt = t + 1\nendwhile\n'set dbuff off'\n'set t 4'\n'd b'\n")
+        for animation in ('animate',), ('animate z 1 3 -free',), ('frames',), ('set t 1 5', 'set gxout grfill', 'd a'):
+            out = grads(*before, *animation, 'printim moved.png x300 y225', 'undo', 'printim after.png x300 y225',
+                        'q commands', 'q dims')
+            self.assertIn('Undid 1 step', out[-4], animation)
+            self.assertNotEqual(pixels('moved.png'), pixels('before.png'), animation)
+            self.assertEqual(pixels('after.png'), pixels('before.png'), animation)
+            self.assertEqual(out[-2], out[len(before)-2], animation)
+            if len(animation) == 1:                              # what was set by hand stays
+                self.assertEqual(out[-1], out[len(before)-1], animation)
+
+    def test_animation_as_a_script(self):
+        picture = ['open grid.ctl', 'set t 2', 'set gxout shaded', 'd a', 'cbarn', 'set gxout contour', 'set ccolor 2',
+                   'd b', 'draw title it\'s "both"', 'printim here.png x300 y225']
+        out = grads(*picture, 'animate -gs movie -png made', 'printim still.png x300 y225', 'animate -png shown',
+                    'q commands', 'animate -gs note')
+        self.assertIn('Created GS file movie.gs', out[10])
+        self.assertEqual(pixels('here.png'), pixels('still.png'))        # writing it draws nothing
+        self.assertIn('animate -png shown -gs name', out[13])
+        self.assertIn('animate did not write it', out[14])
+        self.assertIn('draw string 5.5 4 a note', (ROOT/'note.gs').read_text())
+        self.assertIn('while (t <= 5)', (ROOT/'movie.gs').read_text())
+        self.assertNotIn('rror', ''.join(grads('open other.ctl', 'run movie.gs')))
+        for n in range(1, 6):
+            self.assertEqual(pixels('made%03d.png' % n), pixels('shown%03d.png' % n))
+        # one more time: this file it may replace. Every other level, where the time stays
+        out = grads(*picture, 'animate z 1 3 2 -gs movie.gs', 'run movie.gs', 'q dims')
+        self.assertIn('Created GS file movie.gs', out[10])
+        self.assertIn('Lev = 700', out[12])
+        self.assertIn('T = 2', out[12])
 
 
 class Traces(unittest.TestCase):
@@ -296,4 +354,4 @@ class Traces(unittest.TestCase):
 unittest.main(argv=['check.py'], verbosity=0)
 PY
 python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root" "$repo_root/pytests"
-printf 'Picture command checks passed: shortest lists, scripts, undo, clear, files, trials without side effects, gxprint name.gs, animate\n'
+printf 'Picture command checks passed: shortest lists, scripts, undo, clear, files, trials without side effects or repeated calculations, gxprint name.gs, animate, its script, undo of animations\n'

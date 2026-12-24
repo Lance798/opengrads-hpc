@@ -2695,12 +2695,18 @@ gaint ok;
 
 static struct {
   char what[16];                   /* empty for one not worth naming */
+  gaint parts;                     /* its steps are the parts of an expression */
   gaint total, done;
-  gaint ahead;                     /* steps read already, but not done */
+  gadouble ahead;                  /* steps read already, but not done */
 } prog[PROG_LEVELS];
 static gaint progdepth=0;          /* loops running */
 static gaint progn=0;              /* of them recorded */
-static gadouble progf=0.0;         /* fraction done, never going back */
+static gadouble progf=0.0;         /* fraction done, never going back, */
+static gadouble progft=0.0;        /* and since when */
+static gaint progpart=0,progparts=1;    /* of the data of the next steps, what is read now */
+static gadouble (*progprobe)(void *)=NULL;   /* tells how much of a read has arrived */
+static void *progprobed;
+static gadouble progfrom,progspan;           /* the steps ahead that this read makes */
 static gaint progshown=0;          /* the line is on the terminal */
 static gaint progpct=-1;           /* last percentage given iTerm2 */
 static gaint progon=-1;            /* -1 not decided yet */
@@ -2951,11 +2957,13 @@ void gaprogpause (void) {
 
 static void progdraw (void) {
 struct winsize ws;
-char line[256],bar[512],el[32],left[32],label[64],count[80];
-gadouble f,t,elapsed;
-gaint i,cols,width,fill,pct,used,known;
+char line[256],bar[512],el[32],left[48],label[64],count[80];
+gadouble f,t,elapsed,rest;
+gaint i,cols,width,fill,pct,used,known,first;
 
   /* how far along, the steps inside counting as part of a step */
+  if (progprobe && progn==progdepth && progn>0)
+    prog[progn-1].ahead = progfrom + progspan*progprobe(progprobed);
   f = 0.0;
   known = 0;
   for (i=progn-1; i>=0; i--) {
@@ -2966,9 +2974,10 @@ gaint i,cols,width,fill,pct,used,known;
     if (f>1.0) f = 1.0;
   }
   /* a step may hold more than one loop: keep to the furthest so far */
-  if (f<progf) f = progf;
-  progf = f;
   t = prognow();
+  if (f<progf) f = progf;
+  if (f>progf || progft<progt0) progft = t;
+  progf = f;
   elapsed = t - progstart;
   if (elapsed < progdelay) return;
   if (progshown && t-proglast < 0.2) return;
@@ -2986,9 +2995,10 @@ gaint i,cols,width,fill,pct,used,known;
   }
   if (label[0]=='\0') snprintf(label,sizeof(label),"%s",progwhat);
   count[0] = '\0';
-  if (known && prog[0].total>0) {
-    i = prog[0].done + prog[0].ahead;
-    snprintf(count,sizeof(count),"%d/%d  ",i<prog[0].total ? i : prog[0].total,prog[0].total);
+  for (first=0; first<progn && prog[first].total<=0; first++) ;
+  if (first<progn && !prog[first].parts) {
+    i = prog[first].done + (gaint)prog[first].ahead;
+    snprintf(count,sizeof(count),"%d/%d  ",i<prog[first].total ? i : prog[first].total,prog[first].total);
   }
   used = (gaint)strlen(count);
   i = ga_time_active_workers();
@@ -3000,13 +3010,20 @@ gaint i,cols,width,fill,pct,used,known;
   progtime(el,sizeof(el),elapsed);
   if (!known) snprintf(line,sizeof(line),"  %s  %s",count,el);
   /* The first step can take longer than the others, having opened the file or
-     read ahead: no guess from too little */
-  else if (t-progt0>=1.0 && (f>=0.05 || (f>=0.005 && t-progt0>=10.0))) {
-    progtime(left,sizeof(left),(t-progt0)*(1.0-f)/f);
-    snprintf(line,sizeof(line)," %3d%%  %s  %s, about %s left",
-             (gaint)(f*100.0),count,el,left);
-  } else
-    snprintf(line,sizeof(line)," %3d%%  %s  %s",(gaint)(f*100.0),count,el);
+     read ahead: no guess from too little. Since the last step the time that is
+     left only got shorter, and there is no telling if it should be over. */
+  else {
+    left[0] = '\0';
+    if (t-progt0>=1.0 && (f>=0.05 || (f>=0.005 && t-progt0>=10.0))) {
+      rest = (progft-progt0)*(1.0-f)/f - (t-progft);
+      if (rest>=0.0) {
+        strcpy(left,", about ");
+        progtime(left+8,sizeof(left)-16,rest);
+        strcat(left," left");
+      }
+    }
+    snprintf(line,sizeof(line)," %3d%%  %s  %s%s",(gaint)(f*100.0),count,el,left);
+  }
   used = (gaint)strlen(label) + 4 + (gaint)strlen(line);
   width = cols - 1 - used;
   if (width>40) width = 40;
@@ -3043,6 +3060,9 @@ gaint i,cols,width,fill,pct,used,known;
 static void progclear (void) {
   progdepth = 0;
   progn = 0;
+  progprobe = NULL;
+  progpart = 0;
+  progparts = 1;
   progerase();
   if (progpct!=-1) {
     fflush(stdout);
@@ -3104,7 +3124,8 @@ pthread_t id;
   pthread_mutex_unlock(&proglock);
 }
 
-/* A loop of total steps starts. Returns its level, for gaprogend. */
+/* A loop of total steps starts, or the evaluation of an expression that has
+   so many parts if there is no name. Returns its level, for gaprogend. */
 
 gaint gaprogbeg (const char *what, gaint total) {
 gaint lv;
@@ -3117,7 +3138,8 @@ gaint lv;
   }
   lv = progdepth++;
   if (lv<PROG_LEVELS) {
-    snprintf(prog[lv].what,sizeof(prog[lv].what),"%s",what);
+    snprintf(prog[lv].what,sizeof(prog[lv].what),"%s",what ? what : "");
+    prog[lv].parts = what==NULL;
     prog[lv].total = total;
     prog[lv].done = 0;
     prog[lv].ahead = 0;
@@ -3127,11 +3149,17 @@ gaint lv;
   return (lv);
 }
 
-/* The innermost loop now knows how many steps it takes */
+/* The innermost loop now knows how many steps it takes. If none around it
+   did, how far those inside it came says nothing any more. */
 
 void gaprogtotal (gaint total) {
+gaint i;
   pthread_mutex_lock(&proglock);
-  if (progdepth>0 && progdepth<=PROG_LEVELS) prog[progdepth-1].total = total;
+  if (progdepth>0 && progdepth<=PROG_LEVELS) {
+    for (i=0; i<progdepth && prog[i].total<=0; i++) ;
+    if (i>=progdepth-1) progf = 0.0;
+    prog[progdepth-1].total = total;
+  }
   pthread_mutex_unlock(&proglock);
 }
 
@@ -3147,15 +3175,46 @@ void gaprogstep (gaint done) {
   pthread_mutex_unlock(&proglock);
 }
 
-/* It has the data of so many more steps. Reading them does not finish them,
-   but it is what takes the time, so it counts for how far along it is. */
+/* It has the data of so many of its next steps. Reading them does not finish
+   them, but it is what takes the time, so it counts for how far along it is. */
 
-void gaprogahead (gaint steps) {
+void gaprogahead (gaint steps, gaint of) {
   pthread_mutex_lock(&proglock);
   if (progdepth>0 && progdepth<=PROG_LEVELS) {
-    prog[progdepth-1].ahead = steps;
+    prog[progdepth-1].ahead = ((gadouble)of*progpart+steps)/progparts;
     if (progon>0) progdraw();
   }
+  pthread_mutex_unlock(&proglock);
+}
+
+/* What gaprogahead is told next is about one of several parts of the data of
+   these steps, such as one of the two fields in ave(a+b); they are read one
+   after the other. 0 of 1 for all of it. */
+
+void gaprogpart (gaint part, gaint parts) {
+  pthread_mutex_lock(&proglock);
+  progpart = part;
+  progparts = parts;
+  pthread_mutex_unlock(&proglock);
+}
+
+/* Whether anybody sees how far a command is */
+
+gaint gaprogseen (void) {
+  return (progon>0 && progwhat[0] && progwatch==1);
+}
+
+/* Data are read for so many of the next steps, by a library that does not say
+   how far it is: until this is called with NULL, arrived tells what fraction
+   of them is there. The watcher calls it from its own thread, whenever it
+   draws the line. */
+
+void gaprogprobe (gadouble (*arrived)(void *), void *data, gaint steps) {
+  pthread_mutex_lock(&proglock);
+  progprobe = arrived;
+  progprobed = data;
+  progspan = (gadouble)steps/progparts;
+  progfrom = progspan*progpart;
   pthread_mutex_unlock(&proglock);
 }
 

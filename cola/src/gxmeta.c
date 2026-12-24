@@ -72,6 +72,12 @@ static gadouble pagex, pagey;  /* Page size */
    generation and all, so the steps taken in it apply again.  A command that
    clears more than once (a script) sets aside the first frame only.
 
+   An animation is one, too. A command that turns double buffering on, or a
+   display that goes through a looping environment, sets the frame from before
+   it aside, and the frames that then come and go leave the steps alone
+   (undohold). Double buffering that lasts beyond the command is the user's:
+   then there is no way back, and the steps go (gxhundoall).
+
    Each step also carries the caller's state from before its command, which
    gxhundo hands back for the caller to put back; a step that is dropped
    instead hands it to the routine named with gxhundofn. */
@@ -83,6 +89,7 @@ struct gxhmark {
 };
 
 static gaint gxhprims (struct gxmbuf *, gaint, struct gxmbuf *);
+void gxhfrmkeep (void);
 
 struct gxhstep {
   struct gxhmark mark;         /* Where to rewind to, for a step that drew */
@@ -105,6 +112,7 @@ static gaint undopndflg = 0;         /* 1 when undopend holds a position */
 static gaint undoarm = 0;            /* The coming clear sets the frame aside */
 static struct gxhstep undoclr;       /* A frame the running command set aside */
 static gaint undoclrflg = 0;         /* 1 when undoclr holds one */
+static gaint undohold = 0;           /* The chains being reset are of an animation */
 static void (*undofree) (void *) = NULL;   /* Frees the caller's state */
 
 /* Initialize any buffering, etc. when GrADS starts up */
@@ -129,6 +137,26 @@ gaint rc;
 }
 
 
+/* Somebody wants to look at the picture while it is drawn (gapict.c): fn is
+   called when that many more things have been drawn, and returns after how
+   many it wants to be called again. */
+
+static gaint (*watchfn) (void) = NULL;
+static gaint watchleft = 0;
+#define WATCH if (watchfn && --watchleft<=0) gxhlook()
+
+void gxhwatch (gaint (*fn) (void), gaint count) {
+  watchfn = fn;
+  watchleft = count;
+}
+
+static void gxhlook (void) {
+gaint (*fn) (void) = watchfn;
+  watchfn = NULL;                       /* not while it looks */
+  watchleft = fn();
+  watchfn = fn;
+}
+
 /* Add command with 0 args to metafile buffer */
 
 void hout0 (gaint cmd) {
@@ -146,6 +174,7 @@ signed char *ch;
   *ch = (signed char)99;
   *(ch+1) = (signed char)cmd;
   mbuflast->used++;
+  WATCH;
 }
 
 /* Add a command with one small integer argument to the metafile buffer.
@@ -214,6 +243,7 @@ signed char *ch;
   mbuflast->used++;
   *(mbuflast->buff+mbuflast->used) = (float)y;
   mbuflast->used++;
+  WATCH;
 }
 
 /* Metafile buffer, command plus two integer args */
@@ -331,6 +361,7 @@ signed char *ch;
   mbuflast->used++;
   *(mbuflast->buff+mbuflast->used) = (float)yh;
   mbuflast->used++;
+  WATCH;
 }
 
 /* Add a single character to the metafile buffer, along with the font number (less
@@ -367,6 +398,7 @@ char *ucc;
   mbuflast->used++;
   *(mbuflast->buff+mbuflast->used) = (float)ang;
   mbuflast->used++;
+  WATCH;
 }
 
 /* Free a chain of buffers that a clear set aside */
@@ -423,6 +455,7 @@ struct gxmbuf *pmbuf;
 
 void gxhundoclr (void) {
 gaint i;
+  if (undohold) { undogen = ++undoseq; return; }
   for (i=0; i<undocnt; i++) gxhundodrop (undostk+i);
   undocnt = 0;
   undopndflg = 0;
@@ -430,6 +463,13 @@ gaint i;
   if (undoclrflg) gxhundodrop (&undoclr);
   undoclrflg = 0;
   undogen = ++undoseq;
+}
+
+/* The same in the middle of an animation, too */
+
+void gxhundoall (void) {
+  undohold = 0;
+  gxhundoclr();
 }
 
 /* Set how many undo steps to keep.  A count below one turns undo off and
@@ -441,7 +481,7 @@ gaint gxhundoset (gaint steps) {
 struct gxhstep *stk;
 gaint i, keep;
   if (steps<1) {
-    gxhundoclr();
+    gxhundoall();
     if (undostk) gree (undostk,"undostk");
     undostk = NULL;
     undolim = 0;
@@ -465,6 +505,7 @@ gaint i, keep;
 void gxhundomark (void) {
   undopndflg = 0;
   undoarm = 0;
+  undohold = 0;
   if (undoclrflg) gxhundodrop (&undoclr);
   undoclrflg = 0;
   if (undolim<1 || mbuferror) return;
@@ -476,10 +517,10 @@ void gxhundomark (void) {
 
 /* The clear about to happen may be undone: have it set the frame aside
    instead of resetting the chain.  Only within a command whose position was
-   noted, and not in double buffering, where frames come and go. */
+   noted, and not in the user's double buffering, where frames come and go. */
 
 void gxhundoframe (void) {
-  undoarm = (undopndflg && undolim>0 && !mbuferror && !dbmode);
+  undoarm = (undopndflg && undolim>0 && !mbuferror && !undohold);
 }
 
 /* A clear set up by gxhundoframe: keep the chain as the frame before the
@@ -514,6 +555,33 @@ struct gxmbuf *spare;
   else if (mbufget()) gxmbuferr();
 }
 
+/* Double buffering begins within a command: an animation. Set the frame aside
+   as for a clear, but an empty one as well, since a frame of the animation is
+   what will be there after it. */
+
+static void gxhundoanim (void) {
+  if (undohold || !undopndflg || undolim<1 || mbuferror) return;
+  if (!undoclrflg) {                        /* or the frame before a clear is there */
+    gxhundoaside();
+    if (!undoclrflg) {
+      undoclr.frame = 1;
+      undoclr.state = NULL;
+      undoclr.anch = NULL;
+      undoclr.last = NULL;
+      undoclr.gen = undogen;
+      undoclrflg = 1;
+    }
+  }
+  undoarm = 0;
+  undohold = 1;
+}
+
+/* Has the running command begun one? */
+
+gaint gxhundoheld (void) {
+  return (undohold);
+}
+
 /* Keep a step for the command that just finished, with the caller's state
    from before it: the frame a clear in it set aside, or else the position
    noted by gxhundomark, if the command added to the plot and nothing reset
@@ -523,18 +591,23 @@ struct gxmbuf *spare;
 gaint gxhundokeep (void *state) {
 struct gxhstep step;
 struct gxmbuf *end;
-gaint used, i, pnd;
+gaint used, i, pnd, hold;
 
   pnd = undopndflg;
+  hold = undohold;
   undopndflg = 0;
   undoarm = 0;
+  undohold = 0;
   if (undoclrflg) {                         /* The command cleared the frame */
     step = undoclr;
     undoclrflg = 0;
     if (!pnd || undolim<1 || mbuferror) {
       gxhundodrop (&step);
+      if (hold) gxhundoclr();
       return (0);
     }
+    /* double buffering on and off again, and nothing before it or after it */
+    if (hold && step.anch==NULL && !dbmode && !gxhprims(mbufanch,0,mbuflast)) return (0);
   } else {
     if (!pnd || undolim<1 || mbuferror) return (0);
     if (!gxhundookay(&undopend)) return (0);
@@ -575,6 +648,7 @@ struct gxhstep step;
   undocnt--;
   step = undostk[undocnt];
   if (step.frame) {
+    if (dbmode) gxhfrmkeep();               /* A display went through its frames */
     if (step.anch) {
       step.last->fpmbuf = mbufanch;
       mbufanch = step.anch;
@@ -961,9 +1035,11 @@ int *iii;
 
 void gxhfrm (gaint iact) {
 struct gxmbuf *pmbuf, *pmbufl;
+gaint gen;
 
   /* Start up double buffering */
   if (iact==2 && dbmode==0) { 
+    gxhundoanim();
     mbufrel(1); 
     if (mbufanch==NULL) mbufget();
     mbufanch2 = mbufanch;
@@ -976,6 +1052,25 @@ struct gxmbuf *pmbuf, *pmbufl;
 
   /* End of double buffering */
   if (iact!=2 && dbmode==1) {
+    if (undoarm) {                          /* a clear after a display went through its frames */
+      undohold = 1;
+      if (gxhprims(mbufanch,0,mbuflast)) {  /* something was drawn since: that is the picture */
+        pmbuf = mbufanch;
+        pmbufl = mbuflast;
+        gen = undogen;
+        mbufanch = mbufanch2;
+        mbufrel(0);
+        mbufanch = pmbuf;
+        mbuflast = pmbufl;
+        mbufanch2 = mbuflast2 = NULL;
+        dbmode = 0;
+        undogen = gen;
+      } else gxhfrmkeep();
+      undohold = 0;
+      gxhundoaside();
+      mbuferror = 0;
+      return;
+    }
     mbufrel(0);
     mbufanch = mbufanch2;
     mbufrel(1);
@@ -1010,11 +1105,26 @@ gaint gxhfrmdrop (void) {
   return (1);
 }
 
-/* Leave double buffering: the displayed frame is the page from here on */
+gaint gxhdouble (void) {
+  return (dbmode);
+}
+
+/* Leave double buffering: the displayed frame is the page from here on. Undo
+   steps stay, but for those of the frame that was being drawn. */
 
 void gxhfrmkeep (void) {
+gaint i,n,gen,hold;
   if (!dbmode) return;
+  gen = undogen;
+  for (i=n=0; i<undocnt; i++) {
+    if (!undostk[i].frame && undostk[i].mark.gen==gen) gxhundodrop (undostk+i);
+    else undostk[n++] = undostk[i];
+  }
+  undocnt = n;
+  hold = undohold;
+  undohold = 1;
   mbufrel(0);
+  undohold = hold;
   mbufanch = mbufanch2;
   mbuflast = mbuflast2;
   mbufanch2 = NULL;
@@ -1043,12 +1153,12 @@ void gxhfrmkeep (void) {
    Printing then takes the displayed one: it used to give an empty page. */
 
 void gxhdrw (gaint dbflg, gaint pflg) {
-struct gxmbuf *pmbuf,*last;
+struct gxmbuf *pmbuf,*last,*next;
 float *buff;
 int *iii,n;
 gadouble r,s,x,y,w,h,ang;
 gadouble *xybuf;
-gaint ppp,cmd,op1,op2,op3,op4,op5,fflag,xyc=0,fn,sig,cut=0,cnt=0;
+gaint ppp,cmd,op1,op2,op3,op4,op5,fflag,xyc=0,fn,sig,cut=0,cnt=0,level=-1,nbuf=0;
 signed char *ch;
 char ccc,*uch;
 
@@ -1070,9 +1180,14 @@ char ccc,*uch;
 
   fflag = 0;
   xybuf = NULL;
+  if (pflg) {
+    for (n=1,next=pmbuf; next && next!=last; next=next->fpmbuf) n++;
+    level = gaprogbeg("",n);
+  }
 
   while (pmbuf) {
     ppp = 0;
+    if (pflg) gaprogstep(nbuf++);
     while (ppp < pmbuf->used) {
 
       /* Get message type */
@@ -1333,6 +1448,10 @@ char ccc,*uch;
   if (xybuf) gree (xybuf,"gxybuf");
   /* tell hardware and printing layer we are finished */
   if (pflg && !cut) psubs->gxpflush();  
+  if (pflg) {
+    gaprogend(level);
+    gaprogstep(1);                       /* of making the file */
+  }
   dsubs->gxdopt(4);
 }
 
