@@ -35,7 +35,7 @@ terminals, tmux, and what to do when no picture appears is in
 | ++up++ <span class="since" title="Only in opengrads-hpc, since this version">1.0.16+</span> | The last command that begins with what you typed |
 | ++ctrl+r++ | Searches earlier commands |
 | ++ctrl+c++ <span class="since" title="Only in opengrads-hpc, since this version">1.0.10+</span> | Stops a calculation or a script, from 1.0.17 also a plot or a file that is half done; clears a line being typed. Never ends GrADS |
-| `undo` <span class="since" title="Only in opengrads-hpc, since this version">1.0.8+</span> | Takes back the last command that changed the picture, also `c` |
+| `undo` <span class="since" title="Only in opengrads-hpc, since this version">1.0.8+</span> | Takes back the last command that changed the picture, also `c`, from 1.0.18 also an animation |
 | `history` | Lists the commands so far. `repeat 12` runs number 12 again |
 | `help` | Lists commands and where to read more |
 | `!ls` | Runs a command of the shell |

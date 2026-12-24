@@ -40,6 +40,7 @@ for pressure in (False,True):
   ctls[pressure,reverse]=ctl
 
 def grids(text):
+ text=re.sub(r'\r[^\r\n]*?\x1b\[K|\x1b\]9;4;[^\x07]*\x07','',text) # without the progress line
  out=[];lines=iter(text.splitlines())
  for line in lines:
   m=re.match(r'Printing Grid -- (\d+) Values -- Undef = (\S+)',line)

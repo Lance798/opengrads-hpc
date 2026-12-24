@@ -46,6 +46,41 @@ animate
 | `animate z 1 20` | Goes up through the levels instead |
 | `animate -sec 0.5` | Waits half a second after each frame |
 | `animate -free` | Each frame with levels of its own |
+| `animate -gs movie` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Writes a script with a loop instead |
+
+Ctrl-C stops on the way. Afterwards `undo` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> brings back the picture from
+before the animation.
+
+## A loop to change <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> {#a-loop-to-change data-toc-label="A loop to change"}
+
+For what `animate` does not offer, let it write the script and go on from there.
+Draw the picture for one time as above, then:
+
+<!-- grads: skip -->
+
+```grads
+animate -gs movie
+```
+
+`movie.gs` opens the files, runs through the times with `while`, and draws the
+picture in a function, `frame(t)`:
+
+<!-- grads: skip -->
+
+```grads title="movie.gs"
+'set dbuff on'
+t = 1
+while (t <= 7)
+  rc = frame(t)
+  'swap'
+  t = t + 1
+endwhile
+```
+
+Add your own commands to `frame`: a second panel, or a title that changes. At its end
+the time is in `label`, so for a title with the time put
+`'draw title Cloud water at 'label` before `return`. Save the script under another
+name, since `animate` replaces the ones that it wrote itself.
 
 ## As a movie
 

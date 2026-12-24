@@ -379,7 +379,7 @@ No built-in command, function, or option was removed.
 | `roll(q,5,x)` | Moves a field along x or y and wraps around. | <span class="since" title="Since this version">1.0.15+</span> |
 | `aave(ta,g)`<br>`th-aave(th,g)` | Area means give a profile, a time series, or a section in one command; from 1.0.14 for NetCDF, HDF5, and BP5, from 1.0.17 for every kind of file and within other expressions. The original needs a loop or `define`. | <span class="since" title="Since this version">1.0.14+</span><br><span class="since" title="Since this version">1.0.17+</span> |
 | `ave(ts,t=1,t=last)`<br>`fndlvl(ta,273.15,lev=1000,lev=100)` | `last` and `nx` in the arguments of functions, and `fndlvl` for a number. | <span class="since" title="Since this version">1.0.17+</span> |
-| `set threads 8`<br>`grads -j 8` | Uses more processor cores. Since 1.0.10 a line shows progress and the time left when a calculation takes longer than a second. Since 1.0.17 every `d` and `define` has it. | <span class="since" title="Since this version">1.0.0+</span> |
+| `set threads 8`<br>`grads -j 8` | Uses more processor cores. Since 1.0.10 a line shows progress and the time left when a calculation takes longer than a second. Since 1.0.17 every `d` and `define` has it, since 1.0.18 also `gxprint`; reading BP5 files and drawing count as well. | <span class="since" title="Since this version">1.0.0+</span> |
 | `q performance` | Reports how long the last command took and how the data was read. | <span class="since" title="Since this version">1.0.16+</span> |
 
 ### Plotting
@@ -389,7 +389,7 @@ No built-in command, function, or option was removed.
 | `undo`<br>`undo 3` | Takes back the last commands that changed the picture. On from the start since 1.0.10, for ten steps, `clear` included. | <span class="since" title="Since this version">1.0.8+</span> |
 | `cc`<br>`x` | Clears the picture and keeps the levels, colors, and other settings for the next one. | <span class="since" title="Since this version">1.0.13+</span><br><span class="since" title="Since this version">1.0.15+</span> |
 | `set x 1 nx`<br>`set lev first last` | Limits can be given by name, also as `nx/2` or `last`. `dimsize(x)` gives the size. | <span class="since" title="Since this version">1.0.16+</span> |
-| `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. | <span class="since" title="Since this version">1.0.17+</span> |
+| `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. Since 1.0.18 `animate -gs movie` writes it as a script with a loop, and `undo` goes back to the picture before. | <span class="since" title="Since this version">1.0.17+</span> |
 | `set loopincr 3` | Draws every third time in an animation. | <span class="since" title="Since this version">1.0.16+</span> |
 | `gxprint plot.svg transparent` | Leaves out the background. Filled plots in SVG and PDF use far fewer shapes. | <span class="since" title="Since this version">1.0.16+</span> |
 

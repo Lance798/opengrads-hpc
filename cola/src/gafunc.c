@@ -6664,6 +6664,7 @@ size_t sz;
     gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
     goto err1;
   }
+  memset (res,0,sz);
   size = 1+t2-t1;
   size = size * pgr->isiz;
   if (size>1) {
@@ -6706,8 +6707,10 @@ size_t sz;
     res->iwrld = pgr->iwrld;
     res->isiz = pgr->isiz;
     res->igrab = pgr->igrab;
+    res->iabgr = pgr->iabgr;
     res->ilinr = pgr->ilinr;
     res->ivals = pgr->ivals;
+    res->iavals = pgr->iavals;
     if (t1==t2) {
       res->jdim = -1;
       res->jsiz = 1;
@@ -6715,6 +6718,7 @@ size_t sz;
       res->jdim = 3;
       res->jsiz = 1+t2-t1;
       res->jvals = pfi->grvals[3];
+      res->javals = pfi->abvals[3];
       res->jgrab = NULL;
       res->jlinr = 1;
     }
@@ -6728,6 +6732,7 @@ size_t sz;
       res->idim = 3;
       res->isiz = 1+t2-t1;
       res->ivals = pfi->grvals[3];
+      res->iavals = pfi->abvals[3];
       res->igrab = NULL;
       res->ilinr = 1;
     }
@@ -6848,6 +6853,7 @@ size_t sz;
     gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
     goto err1;
   }
+  memset (res,0,sz);
   size = 1+e2-e1;
   size = size * pgr->isiz;
   if (size>1) {
@@ -6890,8 +6896,10 @@ size_t sz;
     res->iwrld = pgr->iwrld;
     res->isiz = pgr->isiz;
     res->igrab = pgr->igrab;
+    res->iabgr = pgr->iabgr;
     res->ilinr = pgr->ilinr;
     res->ivals = pgr->ivals;
+    res->iavals = pgr->iavals;
     if (e1==e2) {
       res->jdim = -1;
       res->jsiz = 1;
@@ -6899,7 +6907,9 @@ size_t sz;
       res->jdim = 4;
       res->jsiz = 1+e2-e1;
       res->jvals = pfi->grvals[4];
-      res->jgrab = NULL;
+      res->javals = pfi->abvals[4];
+      res->jgrab = pfi->gr2ab[4];
+      res->jabgr = pfi->ab2gr[4];
       res->jlinr = 1;
     }
   } else {
@@ -6912,7 +6922,9 @@ size_t sz;
       res->idim = 4;
       res->isiz = 1+e2-e1;
       res->ivals = pfi->grvals[4];
-      res->igrab = NULL;
+      res->iavals = pfi->abvals[4];
+      res->igrab = pfi->gr2ab[4];
+      res->iabgr = pfi->ab2gr[4];
       res->ilinr = 1;
     }
   }

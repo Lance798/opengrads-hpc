@@ -310,12 +310,13 @@ While a command or script runs, Ctrl-C stops it at once, whatever it is doing:
 | calculating or reading | Nothing. The settings for the plot still hold, as if the command had not been given. |
 | drawing | What was drawn so far. `undo` takes it back, `c` clears it. |
 | running a script, also while that waits for a click or for input | What the script had drawn so far, again until `undo` or `c`. |
-| showing an animation | The last frame that was complete. |
+| showing an animation | The last frame that was complete. `undo` goes back to the picture before the animation. |
 | writing with `gxprint`, `printim`, `sdfwrite`, `set gxout shp` or `kml` | No file. If there was one of that name before, an image is still there; other files are not. |
 
 GrADS says so in one line. A few things can't be stopped halfway: plug-in
 functions, commands of the shell (they get the Ctrl-C themselves), one request
-to an OPeNDAP server, and the last step of a `gxprint` to PostScript or SVG.
+to an OPeNDAP server, the piece of a file that is being read (much less than a
+second as a rule), and the last step of a `gxprint` to PostScript or SVG.
 For a PDF, that is only the short time in which the page is laid out; it
 matters with millions of boxes.
 

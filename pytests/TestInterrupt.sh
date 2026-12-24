@@ -242,13 +242,13 @@ class Interrupted(unittest.TestCase):
 
     def test_animation_script(self):
         """The one of the library, also while it waits between frames. Undo goes back to the picture before."""
-        grads = self.start('open many.ctl', 'set t 7', 'set gxout shaded', 'd a', 'printim before.png x600 y450',
-                           'animate 1 500')
+        picture = ['reset', 'set t 7', 'set gxout shaded', 'd a']
+        grads = self.start('open many.ctl', *picture, 'printim before.png x600 y450', 'animate 1 500')
         for options in '1 500', '1 3 -sec 5':
             if '-sec' in options:
                 self.assertLess(grads.cut('animate '+options, 1.5) or 0, 1.5, options)
             else:
-                self.stops('animate '+options, ['undo'], FRAMES)
+                self.stops('animate '+options, picture, FRAMES)
             self.assertIn(FRAMES, grads.text())
             self.assertIn('Undid 1 step', grads.do('undo'))
             grads.do('printim after.png x600 y450')

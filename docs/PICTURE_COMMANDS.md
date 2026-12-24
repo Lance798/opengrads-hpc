@@ -27,7 +27,7 @@ not use.
 | --- | --- |
 | `q commands` | List the fewest commands that draw the picture. |
 | `q commands quick` | List them at once, without trying which ones are needed. |
-| `q commands 120` | Take up to 120 seconds to try; without a number, 20. |
+| `q commands 60` | Take up to 60 seconds to try; without a number, 10. |
 | `gxprint fig.gs` | Write them as a script that draws the picture anew. `printim fig.gs` is the same. |
 
 `gxprint` replaces a script that it wrote itself, but never another one.
@@ -48,10 +48,14 @@ otherwise.
 GrADS notes the commands that can matter to a picture as they are given. To see
 which ones do, it starts another GrADS without a window, which draws the picture
 with one command left out at a time, and compares the result with the original
-line by line, colours and fonts included. This is quick for most pictures: a few
-tenths of a second. One that takes long to draw takes longer to try, and there
-is a limit of 20 seconds; Ctrl-C ends it at once. Either way you get the list as
-far as it is known, with a remark.
+line by line, colours and fonts included. What the picture took to calculate it
+gets from the first one, which kept it, so this is quick even if a `d` took a
+minute: a few tenths of a second for most pictures.
+
+It takes longer if the picture has very many lines, or if a command can only be
+judged by reading and calculating again. There is a limit of 10 seconds, and you
+get the list as far as it is known then, with a remark. Ctrl-C ends it without a
+list.
 
 Nothing else is done over again: commands that write files, run programs, or
 wait for a click are never part of a trial.
@@ -60,6 +64,7 @@ wait for a click are never part of a trial.
 | --- | --- |
 | It takes all of them | Without any one of them the picture is a different one. |
 | No time to try doing without *n* of them | They draw the picture, but perhaps not all are needed. |
+| May not be needed, but to try means to calculate again | The same, for the commands it names. `q commands 60` tries them. |
 | Not tried out | The list should draw the picture; it was not drawn again to check. |
 | But for the GrADS label in the corner | A display that gave numbers (`gxout stat`) came before the plot, and with it the label had gone. |
 | Did not draw quite the same picture | Something that is not a command played a part, or a data file has changed since. |
@@ -94,10 +99,54 @@ ga-> animate
 | `-free` | Every frame picks its own levels and colours. Without it they are those of the picture you drew. |
 | `-sec 0.5` | Wait half a second after each frame. |
 | `-png name` | Also write the frames, as `name001.png`, `name002.png`, ... |
+| `-gs name` | Do not show it, but write a script that does, `name.gs`. |
 
 Each frame is shown when all of it is drawn, with its time in the lower right
 corner. The last one stays as the picture. Ctrl-C stops the animation, and the
-frame it had come to stays.
+frame it had come to stays. Either way, one `undo` brings back the picture from
+before.
 
 `set t 1 last` and then `d` animates one variable by itself. With two variables
 that does not work, because each `d` runs through all the times on its own.
+
+### As a script with a loop
+
+`animate -gs movie` writes the animation as a script, `movie.gs`, for you to
+change. It opens the files, goes through the times in a `while` loop, and calls
+a function that draws the picture for one of them:
+
+```text
+'reinit'
+'open cloud.ctl'
+
+'set dbuff on'
+t = 1
+while (t <= 7)
+  rc = frame(t)
+  'swap'
+  t = t + 1
+endwhile
+
+* Leaving double buffering clears the page, so draw the last one to stay
+'set dbuff off'
+rc = frame(7)
+'set timelab on'
+return
+
+* The picture for one time
+function frame(t)
+  'set timelab off'
+  'set t 't
+  'set gxout shaded'
+  'set clevs 0 50 100 150 200 250 300'
+  'd zint(qc*rho)*1000'
+  'cbarn'
+  ...
+```
+
+Range and options go along: `animate 1 last 6 -png frame -gs movie` has a loop
+over every sixth time that also writes the files. As with `gxprint`, only a
+script that `animate` wrote itself is replaced; give yours another name before
+you change it.
+
+`q commands` after an animation lists the commands of its last frame.

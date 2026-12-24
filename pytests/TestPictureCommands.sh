@@ -85,12 +85,10 @@ stations('stations')
 (ROOT/'tmp').mkdir()
 
 
-def grads(*commands, threads=None):
+def grads(*commands):
     """Type the commands at the prompt; what each of them printed."""
     env = dict(os.environ, OPENGRADS_BUILD_ROOT=BUILD, OPENGRADS_COLOR='0', OPENGRADS_UPDATE_CHECK='0',
                OPENGRADS_HISTORY='0', TMPDIR=str(ROOT/'tmp'))
-    if threads:
-        env['GA_NUM_THREADS'] = str(threads)
     run = subprocess.run([LAUNCHER, '-blu', '-d', 'gxdummy', '-h', 'Cairo'],
                          input=('\n'.join(commands)+'\nquit\n').encode(), cwd=str(ROOT), env=env, timeout=120,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -228,20 +226,13 @@ class Commands(unittest.TestCase):
         self.assertEqual(list((ROOT/'tmp').iterdir()), [])
 
     def test_calculates_once(self):
-        # with what the picture took at hand, trying each of the commands takes less than drawing it did
-        nx, ny = 700, 500
-        (ROOT/'wide.dat').write_bytes(struct.pack('<%df' % (nx*ny), *((n % 997)*0.01+n//nx for n in range(nx*ny))))
-        (ROOT/'wide.ctl').write_text('dset ^wide.dat\noptions little_endian\nundef -9.99e8\nxdef 700 linear 0 0.1\n'
-                                     'ydef 500 linear 0 0.1\nzdef 1 levels 1000\ntdef 1 linear 00z01jan2020 1hr\n'
-                                     'vars 1\na 0 99 a\nendvars\n')
-        clock = '!%s -c "import time; print(\'clock\', time.time())"' % sys.executable
-        commands = ['open wide.ctl', 'set mpdraw off', 'set grads off', 'set lon 1 60', 'set lat 1 40', 'set gxout shaded',
-                    'set clevs 100 200 300', 'd '+'+'.join(['sin(a)*cos(a+1)*100']*60), 'draw title slow']
-        out = grads(*commands[:7], clock, *commands[7:], clock, 'q commands', clock, threads=1)
-        times = [float(match) for match in re.findall(r'clock (\S+)', '\n'.join(out))]
-        self.assertEqual(len(times), 3)
-        self.assertIn(SAME, ' '.join(out[-2].replace('*', ' ').split()))
-        self.assertLess(times[2]-times[1], times[1]-times[0]+0.5)
+        # What the picture took is at hand when each of the commands is tried. With the data exchanged since,
+        # another picture would come of reading and calculating again.
+        for kind in 'dat', 'ctl':
+            (ROOT/('moving.'+kind)).write_bytes((ROOT/('grid.'+kind)).read_bytes().replace(b'grid.dat', b'moving.dat'))
+        picture = ['open moving.ctl', 'set z 2', 'twice=a*2', 'set gxout shaded', 'd ave(twice+b,t=1,t=4)',
+                   'set gxout contour', 'set cthick 6', 'd mag(a,b)']
+        self.gives([*picture, '!cp other.dat moving.dat'], picture)
 
     def test_no_picture(self):
         self.assertIn('There is no picture', grads('open grid.ctl', 'd a', 'c', 'q commands')[3])

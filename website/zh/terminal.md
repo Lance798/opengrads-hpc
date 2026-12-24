@@ -30,7 +30,7 @@ Windows Terminal 配 tmux 3.4 時還要設 `export GA_TERM_PROTOCOL=sixel`。各
 | ++up++ <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.16+</span> | 找出上一個以目前文字開頭的指令 |
 | ++ctrl+r++ | 搜尋以前的指令 |
 | ++ctrl+c++ <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.10+</span> | 停止計算或腳本，1.0.17 起畫圖、存檔途中也能停；正在打字時則清掉這一行。不會結束 GrADS |
-| `undo` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.8+</span> | 復原上一個改變畫面的指令，包括 `c` |
+| `undo` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.8+</span> | 復原上一個改變畫面的指令，包括 `c`；1.0.18 起也包括動畫 |
 | `history` | 列出下過的指令。`repeat 12` 再執行第 12 個 |
 | `help` | 列出指令與說明的位置 |
 | `!ls` | 執行 shell 指令 |

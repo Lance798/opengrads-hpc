@@ -390,6 +390,20 @@ class Functions(unittest.TestCase):
         self.assertIsInstance(got[0], str)
         self.assertIsInstance(got[1], list)
 
+    def test_axes_of_a_loop(self):
+        """tloop and eloop make a grid of their own, and queries convert with its axes, in both directions."""
+        text = (ROOT/'globe.ctl').read_text()                  # the times of the file as members of an ensemble
+        (ROOT/'members.ctl').write_text(re.sub('tdef 5 (.*)', r'tdef 1 \1\nedef 5 names a b c d e', text))
+        for descriptor, loop, dim, at in ('globe', 'tloop', 't', '12z01jan2020'), ('members', 'eloop', 'e', '3'):
+            text = grads('open %s.ctl\nset x 1 12\nset y 2\nset %s 1 5\nd %s(u)\nq w2gr 90 %s\nq w2xy 90 %s\nq gr2xy 4 3\n'
+                         'c\nset x 4\nd %s(u)\nq w2gr %s 7' % (descriptor, dim, loop, at, at, loop, at))
+            name = dim.upper()+'dim = 3'
+            self.assertIn('Xdim = 4  '+name, text)
+            places = re.findall(r'^X = .*Y = .*$', text, re.M)
+            self.assertEqual(len(places), 2, text)
+            self.assertEqual(places[0], places[1], text)
+            self.assertIn(name+'  Val = 7', text)
+
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
                      'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')

@@ -379,7 +379,7 @@ gxprint plot.pdf white
 | `roll(q,5,x)` | 沿 x 或 y 循環平移。 | <span class="since" title="從這一版開始">1.0.15+</span> |
 | `aave(ta,g)`<br>`th-aave(th,g)` | 區域平均一個指令就能得到剖面、時間序列或剖面距平：1.0.14 起用於 NetCDF、HDF5、BP5，1.0.17 起所有格式都行，也能放在算式裡。原版要用迴圈或 `define`。 | <span class="since" title="從這一版開始">1.0.14+</span><br><span class="since" title="從這一版開始">1.0.17+</span> |
 | `ave(ts,t=1,t=last)`<br>`fndlvl(ta,273.15,lev=1000,lev=100)` | 函數的引數可以用 `last`、`nx`，`fndlvl` 可以直接找一個數字。 | <span class="since" title="從這一版開始">1.0.17+</span> |
-| `set threads 8`<br>`grads -j 8` | 使用更多處理器核心。1.0.10 起，計算超過一秒會顯示進度和剩餘時間；1.0.17 起，所有的 `d` 和 `define` 都會顯示。 | <span class="since" title="從這一版開始">1.0.0+</span> |
+| `set threads 8`<br>`grads -j 8` | 使用更多處理器核心。1.0.10 起，計算超過一秒會顯示進度和剩餘時間；1.0.17 起，所有的 `d` 和 `define` 都會顯示；1.0.18 起 `gxprint` 也會，讀 BP5 檔和畫圖也算得出百分比。 | <span class="since" title="從這一版開始">1.0.0+</span> |
 | `q performance` | 回報上一個指令花了多久、資料怎麼讀的。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 
 ### 繪圖
@@ -389,7 +389,7 @@ gxprint plot.pdf white
 | `undo`<br>`undo 3` | 復原前幾個改變圖的指令。1.0.10 起預設開啟、保留十步，也能復原 `clear`。 | <span class="since" title="從這一版開始">1.0.8+</span> |
 | `cc`<br>`x` | 清空畫面，但保留等值線、顏色等設定給下一張圖。 | <span class="since" title="從這一版開始">1.0.13+</span><br><span class="since" title="從這一版開始">1.0.15+</span> |
 | `set x 1 nx`<br>`set lev first last` | 範圍可以用名稱指定，也能寫 `nx/2`、`last`。`dimsize(x)` 會給出維度大小。 | <span class="since" title="從這一版開始">1.0.16+</span> |
-| `animate`<br>`animate 1 24` | 把畫面上的圖對每個時間重畫成動畫，幾個變數疊在一起都可以，色階保持一致。 | <span class="since" title="從這一版開始">1.0.17+</span> |
+| `animate`<br>`animate 1 24` | 把畫面上的圖對每個時間重畫成動畫，幾個變數疊在一起都可以，色階保持一致。1.0.18 起 `animate -gs movie` 可以寫成有迴圈的腳本，`undo` 會回到播放前的圖。 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `set loopincr 3` | 動畫每三個時間畫一張。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 | `gxprint plot.svg transparent` | 不輸出背景。填色圖存成 SVG 和 PDF 時，圖形數量少很多。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 

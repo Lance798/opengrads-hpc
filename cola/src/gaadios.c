@@ -58,7 +58,8 @@ struct gaadios_state {
   adios2_engine *engine;
   size_t maxsteps;   /* most ADIOS2 steps of any variable without a T dimension */
   gaint failed;      /* a read failed: the dataset has to be opened anew */
-  gadouble rate;     /* seconds that each writer block took of late, 0 before any */
+  gadouble pace;     /* seconds that a value has taken to read, 0 before any was; the slowest */
+  gadouble rate;     /* and a writer block, the last time that was measured */
 };
 
 /* The index of a BP5 dataset tells where the data of each step begin in the
@@ -1591,7 +1592,7 @@ gaint gaadios_open (struct gafile *pfi) {
     return 1;
   }
   state->maxsteps = 0;
-  state->rate = 0.0;
+  state->pace = state->rate = 0.0;
   pfi->adios2 = state;
   if (gaadios_start(pfi,state,!ga_time_is_worker())) {
     gaadios_close(pfi);
@@ -2030,6 +2031,22 @@ static size_t gaadios_parts (struct gaadios_state *state, struct gaadios_plan *p
   return n;
 }
 
+/* How many of the blocks of a read its next part takes, the threads of ADIOS2
+   having enough to do with least of them. Data that were read a moment ago are
+   in memory, and others can take a thousand times as long, so a long read
+   begins with a small part: how long that takes tells about the others, which
+   get half a second each. */
+static size_t gaadios_share (struct gaadios_state *state, size_t blocks, size_t done, size_t least) {
+  gadouble share;
+  if (done==0) {
+    if (blocks<=16*least && state->rate>0.0 && state->rate*(gadouble)blocks<0.1) return blocks;
+    return blocks/16>least ? blocks/16 : least;
+  }
+  share = state->rate>0.0 ? 0.5/state->rate : (gadouble)blocks;
+  if (share>=(gadouble)blocks) return blocks;
+  return share>(gadouble)least ? (size_t)share : least;
+}
+
 /* Read what the plan selects for n times, t0 and every incr-th after it, one
    after the other into native; status has what gaadios_time_available said of
    each. One selection spans times in a row if all are written; others are
@@ -2049,25 +2066,28 @@ static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
   struct gaadios_plan part;
   adios2_error error = adios2_error_none;
   size_t blocks = 0, least, want, b, i, k, dim = 0, from, to, end, reach, row, skip;
-  gaint first, m, j, whole, queued, level = -1, rc = 0;
-  gadouble t;
+  gaint first, m, j, whole, queued, quick, level = -1, rc = 0;
+  gadouble t, start = ga_perf_clock(), values = (gadouble)plan->nvalues*n;
   long cpus;
 
   while (dim+1<plan->ndims && (plan->count[dim]==1 || (gaint)dim==plan->tdim)) dim++;
   for (first=0;first<n && status[first]<=0;first++) ;
   if (first==n) return 0;
-  if (!plan->scalar && plan->nvalues*(size_t)n>=1024) {
+  /* If there are thousands of blocks, looking them up takes longer than to read
+     from one or two of them */
+  quick = plan->scalar || values<1024.0 ||
+          (values<100000.0 && state->pace>0.0 && state->pace*values<0.1);
+  if (!quick) {
     if (plan->tdim>=0) plan->start[plan->tdim] = (size_t)(t0+first*incr-1);
     blocks = gaadios_parts(state,plan,plan->tdim>=0 || status[first]==2 ? 0 :
                                  (size_t)(t0+first*incr-1),dim,&list);
   }
   if (blocks==0) blocks = 1;
 
-  /* as many to a part as eight for each thread, and half a second's worth */
+  /* eight for each thread */
   cpus = ga_time_is_worker() ? 1 : sysconf(_SC_NPROCESSORS_ONLN);
   least = cpus<1 ? 8 : cpus>16 ? 128 : 8*(size_t)cpus;
-  if (list && blocks*(size_t)n>=4 && gaprogseen() &&
-      (state->rate==0.0 || state->rate*(gadouble)blocks*n>0.2)) {
+  if (list && blocks*(size_t)n>=4 && gaprogseen()) {
     marks = (struct gaadios_marks *)galloc(sizeof(*marks),"adios2marks");
     if (marks) {
       marks->data = (const volatile unsigned char *)native;
@@ -2090,9 +2110,7 @@ static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
     end = plan->ndims ? plan->start[dim]+plan->count[dim] : 1;
     row = plan->ndims ? plan->nvalues/plan->count[dim]*type_size : type_size;
     for (from=plan->ndims ? plan->start[dim] : 0, b=0; from<end && !rc; from=to, b=i) {
-      want = least;
-      if (state->rate>0.0 && 0.5/state->rate>(gadouble)want)
-        want = 0.5/state->rate<(gadouble)blocks ? (size_t)(0.5/state->rate) : blocks;
+      want = gaadios_share(state,blocks,b,least);
       to = end;
       reach = from;
       for (i=b;list && i<blocks;i++) {
@@ -2115,17 +2133,15 @@ static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
                             adios2_mode_sync);
       if (error!=adios2_error_none) rc = 1;
       else if (to<end && gaqsig()) rc = 2;
-      if (i>b) state->rate = (ga_perf_clock()-t)/(gadouble)(i-b);
+      if (list && i>b) state->rate = (ga_perf_clock()-t)/(gadouble)(i-b);
     }
   } else {
     whole = incr==1 && plan->tdim<0;
     for (k=0;k<(size_t)n && whole;k++) if (status[k]!=1) whole = 0;
     for (first=0;first<n && !rc;first+=m) {
-      want = least;
-      if (state->rate>0.0 && 0.5/state->rate>(gadouble)want)
-        want = 0.5/state->rate<(gadouble)blocks*n ? (size_t)(0.5/state->rate) : blocks*(size_t)n;
+      want = gaadios_share(state,blocks*(size_t)n,blocks*(size_t)first,least);
       m = (gaint)((want-1)/blocks)+1;
-      if (n-first-m<m/2+1) m = n-first;
+      if (quick || n-first-m<m/2+1) m = n-first;
       t = ga_perf_clock();
       queued = 0;
       if (whole) {
@@ -2150,7 +2166,7 @@ static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
       }
       if (error!=adios2_error_none) rc = 1;
       else if (first+m<n && gaqsig()) rc = 2;
-      state->rate = (ga_perf_clock()-t)/((gadouble)blocks*m);
+      if (list) state->rate = (ga_perf_clock()-t)/((gadouble)blocks*m);
     }
   }
 
@@ -2160,6 +2176,10 @@ static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
     gree(marks,"adios2marks");
   }
   if (list) gree(list,"adios2parts");
+  if (!rc) {
+    t = (ga_perf_clock()-start)/values;
+    state->pace = t>0.9*state->pace ? t : 0.9*state->pace;
+  }
   return rc;
 }
 

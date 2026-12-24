@@ -649,10 +649,24 @@ gaint i;
   return (rec);
 }
 
+/* Can the numbers be read that turn world coordinates of a dimension into grid
+   coordinates? Nothing needs them to draw, so a plug-in function that makes a
+   grid of its own may have forgotten them, and they are anywhere. Those of a
+   file or a defined variable are good, and those kept with the others. */
+
+static gaint picaxis (const gadouble *vals, const gadouble *with, gaint dim, struct gacmn *pcm) {
+struct gafile *pfi;
+struct gadefn *pdf;
+  if (dim<0 || vals==NULL || vals==with || vals==with+3) return (1);
+  for (pfi=pcm->pfi1; pfi; pfi=pfi->pforw) if (vals==pfi->abvals[dim]) return (1);
+  for (pdf=pcm->pdf1; pdf; pdf=pdf->pforw) if (pdf->pfi && vals==pdf->pfi->abvals[dim]) return (1);
+  return (0);
+}
+
 /* The parts of a result: puts them at out, or only counts their bytes. Returns
    0 if it can't be kept. */
 
-static size_t picpack (struct gagrid *pgr, char *out) {
+static size_t picpack (struct gagrid *pgr, char *out, struct gacmn *pcm) {
 struct picgrid g;
 gadouble *vals[4];
 size_t len=0;
@@ -671,6 +685,9 @@ gaint i;
     g.conv[3] = picconv(pgr->jabgr);
   }
   vals[0] = pgr->ivals; vals[1] = pgr->iavals; vals[2] = pgr->jvals; vals[3] = pgr->javals;
+  if (pgr->idim==3) vals[1] = vals[0];             /* they are the same for time */
+  if (pgr->jdim==3) vals[3] = vals[2];
+  if (!picaxis(vals[1],vals[0],pgr->idim,pcm) || !picaxis(vals[3],vals[2],pgr->jdim,pcm)) return (0);
   for (i=0; i<4; i++) {
     if (g.conv[i]<0) return (0);
     g.scal[i] = i<2 ? picscal(vals[i],pgr->ilinr,pgr->idim) : picscal(vals[i],pgr->jlinr,pgr->jdim);
@@ -722,7 +739,7 @@ gaint i,k,n;
   key = gapickey(expr,pst,pcm->undef,NULL);
   n = key ? pcm->numgrd : 0;
   for (i=0; i<n; i++) {
-    more = pcm->type[i]==1 ? picpack(pcm->result[i].pgr,NULL) : 0;
+    more = pcm->type[i]==1 ? picpack(pcm->result[i].pgr,NULL,pcm) : 0;
     len += more;
     if (more==0 || (gadouble)len>PICDATAONE) { n = 0; len = 0; }
   }
@@ -731,7 +748,7 @@ gaint i,k,n;
   free(key);
   if (rec==NULL) return;
   rec->n = n;
-  for (i=0, at=(char *)PICDATA(rec); i<n; i++) at += picpack(pcm->result[i].pgr,at);
+  for (i=0, at=(char *)PICDATA(rec); i<n; i++) at += picpack(pcm->result[i].pgr,at,pcm);
   for (k=0; k<2; k++) {
     for (i=0; i<pcm->numgrd; i++)
       if (pcm->type[i]!=1 || pcm->result[i].pgr->idim==rec->rdim[k] || pcm->result[i].pgr->jdim==rec->rdim[k]) break;
