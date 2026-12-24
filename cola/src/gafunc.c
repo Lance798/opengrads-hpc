@@ -258,6 +258,10 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
   pst2 = (struct gastat *)galloc(sz,"funcpst");
 
   *pst2 = *pst;                            /* Provide copy of gastat  */
+  pst2->type = 1;                          /*  but not of the operand */
+  pst2->result.pgr = NULL;                 /*  before it, which a     */
+                                           /*  function that fails    */
+                                           /*  would free as its own  */
 
   /* Parse the argument list                                          */
   pfc->argnum = 0;                         /* Initial arg count       */
@@ -7534,8 +7538,8 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     gaprnt (0,"                     One to three arguments expected \n");
     return (1);
   }
-  if (intprs(pfc->argpnt[0],&clnm)==NULL) {
-    gaprnt (0,"Error from COLL2GR:  1st argument must be an integer\n");
+  if (intprs(pfc->argpnt[0],&clnm)==NULL || clnm<0 || clnm>31) {
+    gaprnt (0,"Error from COLL2GR:  1st argument must be an integer, 0 to 31\n");
     return(1);
   }
   if (pfc->argnum>1) {

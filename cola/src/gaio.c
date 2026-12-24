@@ -94,6 +94,51 @@ static gaint debug=0;
 /* Size of cache */
 #define SCNUM 50000
 
+/* Fits the dimensions that the descriptor lists for the current variable of a NetCDF or
+   HDF5 file to the ndims of these lengths that it has there; returns whether they do. A
+   number among them is a place that is fixed (t,0,y,x) and counts as well. Of a list that
+   is too long, as z,y,x for a profile, only what the file has remains: the lengths tell
+   which, or else the first ones are taken. The rest then is as if it was not listed. The
+   next file of a template may be different, so what the descriptor says is kept. */
+
+#define MAXLISTED 9
+
+static gaint gafitdims (gaint ndims, const size_t *len) {
+gaint pick[MAXLISTED],d,k,n,set,score,size,best=-9999;
+gadouble unit;
+
+  if (pvr->ngiven) for (d=0; d<16; d++) pvr->units[d] = pvr->given[d];
+  pvr->ngiven = 0;
+  for (n=0; n<MAXLISTED && (pvr->units[n]>=0 || (pvr->units[n]<=-100 && pvr->units[n]>=-104)); n++) ;
+  if (pfi->ncflg==1) pvr->nvardims = n;
+  if (ndims>=n) return (ndims==n);
+
+  /* every choice of ndims out of the list, those with the first ones before others */
+  for (set=(1<<n)-1; set>=0; set--) {
+    for (k=d=score=0; k<n && d<=ndims; k++) {
+      if ((set&(1<<(n-1-k)))==0) continue;
+      if (d<ndims) {
+        unit = pvr->units[k];
+        size = unit<0 ? pfi->dnum[-100-(gaint)unit] : 0;
+        if (unit>=0) score += len[d]<=(size_t)unit ? -100 : (len[d]==1 ? 2 : 1);
+        else if (len[d]==(size_t)size || (unit==-102 && len[d]==(size_t)pvr->levels)) score += 2;
+        else if (len[d]>(size_t)size || (unit==-103 && pfi->tmplat)) score += 1;
+        else score -= 100;                                 /* the file has fewer than the grid */
+      }
+      d++;
+    }
+    if (d!=ndims || score<=best) continue;
+    best = score;
+    for (k=d=0; k<n; k++) if (set&(1<<(n-1-k))) pick[d++] = k;
+  }
+  for (d=0; d<16; d++) pvr->given[d] = pvr->units[d];
+  for (d=0; d<n; d++) pvr->units[d] = d<ndims ? pvr->given[pick[d]] : -999;
+  pvr->ngiven = n;
+  if (pfi->ncflg==1) pvr->nvardims = ndims;
+  else pvr->nh5vardims = ndims;
+  return (1);
+}
+
 #if USEHDF5==1
 /* Read a section as doubles. As gancsect does, it goes along the slowest
    dimension in pieces that take a moment each and end where chunks do, so that
@@ -3666,7 +3711,8 @@ gaint gancsetup (void) {
 #if USENETCDF == 1
   gaint vid,error,rc,oldncopts;
   gadouble val;
-  gaint ndims;
+  gaint ndims,d,ids[MAXLISTED];
+  size_t len[MAXLISTED];
 
   /* Turn off automatic error handling. */
   ncopts = NC_VERBOSE ;
@@ -3700,7 +3746,10 @@ gaint gancsetup (void) {
       return (1);
     }
     /* Reading takes a start and a length for every dimension that the file has */
-    if (nc_inq_varndims(pfi->ncid, vid, &ndims)!=NC_NOERR || ndims>pvr->nvardims) {
+    rc = nc_inq_varndims(pfi->ncid, vid, &ndims);
+    if (rc==NC_NOERR && ndims<=MAXLISTED) rc = nc_inq_vardimid(pfi->ncid, vid, ids);
+    for (d=0; d<ndims && d<MAXLISTED && rc==NC_NOERR; d++) rc = nc_inq_dimlen(pfi->ncid, ids[d], len+d);
+    if (rc!=NC_NOERR || !gafitdims(ndims,len)) {
       snprintf(pout,1255,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
 	       pvr->longnm[0]!='\0' ? pvr->longnm : pvr->abbrv,ndims,pvr->nvardims);
       gaprnt (0,pout);
@@ -3823,6 +3872,7 @@ gaint storage;
 #endif
 
   if (nd>16) return (NC_EMAXDIMS);
+  if (nc_inq_varndims(ncid,varid,&k)!=NC_NOERR || k!=nd) return (NC_EINVALCOORDS);
   for (d=0; d<nd; d++) { st[d] = start[d]; ct[d] = count[d]; }
   k = 0;
   while (k<nd-1 && count[k]==1) k++;             /* the slowest one that varies */
@@ -4402,6 +4452,8 @@ gaint gancrow (gaint x, gaint y, gaint z, gaint t, gaint e, gaint len, gadouble 
     ncopts = oldncopts ;
     return (1);
   }
+  for (i=0; i<pvr->nvardims && pvr->units[i]!=-100; i++) ;
+  if (i==pvr->nvardims) for (i=1; i<len; i++) gr[i] = gr[0];         /* the same for every x */
 
   /* Set missing data values to gafile undef and then unpack if necessary */
   /* use the gavar undefs to set the fuzzy test limits */
@@ -4927,6 +4979,11 @@ gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
   gaint rank,i;
 
   if (h5opencache(h5id,vname,dataspace,h5varflg,cache)) return (1);
+  rank = H5Sget_simple_extent_ndims(*dataspace);
+  if (rank>=0 && rank<=MAXLISTED && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {
+    for (i=0; i<rank; i++) shape[i] = (size_t)dims[i];
+    gafitdims(rank,shape);
+  }
   /* its cache can only be set while it is opened, and depends on its chunks */
   rank = h5chunks(*h5varflg,chunk,&width);
   if (rank>0 && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {

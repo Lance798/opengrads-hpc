@@ -307,6 +307,74 @@ fi
 check_text 'Error: Variable ta has 4 dimensions in the file, but 2 in the descriptor'
 check_text 'Undef count = 0  Valid count = 3358'
 
+# A descriptor may fix a dimension (t,1,z,y,x), which 1.0.14 to 1.0.16 read
+# wrongly and 1.0.17 not at all. Dimensions that it lists but the variable does
+# not have, as z,y,x for a profile, are left out, by the lengths of the others:
+# with a compressed file they were a division by zero, else numbers from anywhere.
+# With pressure at one level, the reader has to go on with the right one, too.
+for dtype in netcdf hdf5_grid; do
+  if [[ "$dtype" == hdf5_grid ]] && ! grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h" 2> /dev/null; then
+    continue
+  fi
+  cat > "$test_root/more.ctl" <<CTL
+dset $sdf_fixtures/more_dims.nc
+dtype $dtype
+undef -999
+xdef 5 linear 100 1
+ydef 4 linear 10 1
+zdef 3 linear 1 1
+tdef 2 linear 00z01jan2020 1hr
+vars 6
+w=>w0 3 t,0,z,y,x wind
+w=>w1 3 t,1,z,y,x wind
+rho=>rho 3 z,y,x density
+rho=>rhot 3 t,z,y,x density
+ps=>ps 3 t,z,y,x pressure
+ps=>ps2 0 t,y,x pressure
+endvars
+CTL
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 GA_PROGRESS=off \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+open $test_root/more.ctl
+set gxout print
+set prnopts %g 5 1
+set z 1 3
+set y 2
+set x 3
+set t 2
+d w1
+d rho*2
+d rhot*3
+set z 3
+set y 1 4
+set x 1 5
+d w0
+d w1
+d ave(w1,t=1,t=2)+0.5
+d rho+w1*0
+d ps
+d ps-ps2
+set gxout stat
+d rhot
+q file
+quit
+GRADS_COMMANDS
+  )"
+  check_text '11012 11112 11212'
+  check_text '24 22 20'
+  check_text '36 33 30'
+  check_text '10230 10231 10232 10233 10234'
+  check_text '11200 11201 11202 11203 11204'
+  check_text '11230 11231 11232 11233 11234'
+  check_text '6200.5 6201.5 6202.5 6203.5 6204.5'
+  check_text '10 10 10 10 10'
+  check_text '130 131 132 133 134'
+  check_text '0 0 0 0 0'
+  check_text 'Min, Max = 10 10'
+  check_text 'rhot  3  t,z,y,x  density'
+done
+
 # Scripts take the number of the file from the second line of the result, so
 # that remarks about its axes come after the lines that all files have.
 printf 'dset %s\n' "$sdf_fixtures/uneven_times.nc" > "$test_root/uneven.xdf"

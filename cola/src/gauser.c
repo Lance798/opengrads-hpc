@@ -3718,6 +3718,26 @@ static char *gxoutStn[10]  = {"0", "Value", "Barb", "Findstn", "Model",
 
 char *dweek[8] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat","???"};
 
+/* The units field of a variable, or the dimensions that the descriptor lists there */
+
+static void gaprntunits (struct gavar *pvar) {
+gadouble *units = pvar->ngiven ? pvar->given : pvar->units;
+gaint j;
+  for (j=0; j<5; j++) {
+    if (units[j] == -999) continue;
+    if      (units[j] == -100) gaprnt(2,"x");
+    else if (units[j] == -101) gaprnt(2,"y");
+    else if (units[j] == -102) gaprnt(2,"z");
+    else if (units[j] == -103) gaprnt(2,"t");
+    else if (units[j] == -104) gaprnt(2,"e");
+    else {
+      snprintf(pout,1255,"%g",units[j]);
+      gaprnt(2,pout);
+    }
+    if (units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
+  }
+}
+
 gaint gaqury (char *cmd, char *ccc, struct gacmn *pcm) {
 struct gafile *pfi;
 struct gavar *pvar;
@@ -4944,21 +4964,7 @@ gadouble minvals[4], maxvals[4],dval;
 	else
 	  snprintf(pout,1255,"%s  %i  ",pvar->abbrv,pvar->levels);
 	gaprnt(2,pout);
-	/* print out the values in the units field */
-	for (j=0; j<5; j++) {
-	  if (pvar->units[j] != -999) {
-	    if      (pvar->units[j] == -100) gaprnt(2,"x");
-	    else if (pvar->units[j] == -101) gaprnt(2,"y");
-	    else if (pvar->units[j] == -102) gaprnt(2,"z");
-	    else if (pvar->units[j] == -103) gaprnt(2,"t");
-	    else if (pvar->units[j] == -104) gaprnt(2,"e");
-	    else {
-	      snprintf(pout,1255,"%g",pvar->units[j]);
-	      gaprnt(2,pout);
-	    }
-	    if (pvar->units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
-	  }
-	}
+	gaprntunits(pvar);
 	/* print out the description */
 	snprintf(pout,1255,"  %s\n",pvar->varnm);
         gaprnt(2,pout);
@@ -5026,21 +5032,7 @@ gadouble minvals[4], maxvals[4],dval;
       /* print out the variable name and the number of levels */
       snprintf(pout,1255,"     %s  %i  ",pvar->abbrv,pvar->levels);
       gaprnt(2,pout);
-      /* print out the values in the units field */
-      for (j=0; j<5; j++) {
-	if (pvar->units[j] != -999) {
-	  if      (pvar->units[j] == -100) gaprnt(2,"x");
-	  else if (pvar->units[j] == -101) gaprnt(2,"y");
-	  else if (pvar->units[j] == -102) gaprnt(2,"z");
-	  else if (pvar->units[j] == -103) gaprnt(2,"t");
-	  else if (pvar->units[j] == -104) gaprnt(2,"e");
-	  else {
-	    snprintf(pout,1255,"%g",pvar->units[j]);
-	    gaprnt(2,pout);
-	  }
-	  if (pvar->units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
-	}
-      }
+      gaprntunits(pvar);
       /* print out the description */
       snprintf(pout,1255,"  %s\n",pvar->varnm);
       gaprnt(2,pout);

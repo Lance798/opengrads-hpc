@@ -713,6 +713,8 @@ struct gavar {
   gaint isdvar;                /* Variable is a valid data variable (for SDF files) */
   gaint nvardims;              /* Number of variable dimensions        */
   gaint nh5vardims;            /* Number of variable dimensions for hdf5 */
+  gadouble given[16];          /* for netcdf and hdf5, the dimensions in units as the descriptor lists */
+  gaint ngiven;                /* them, where the file does not have some of them; else ngiven is 0 */
   gaint vardimids[100];        /* Variable dimension IDs. 	       */
 #if USEHDF5==1
   hid_t h5varflg;              /* hdf5 variable has been opened */

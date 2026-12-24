@@ -2760,6 +2760,7 @@ char dimname[H4_MAX_NC_NAME+1];
     pvar->isu = 0;
     pvar->isdvar = 0;
     pvar->nvardims = 0;
+    pvar->ngiven = 0;
     pvar->nh5vardims = 0; 
     for (ii=0; ii<16; ii++) pvar->units[ii]=-999;
 

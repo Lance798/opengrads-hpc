@@ -1257,6 +1257,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	pvar->isdvar = 0;
 	pvar->nvardims = 0; 
 	pvar->nh5vardims = 0; 
+	pvar->ngiven = 0;
 	pvar->g2aflg = 0;
 #if USEHDF5==1
 	pvar->h5varflg=-999;

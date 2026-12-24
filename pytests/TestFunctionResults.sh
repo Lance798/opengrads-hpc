@@ -390,6 +390,22 @@ class Functions(unittest.TestCase):
         self.assertIsInstance(got[0], str)
         self.assertIsInstance(got[1], list)
 
+    def test_mistakes_behind_an_operand(self):
+        """A function that fails may not take the operand before it for its own result: freed twice, it ended GrADS."""
+        table = (Path(sys.argv[4])/'cola'/'src'/'gahelp.c').read_text()
+        table = table[table.index('static const struct gahelp funcs[]'):]
+        usages = re.findall(r'\n  \{"(\w+)",\s*"\w+\(([^)]*)\)', table[:table.index('\n};')])
+        self.assertGreater(len(usages), 50)
+        calls = ['u-lterp(nosuch,u)', 'u-lterp(u,nosuch)', 'u-stnave(nosuch,t=1,t=2,1)', 'u-coll2gr(99,1)']
+        for name, usage in usages:
+            words = [word.strip(' <>') for word in usage.split(',')]
+            right = [{'dim1': 't=1', 'dim2': 't=2', 'xdim1': 'lon=0', 'xdim2': 'lon=90', 'ydim1': 'lat=-30',
+                      'ydim2': 'lat=30'}.get(word, 'u') for word in words if word]
+            for wrong in 'nosuch', '', '9', 't=1':
+                calls += ['u-%s(%s)' % (name, ','.join(right[:n]+[wrong]+right[n+1:])) for n in range(len(right))]
+        text = grads('\n'.join(OPEN+['set gxout stat']+['d '+call for call in calls]+['d u']))
+        self.assertIn('Valid count', text[text.rindex('ga-> d u\n'):])
+
     def test_axes_of_a_loop(self):
         """tloop and eloop make a grid of their own, and queries convert with its axes, in both directions."""
         text = (ROOT/'globe.ctl').read_text()                  # the times of the file as members of an ensemble
@@ -599,4 +615,4 @@ class Stations(unittest.TestCase):
 
 unittest.main(argv=['TestFunctionResults'])
 PY
-python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root"
+python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root" "$repo_root"
