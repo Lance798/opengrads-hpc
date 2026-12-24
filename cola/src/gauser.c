@@ -568,7 +568,7 @@ size_t sz,len;
 
 gaint gacmd (char *com, struct gacmn *pcm, gaint exflg) {
 gaint keepcanvas,canvasaa;
-gaint performance=0;
+gaint performance=0,progress=0;
 gadouble performance_start=ga_perf_clock();
 struct gafile *pfi,*pfi2;
 struct gadefn *pdf,*pdf2;
@@ -648,6 +648,8 @@ FILE *pdefid=NULL;
     }
     if (flag) {
       performance=ga_perf_begin(com,performance_start);
+      gaprogcommand("define");
+      progress=1;
       if (pcm->pfid==NULL) {
         gaprnt (0,"DEFINE error:  no file open yet\n");
         retcod = 1;
@@ -1417,6 +1419,8 @@ FILE *pdefid=NULL;
     goto retrn ;
   } else if (cmpwrd("d",cmd) || cmpwrd("display",cmd)) {
     performance=ga_perf_begin(com,performance_start);
+    gaprogcommand("display");
+    progress=1;
     if (pcm->pfid==NULL) {
       gaprnt (0,"DISPLAY error:  no file open yet\n");
       retcod = 1;
@@ -1433,11 +1437,15 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
+    gaprogcommand("collect");
+    progress=1;
     retcod = gacoll(cmd, pcm);
     goto retrn;
   }
   else if (cmpwrd("define",cmd)) {
     performance=ga_perf_begin(com,performance_start);
+    gaprogcommand("define");
+    progress=1;
     if (pcm->pfid==NULL) {
       gaprnt (0,"DEFINE error:  no file open yet\n");
       retcod = 1;
@@ -1470,6 +1478,8 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     } 
+    gaprogcommand("sdfwrite");
+    progress=1;
     retcod = ncwrite(cmd, pcm);
     goto retrn;
   }
@@ -1561,6 +1571,7 @@ FILE *pdefid=NULL;
   }
 
 retrn:
+  if (progress) gaprogcommand(NULL);
   if (hintcom) {
     if (retcod>0 || gahelpfailed()) gahelpafter(hintcom,pcm);   /* quit is -1 */
     gree(hintcom,"hintcom");

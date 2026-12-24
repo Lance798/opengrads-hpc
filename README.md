@@ -45,8 +45,8 @@ libraries are available.
 - **OpenMP calculation engine.** Common grid arithmetic, functions, and
   reductions can use multiple CPU cores. The default is four calculation
   threads; control it with `set threads N`, `./opengrads -j N`, or
-  `GA_NUM_THREADS=N`. A long `ave`, `sum`, `tloop`, `define` and the like
-  shows a progress line with the time left. See
+  `GA_NUM_THREADS=N`. A `display` or `define` that takes more than a second
+  shows a progress line, with the time left where that is known. See
   [performance notes](docs/PERFORMANCE.md).
 
 - **Last-command performance report.** `q performance` shows the last DISPLAY

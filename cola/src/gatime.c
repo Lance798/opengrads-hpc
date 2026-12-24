@@ -746,7 +746,7 @@ static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *va
         }
       }
     }
-    if(c->reads)gaprogpulse();
+    if(c->reads)gaprogahead(done);
     else gaprogstep(done*(c->z2-c->z1+1));
   }
   pool_active=0;return 0;

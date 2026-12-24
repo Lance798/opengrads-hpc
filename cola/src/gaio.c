@@ -363,7 +363,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   gadouble *gr;
   char *gru;
   gaint x,i,id,jd,d[5],dx[5];
-  gaint incr,rc,dflag,size;
+  gaint incr,rc,dflag,size,done,level;
   size_t sz;
 #if USEHDF5==1
   hid_t dsid,vid;
@@ -611,9 +611,11 @@ gaint gaggrd (struct gagrid *pgrid) {
 
   /* Handle case where X varies. */
   dflag = 0;
+  done = 0;
   if ( id == 0 ) {
     if (jd<0) jd = 1;      
 
+    level = gaprogbeg("",pgr->dimmax[jd]-pgr->dimmin[jd]+1);
     for (d[jd]=pgr->dimmin[jd]; d[jd]<=pgr->dimmax[jd]; d[jd]++) {
 
       if (d[jd]<1 || d[jd]>dx[jd]) {
@@ -624,12 +626,14 @@ gaint gaggrd (struct gagrid *pgrid) {
       } 
       else {
         rc = gagrow(gr, gru, d);
-        if (rc > 0 ) return (1);
+        if (rc > 0 ) { gaprogend(level); return (1); }
         if (rc==0) dflag=1;
       }
       gr += incr;
       gru += incr;
+      gaprogstep(++done);
     }
+    gaprogend(level);
     if (!dflag) goto nodatmsg;
     return (0);
   }
@@ -639,6 +643,7 @@ gaint gaggrd (struct gagrid *pgrid) {
     if (id<0) { id=0; jd=1; }
     else jd=0;
   }
+  level = gaprogbeg("",(pgr->dimmax[jd]-pgr->dimmin[jd]+1)*(pgr->dimmax[id]-pgr->dimmin[id]+1));
   for (d[jd]=pgr->dimmin[jd]; d[jd]<=pgr->dimmax[jd]; d[jd]++) {
     if (d[jd]<1 || d[jd]>dx[jd]) {
       for (i=0; i<incr; i++,gr++,gru++) {
@@ -653,13 +658,15 @@ gaint gaggrd (struct gagrid *pgrid) {
 	}
         else {
           rc = garrow (d[0], d[1], d[2], d[3], d[4], 1, gr, gru, pgr->toff);  
-          if (rc != 0 ) return (1);
+          if (rc != 0 ) { gaprogend(level); return (1); }
           dflag=1;
         }
         gr++; gru++;
+        gaprogstep(++done);
       }
     }
   }
+  gaprogend(level);
   if (!dflag) goto nodatmsg;
 
   return (0);

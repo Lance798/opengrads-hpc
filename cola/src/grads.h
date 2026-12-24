@@ -923,6 +923,8 @@ gaint gaprogbeg (const char *, gaint);
 void gaprogtotal (gaint);
 void gaprogstep (gaint);
 void gaprogpulse (void);
+void gaprogahead (gaint);
+void gaprogcommand (const char *);
 void gaprogend (gaint);
 void gaprogpause (void);
 void gaprogreset (void);

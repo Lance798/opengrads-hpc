@@ -2514,9 +2514,18 @@ off_t ftello(FILE *stream) {
    is not a terminal, and the line is taken away before anything else is
    printed and when the command ends, so output and logs read as before.
    GA_PROGRESS=off turns it off; a number sets the delay in seconds. iTerm2
-   also shows it in its own progress bar (outside tmux). */
+   also shows it in its own progress bar (outside tmux).
+
+   A command that takes long shows the line whether or not it has a loop that
+   reports, and however long one step of it takes: display and define say when
+   they start and end (gaprogcommand), and a thread of its own (progwatcher)
+   keeps the line up to date. The second is counted from the start of the
+   command, not of each loop in it. While nothing tells how far it is, the
+   line only has the time taken. All of it is behind one lock. */
 
 #include <time.h>
+#include <signal.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include "gaomp.h"
 
@@ -2524,8 +2533,9 @@ off_t ftello(FILE *stream) {
 #include "gatime.h"
 
 static struct {
-  char what[16];
+  char what[16];                   /* empty for one not worth naming */
   gaint total, done;
+  gaint ahead;                     /* steps read already, but not done */
 } prog[PROG_LEVELS];
 static gaint progdepth=0;          /* loops running */
 static gaint progn=0;              /* of them recorded */
@@ -2536,7 +2546,13 @@ static gaint progon=-1;            /* -1 not decided yet */
 static gaint progiterm=0;
 static gaint progutf8=0;
 static gadouble progdelay=1.0;
-static gadouble progt0,proglast;
+static gadouble progt0,proglast;   /* the loop began, the line was drawn */
+static gadouble progstart;         /* the command began */
+static gadouble progquiet=0.0;     /* not before this: something is being printed */
+static char progwhat[16];          /* the command that is running, or empty */
+static gaint progwatch=0;          /* its thread: 1 running, -1 not possible */
+static pthread_mutex_t proglock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t progwake=PTHREAD_COND_INITIALIZER;
 
 static gadouble prognow (void) {
 struct timespec t;
@@ -2753,25 +2769,38 @@ ssize_t r;
   }
 }
 
-/* Take the line away, before other output or when the work is done */
+/* Take the line away */
 
-void gaprogpause (void) {
+static void progerase (void) {
   if (!progshown) return;
   fflush(stdout);
   progput("\r\033[K");
   progshown = 0;
 }
 
+/* The same, before other output: that gets a moment to itself */
+
+void gaprogpause (void) {
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  progerase();
+  progquiet = prognow() + 0.3;
+  pthread_mutex_unlock(&proglock);
+}
+
 static void progdraw (void) {
 struct winsize ws;
 char line[256],bar[512],el[32],left[32],label[64],count[80];
 gadouble f,t,elapsed;
-gaint i,cols,width,fill,pct,used;
+gaint i,cols,width,fill,pct,used,known;
 
   /* how far along, the steps inside counting as part of a step */
   f = 0.0;
+  known = 0;
   for (i=progn-1; i>=0; i--) {
     if (prog[i].total<=0) continue;
+    known = 1;
+    if (f<prog[i].ahead) f = prog[i].ahead;
     f = (prog[i].done + f) / prog[i].total;
     if (f>1.0) f = 1.0;
   }
@@ -2779,7 +2808,7 @@ gaint i,cols,width,fill,pct,used;
   if (f<progf) f = progf;
   progf = f;
   t = prognow();
-  elapsed = t - progt0;
+  elapsed = t - progstart;
   if (elapsed < progdelay) return;
   if (progshown && t-proglast < 0.2) return;
   proglast = t;
@@ -2790,18 +2819,29 @@ gaint i,cols,width,fill,pct,used;
 
   label[0] = '\0';
   for (i=0; i<progn; i++) {               /* define > ave */
-    if (i) strncat(label," > ",sizeof(label)-strlen(label)-1);
+    if (prog[i].what[0]=='\0') continue;
+    if (label[0]) strncat(label," > ",sizeof(label)-strlen(label)-1);
     strncat(label,prog[i].what,sizeof(label)-strlen(label)-1);
   }
+  if (label[0]=='\0') snprintf(label,sizeof(label),"%s",progwhat);
+  count[0] = '\0';
+  if (known && prog[0].total>0) {
+    i = prog[0].done + prog[0].ahead;
+    snprintf(count,sizeof(count),"%d/%d  ",i<prog[0].total ? i : prog[0].total,prog[0].total);
+  }
+  used = (gaint)strlen(count);
   i = ga_time_active_workers();
-  if (i) snprintf(count,sizeof(count),"%d/%d  %d workers x 1 thread",prog[0].done,prog[0].total,i);
+  if (i) snprintf(count+used,sizeof(count)-used,"%d workers x 1 thread",i);
   else {
     i = ga_omp_get_threads();
-    snprintf(count,sizeof(count),"%d/%d  %d thread%s",prog[0].done,prog[0].total,i,i==1 ? "" : "s");
+    snprintf(count+used,sizeof(count)-used,"%d thread%s",i,i==1 ? "" : "s");
   }
   progtime(el,sizeof(el),elapsed);
-  if (f>0.0 && elapsed>=1.0) {
-    progtime(left,sizeof(left),elapsed*(1.0-f)/f);
+  if (!known) snprintf(line,sizeof(line),"  %s  %s",count,el);
+  /* The first step can take longer than the others, having opened the file or
+     read ahead: no guess from too little */
+  else if (t-progt0>=1.0 && (f>=0.05 || (f>=0.005 && t-progt0>=10.0))) {
+    progtime(left,sizeof(left),(t-progt0)*(1.0-f)/f);
     snprintf(line,sizeof(line)," %3d%%  %s  %s, about %s left",
              (gaint)(f*100.0),count,el,left);
   } else
@@ -2809,7 +2849,7 @@ gaint i,cols,width,fill,pct,used;
   used = (gaint)strlen(label) + 4 + (gaint)strlen(line);
   width = cols - 1 - used;
   if (width>40) width = 40;
-  if (width<10) {                          /* narrow: no bar */
+  if (width<10 || !known) {                /* narrow, or nothing to show in it: no bar */
     width = 0;
     snprintf(bar,sizeof(bar),"%s%s",label,line);
   } else {
@@ -2828,12 +2868,79 @@ gaint i,cols,width,fill,pct,used;
   progput(bar);
   progput("\033[K");
   progshown = 1;
-  pct = (gaint)(f*100.0);
+  pct = known ? (gaint)(f*100.0) : -2;
   if (progiterm && pct!=progpct) {
-    snprintf(line,sizeof(line),"\033]9;4;1;%d\a",pct);
+    if (known) snprintf(line,sizeof(line),"\033]9;4;1;%d\a",pct);
+    else snprintf(line,sizeof(line),"\033]9;4;3\a");      /* busy */
     progput(line);
     progpct = pct;
   }
+}
+
+/* Nothing runs any more, and nothing of it stays on the terminal */
+
+static void progclear (void) {
+  progdepth = 0;
+  progn = 0;
+  progerase();
+  if (progpct!=-1) {
+    fflush(stdout);
+    progput("\033]9;4;0\a");
+    progpct = -1;
+  }
+}
+
+/* Keep the line up to date while a command runs */
+
+static void *progwatcher (void *unused) {
+struct timespec t;
+  (void)unused;
+  pthread_mutex_lock(&proglock);
+  for (;;) {
+    if (progwhat[0]=='\0') { pthread_cond_wait(&progwake,&proglock); continue; }
+    clock_gettime(CLOCK_REALTIME,&t);
+    t.tv_nsec += 250000000;
+    if (t.tv_nsec>=1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+    pthread_cond_timedwait(&progwake,&proglock,&t);
+    if (progwhat[0] && prognow()>=progquiet) progdraw();
+  }
+  return (NULL);
+}
+
+/* A command that may take long starts, or with NULL ends */
+
+void gaprogcommand (const char *what) {
+#if !defined(_WIN32)
+sigset_t none,old;
+#endif
+pthread_t id;
+
+  if (progon<0) progsetup();
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  if (what==NULL) {
+    progwhat[0] = '\0';
+    progclear();
+  } else if (progwhat[0]=='\0') {
+    progclear();
+    snprintf(progwhat,sizeof(progwhat),"%s",what);
+    progstart = progt0 = prognow();
+    progf = 0.0;
+    if (progwatch==0) {
+      /* It gets no signals: Ctrl-C has to interrupt what the command waits for */
+#if !defined(_WIN32)
+      sigfillset(&none);
+      pthread_sigmask(SIG_SETMASK,&none,&old);
+#endif
+      progwatch = pthread_create(&id,NULL,progwatcher,NULL) ? -1 : 1;
+      if (progwatch==1) pthread_detach(id);
+#if !defined(_WIN32)
+      pthread_sigmask(SIG_SETMASK,&old,NULL);
+#endif
+    }
+    pthread_cond_signal(&progwake);
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
 /* A loop of total steps starts. Returns its level, for gaprogend. */
@@ -2841,9 +2948,10 @@ gaint i,cols,width,fill,pct,used;
 gaint gaprogbeg (const char *what, gaint total) {
 gaint lv;
   if (progon<0) progsetup();
+  pthread_mutex_lock(&proglock);
   if (progdepth==0) {
     progt0 = prognow();
-    proglast = 0.0;
+    if (progwhat[0]=='\0') { progstart = progt0; proglast = 0.0; }
     progf = 0.0;
   }
   lv = progdepth++;
@@ -2851,52 +2959,75 @@ gaint lv;
     snprintf(prog[lv].what,sizeof(prog[lv].what),"%s",what);
     prog[lv].total = total;
     prog[lv].done = 0;
+    prog[lv].ahead = 0;
     progn = lv+1;
   }
+  pthread_mutex_unlock(&proglock);
   return (lv);
 }
 
 /* The innermost loop now knows how many steps it takes */
 
 void gaprogtotal (gaint total) {
-  if (progdepth==0 || progdepth>PROG_LEVELS) return;
-  prog[progdepth-1].total = total;
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) prog[progdepth-1].total = total;
+  pthread_mutex_unlock(&proglock);
 }
 
 /* The innermost loop has done this many of its steps */
 
 void gaprogstep (gaint done) {
-  if (progdepth==0 || progdepth>PROG_LEVELS) return;   /* too deep to follow */
-  prog[progdepth-1].done = done;
-  if (progon>0) progdraw();
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) {         /* or it is too deep to follow */
+    prog[progdepth-1].done = done;
+    prog[progdepth-1].ahead = 0;
+    if (progon>0) progdraw();
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
-/* Reading a batch does not finish its reduction. Refresh elapsed time and
-   worker status without resetting the caller's completed-fold count. */
+/* It has the data of so many more steps. Reading them does not finish them,
+   but it is what takes the time, so it counts for how far along it is. */
+
+void gaprogahead (gaint steps) {
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) {
+    prog[progdepth-1].ahead = steps;
+    if (progon>0) progdraw();
+  }
+  pthread_mutex_unlock(&proglock);
+}
+
+/* Refresh the time taken and the workers */
+
 void gaprogpulse (void) {
-  if (progdepth>0 && progdepth<=PROG_LEVELS && progon>0) progdraw();
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) progdraw();
+  pthread_mutex_unlock(&proglock);
 }
 
-/* The loop at this level is through, or gave up, with any inside it */
+/* The loop at this level is through, or gave up, with any inside it. The line
+   stays while its command goes on. */
 
 void gaprogend (gaint level) {
-  if (level<0 || level>=progdepth) return;
-  progdepth = level;
-  progn = level<PROG_LEVELS ? level : PROG_LEVELS;
-  if (progdepth==0) gaprogreset();
+  pthread_mutex_lock(&proglock);
+  if (level>=0 && level<progdepth) {
+    progdepth = level;
+    progn = level<PROG_LEVELS ? level : PROG_LEVELS;
+    if (progdepth==0 && progwhat[0]=='\0') progclear();
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
 /* The command is over: whatever was left goes */
 
 void gaprogreset (void) {
-  progdepth = 0;
-  progn = 0;
-  gaprogpause();
-  if (progpct>=0) {
-    fflush(stdout);
-    progput("\033]9;4;0\a");
-    progpct = -1;
-  }
+  if (progon<=0) { progdepth = progn = 0; return; }
+  pthread_mutex_lock(&proglock);
+  progwhat[0] = '\0';
+  progclear();
+  pthread_mutex_unlock(&proglock);
 }
 
 #endif  /* STNDALN */

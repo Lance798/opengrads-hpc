@@ -36,6 +36,12 @@ use fewer objects for filled grids and text. The GrADS baseline remains
 
 ### Improved since 1.0.16 (not yet released)
 
+- **The progress line shows for every `display` and `define` that takes more
+  than a second.** Before, it needed a loop that reports: it did not show for a
+  long cross-section, nor for many short averages in one expression, and came
+  late when the first step took long. While data are read ahead it now counts
+  them, instead of standing at 4% and then finishing. See
+  [PERFORMANCE.md](PERFORMANCE.md#how-long-it-will-take).
 - **Averages over the whole horizontal plane** read each level once.
   `ave(ave(th,x=1,x=nx),y=1,y=ny)` as a profile, over time, or as a
   height-time section went through all levels again for every row. For

@@ -473,15 +473,20 @@ Averaging.  dim = 3, start = 1, end = 2920
 ave [██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░]  35%  1022/2920  4 threads  0:41, about 1:16 left
 ```
 
-It follows `ave`, `mean`, `sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`,
-`tloop`, `eloop`, `gint`, and `define`. A calculation inside another counts
-as part of its step, so `define x = ave(t,t-30,t+30)` over a year of days
-shows one line, `define > ave`, that moves as each average does. The line is
-taken away before anything else is printed and when the command ends, so the
-output reads as before, and it never appears when the output goes to a file
-or a pipe, or inside a script's `result`. In iTerm2 (outside tmux) the
-progress also shows in iTerm2's own progress bar. Ctrl-C stops the
-calculation as usual.
+Every `display` and `define` shows it (`collect` and `sdfwrite` too), counted
+from the start of the command. How far along it is comes from `ave`, `mean`,
+`sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`, `tloop`, `eloop`, `gint`, and
+`define`, and from reading a grid row by row. When nothing tells, as while a
+library reads a whole section at once, the line has only the time taken. The
+time left shows once there is enough to go by.
+
+A calculation inside another counts as part of its step, so
+`define x = ave(t,t-30,t+30)` over a year of days shows one line,
+`define > ave`, that moves as each average does. The line is taken away before
+anything else is printed and when the command ends, so the output reads as
+before, and it never appears when the output goes to a file or a pipe, or
+inside a script's `result`. In iTerm2 (outside tmux) the progress also shows in
+iTerm2's own progress bar. Ctrl-C stops the calculation as usual.
 
 `GA_PROGRESS=off` turns the line off; a number sets how many seconds a
 calculation runs before it appears (default 1).
@@ -1192,9 +1197,9 @@ share the budget. Each batch still contains at most 256 times. This replaces
 the fixed 64 MiB limit that otherwise leaves too few large planes in flight
 for 32--128 workers. The worker-memory estimate and 128 MiB per-time result
 limit remain in force. Tiny batches, unsupported grids and other formats
-retain their existing readers. While a batch is being read, the progress bar
-refreshes elapsed time/active workers; completed reduction steps advance only
-after those values have actually been folded.
+retain their existing readers. While a batch is being read, the progress line
+counts the times that have arrived: reading them is what takes the time, and
+folding them in follows at once.
 
 `TestTimeMeanWorkers.sh` checks 320 input times across two batches, including
 the original time order, all eight reduction selectors, increments, weighted
