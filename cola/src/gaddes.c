@@ -1258,6 +1258,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	pvar->nvardims = 0; 
 	pvar->nh5vardims = 0; 
 	pvar->ngiven = 0;
+	pvar->opened = 0;
 	pvar->g2aflg = 0;
 #if USEHDF5==1
 	pvar->h5varflg=-999;
@@ -2876,6 +2877,7 @@ size_t sz;
   pfi->fseq = -999;      /* No sequence number assigned */
   pfi->dhandle = -999;   /* Assume not a gadods stn data set */
   pfi->packflg = 0;      /* Assume data are not packed */
+  pfi->opens = 0;
   pfi->undefattrflg = 0; /* Assume no undef attribute names given */
   pfi->pa2mb = 0;        /* Assume pressure values are given in mb */
   pfi->undef = -9.99e8; 

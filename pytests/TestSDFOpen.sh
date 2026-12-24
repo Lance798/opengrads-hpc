@@ -375,6 +375,87 @@ GRADS_COMMANDS
   check_text 'rhot  3  t,z,y,x  density'
 done
 
+# The files of a template: each has its own scale factor, offset, and missing
+# value, as monthly files of a reanalysis do, and here also another order of the
+# variables, one of them without the time. What the first file had was used for
+# all of them, in OpenGrADS too. A missing attribute is said once.
+for dtype in netcdf hdf5_grid; do
+  if [[ "$dtype" == hdf5_grid ]] && ! grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h" 2> /dev/null; then
+    continue
+  fi
+  cat > "$test_root/packed.ctl" <<CTL
+dset $sdf_fixtures/packed_%t1.nc
+options template
+dtype $dtype
+undef -999 _FillValue
+unpack scale_factor add_offset
+xdef 3 linear 100 1
+ydef 2 linear 10 1
+zdef 1 linear 1 1
+tdef 2 linear 00z01jan2020 1hr
+vars 2
+u=>u 0 t,y,x wind
+v=>v 0 t,y,x wind
+endvars
+CTL
+  sed 's/_FillValue/no_such_attribute/' "$test_root/packed.ctl" > "$test_root/unmarked.ctl"
+  cat > "$test_root/packed.xdf" <<XDF
+dset $sdf_fixtures/packed_%t1.nc
+options template
+xdef lon 3 linear 100 1
+ydef lat 2 linear 10 1
+tdef time 2 linear 00z01jan2020 1hr
+XDF
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 GA_PROGRESS=off \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+open $test_root/packed.ctl
+set gxout print
+set prnopts %g 6 1
+set t 1
+d u
+d v
+set t 2
+d u
+d v
+set t 1
+d v+0.5
+d ave(u,t=1,t=2)
+set x 2
+set y 1
+set t 1 2
+d u*10
+d v*10
+close 1
+open $test_root/unmarked.ctl
+set t 1
+d u
+d ave(u,t=1,t=2)
+set t 2
+d u
+close 1
+xdfopen $test_root/packed.xdf
+set t 2
+d u+0.25
+quit
+GRADS_COMMANDS
+  )"
+  check_text '1 2 3 4 5 -9.99e+08'
+  check_text '2.25 3.25 4.25 5.25 6.25 -9.99e+08'
+  check_text '101 102 103 104 105 -9.99e+08'
+  check_text '2 3 4 5 6 -9.99e+08'
+  check_text '102 103 104 105 106 -9.99e+08'
+  check_text '101.5 102.5 103.5 104.5 105.5 -9.99e+08'
+  check_text '1.5 2.5 3.5 4.5 5.5 -9.99e+08'
+  check_text '20 30'
+  check_text '1020 1030'
+  if [[ "$(grep -c 'arning.*"no_such_attribute"' <<< "$output")" -ne 1 ]] ||
+     [[ "$(grep -c '"no_such_attribute" does not exist' <<< "$output")" -gt 1 ]]; then
+    printf 'SDF regression test: a missing attribute was not said once.\n%s\n' "$output" >&2
+    exit 1
+  fi
+done
+
 # Scripts take the number of the file from the second line of the result, so
 # that remarks about its axes come after the lines that all files have.
 printf 'dset %s\n' "$sdf_fixtures/uneven_times.nc" > "$test_root/uneven.xdf"

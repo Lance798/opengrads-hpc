@@ -94,23 +94,33 @@ static gaint debug=0;
 /* Size of cache */
 #define SCNUM 50000
 
-/* Fits the dimensions that the descriptor lists for the current variable of a NetCDF or
-   HDF5 file to the ndims of these lengths that it has there; returns whether they do. A
-   number among them is a place that is fixed (t,0,y,x) and counts as well. Of a list that
-   is too long, as z,y,x for a profile, only what the file has remains: the lengths tell
-   which, or else the first ones are taken. The rest then is as if it was not listed. The
-   next file of a template may be different, so what the descriptor says is kept. */
+/* How many dimensions the descriptor lists for a variable of a NetCDF or HDF5 file. A
+   number among them is a place that is fixed (t,0,y,x) and counts as well. */
 
 #define MAXLISTED 9
 
-static gaint gafitdims (gaint ndims, const size_t *len) {
+static gaint galisted (const gadouble *units) {
+gaint n;
+  for (n=0; n<MAXLISTED && (units[n]>=0 || (units[n]<=-100 && units[n]>=-104)); n++) ;
+  return (n);
+}
+
+/* Fits this list for the current variable to the ndims of these lengths that it has in the
+   file; returns whether they do. Of a list that is too long, as z,y,x for a profile, only
+   what the file has remains. The axes tell which, where they are known from other variables
+   (else NULL), and the lengths; or else the first ones are taken. The rest then is as if it
+   was not listed. The next file of a template may be different, so what the descriptor says
+   is kept. */
+
+static gaint gafitdims (gaint ndims, const size_t *len, const gaint *axis) {
 gaint pick[MAXLISTED],d,k,n,set,score,size,best=-9999;
 gadouble unit;
 
   if (pvr->ngiven) for (d=0; d<16; d++) pvr->units[d] = pvr->given[d];
   pvr->ngiven = 0;
-  for (n=0; n<MAXLISTED && (pvr->units[n]>=0 || (pvr->units[n]<=-100 && pvr->units[n]>=-104)); n++) ;
+  n = galisted(pvr->units);
   if (pfi->ncflg==1) pvr->nvardims = n;
+  else pvr->nh5vardims = n;
   if (ndims>=n) return (ndims==n);
 
   /* every choice of ndims out of the list, those with the first ones before others */
@@ -120,9 +130,11 @@ gadouble unit;
       if (d<ndims) {
         unit = pvr->units[k];
         size = unit<0 ? pfi->dnum[-100-(gaint)unit] : 0;
+        if (axis && axis[d]) score += axis[d]==(gaint)unit ? 10 : -10;
         if (unit>=0) score += len[d]<=(size_t)unit ? -100 : (len[d]==1 ? 2 : 1);
+        else if (unit==-103 && pfi->tmplat) score += 1;    /* some of the times */
         else if (len[d]==(size_t)size || (unit==-102 && len[d]==(size_t)pvr->levels)) score += 2;
-        else if (len[d]>(size_t)size || (unit==-103 && pfi->tmplat)) score += 1;
+        else if (len[d]>(size_t)size) score += 1;
         else score -= 100;                                 /* the file has fewer than the grid */
       }
       d++;
@@ -226,7 +238,7 @@ static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volum
     char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
-    if (pvr->h5vid==-999 && h5setup()) return 1;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
     pvr->h5vid=vid;
   }
   rank=H5Sget_simple_extent_ndims(pvr->dataspace);
@@ -1041,7 +1053,7 @@ static gaint gah5zslice(struct gagrid *grid, const gaint *indices,
     char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
-    if (pvr->h5vid==-999 && h5setup()) return 1;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
     pvr->h5vid=vid;
   }
   rank=H5Sget_simple_extent_ndims(pvr->dataspace);
@@ -1452,7 +1464,7 @@ static gaint gah5zint(struct gagrid *grid, struct gazint *integral) {
     char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
-    if (pvr->h5vid==-999 && h5setup()) return 1;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
     pvr->h5vid=vid;
   }
   rank=H5Sget_simple_extent_ndims(pvr->dataspace);
@@ -1698,8 +1710,8 @@ gaint gagrdzint(struct gagrid *grid, struct gazint *integral) {
 	/* No errors, so continue with variable set up */
 	pvr->dataspace = dsid;
 	pvr->h5varflg = vid;
-	/* if we haven't looked at this variable before ... */
-	if (pvr->h5vid == -999) {  
+	/* if we haven't looked at this variable before, or it is another file ... */
+	if (pvr->h5vid == -999 || pfi->tmplat) {  
 	  /* get undef & packing attributes, check cache size */
 	  rc = h5setup();   
 	  if (rc) return (rc);
@@ -3706,18 +3718,46 @@ static void ganccache (gaint ndims, gaint warn) {
 }
 #endif
 
+#if USENETCDF == 1
+
+/* Which axis these dimensions of the file are (-100 for X, and so on, as in the units of a
+   variable), from the variables that have as many as the descriptor lists; else 0 */
+
+static void gancaxes (gaint ndims, const gaint *ids, gaint *axis) {
+struct gavar *pv=pfi->pvar1;
+gadouble *units;
+gaint i,d,k,n,vid,left=ndims,theirs[MAXLISTED];
+
+  for (d=0; d<ndims; d++) axis[d] = 0;
+  for (i=0; i<pfi->vnum && left>0; i++, pv++) {
+    units = pv->ngiven ? pv->given : pv->units;
+    n = galisted(units);
+    if (nc_inq_varid(pfi->ncid, pv->longnm[0]!='\0' ? pv->longnm : pv->abbrv, &vid)!=NC_NOERR ||
+        nc_inq_varndims(pfi->ncid,vid,&k)!=NC_NOERR || k!=n ||
+        nc_inq_vardimid(pfi->ncid,vid,theirs)!=NC_NOERR) continue;
+    for (k=0; k<n; k++) for (d=0; d<ndims; d++)
+      if (theirs[k]==ids[d] && axis[d]==0 && units[k]<0) { axis[d] = (gaint)units[k]; left--; }
+  }
+}
+#endif
+
 /* Set up variable ID, undef value, and unpacking values for NetCDF variables */
 gaint gancsetup (void) {
 #if USENETCDF == 1
   gaint vid,error,rc,oldncopts;
   gadouble val;
-  gaint ndims,d,ids[MAXLISTED];
+  gaint ndims,d,ids[MAXLISTED],axis[MAXLISTED],first;
   size_t len[MAXLISTED];
 
   /* Turn off automatic error handling. */
   ncopts = NC_VERBOSE ;
   oldncopts = ncopts ;
   ncopts = 0;
+
+  /* Each file of a template has numbers of its own for its variables, and may have packed
+     its data with another scale and offset, as monthly files of a reanalysis do. What is
+     missing is said for the first one only. */
+  if (pfi->tmplat && pvr->opened!=pfi->opens) pvr->ncvid = -999;
 
   /* Get the varid if we haven't already done that for this file */
   if (pvr->ncvid == -888) {
@@ -3726,6 +3766,8 @@ gaint gancsetup (void) {
   }
   if (pvr->ncvid == -999) {
     error=0;
+    first = pvr->opened==0;
+    pvr->opened = pfi->opens;
     if (pvr->longnm[0] != '\0') {
       rc = nc_inq_varid(pfi->ncid, pvr->longnm, &vid);
     }
@@ -3749,7 +3791,9 @@ gaint gancsetup (void) {
     rc = nc_inq_varndims(pfi->ncid, vid, &ndims);
     if (rc==NC_NOERR && ndims<=MAXLISTED) rc = nc_inq_vardimid(pfi->ncid, vid, ids);
     for (d=0; d<ndims && d<MAXLISTED && rc==NC_NOERR; d++) rc = nc_inq_dimlen(pfi->ncid, ids[d], len+d);
-    if (rc!=NC_NOERR || !gafitdims(ndims,len)) {
+    d = galisted(pvr->ngiven ? pvr->given : pvr->units);
+    if (rc==NC_NOERR && ndims<d) gancaxes(ndims,ids,axis);
+    if (rc!=NC_NOERR || !gafitdims(ndims,len,ndims<d ? axis : NULL)) {
       snprintf(pout,1255,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
 	       pvr->longnm[0]!='\0' ? pvr->longnm : pvr->abbrv,ndims,pvr->nvardims);
       gaprnt (0,pout);
@@ -3766,7 +3810,7 @@ gaint gancsetup (void) {
       /* get the primary undef value */
       if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr, &val) != NC_NOERR) {
 	snprintf(pout,1255,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
-	gaprnt(1,pout);
+	if (first) gaprnt(1,pout);
         pvr->undef = pfi->undef;
       }
       else {
@@ -3776,7 +3820,7 @@ gaint gancsetup (void) {
       if (pfi->undefattrflg==2) {
         if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr2, &val) != NC_NOERR) {
 	  snprintf(pout,1255,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
-  	  gaprnt(1,pout);
+	  if (first) gaprnt(1,pout);
           pvr->undef2 = pfi->undef;
         }
         else {
@@ -3799,7 +3843,7 @@ gaint gancsetup (void) {
       /* get the scale factor attribute value */
       if (pfi->packflg == 1 || pfi->packflg == 2) {
 	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->scattr, &val) != NC_NOERR) {
-	  gaprnt(1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
+	  if (first) gaprnt(1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
 	  pvr->scale = 1.0;
 	}
 	else {
@@ -3810,7 +3854,7 @@ gaint gancsetup (void) {
       if (pfi->packflg == 2 || pfi->packflg == 3) {
 	/* get the add offset attribute value */
 	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->ofattr, &val) != NC_NOERR) {
-	  gaprnt(1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
+	  if (first) gaprnt(1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
 	  pvr->add = 0.0;
 	}
 	else {
@@ -3821,7 +3865,7 @@ gaint gancsetup (void) {
 
 #if HAVENETCDF4 == 1
     /* Set the cache size, and check it against the chunk size */
-    ganccache(ndims,1);
+    ganccache(ndims,first);
     pvr->cachegen = cachegen;
 #endif
   }   /* matches if (pvr->ncvid == -999)   */
@@ -4869,6 +4913,8 @@ return (0);
 static gaint h5chunks (hid_t, size_t *, size_t *);
 #endif
 
+static gaint h5quiet=0;        /* missing attributes have been told about */
+
 /* Sets up an hdf5 variable:
      makes sure the variable exists in the file
      gets the undef value
@@ -4880,10 +4926,13 @@ gaint h5setup(void) {
   hid_t vid=0, dsid, plid;
   gadouble val,preemption;
   char *vname;
-  gaint rank; 
+  gaint rank,first; 
   size_t size,nslots,cache,chunk[H5S_MAX_RANK];
 
-  if (pvr->h5vid == -888) return(1);  /* already tried and failed */
+  if (pvr->h5vid == -888 && !pfi->tmplat) return(1);  /* already tried and failed */
+  first = pvr->opened==0;                             /* later files of a template: say nothing twice */
+  pvr->opened = pfi->opens;
+  h5quiet = !first;
   if (pvr->h5varflg > 0) vid = pvr->h5varflg;
   if (pvr->dataspace > 0) dsid = pvr->dataspace;
 
@@ -4898,7 +4947,7 @@ gaint h5setup(void) {
     if (h5attr(vid, vname, pfi->undefattr, &val) != 0) {
       snprintf(pout,1255,"h5setup warning: Could not retrieve undef attribute \"%s\" -- using %g instead\n",
 	      pfi->undefattr,pfi->undef);
-      gaprnt(1,pout);
+      if (first) gaprnt(1,pout);
       pvr->undef = pfi->undef;
     }
     else {
@@ -4920,7 +4969,7 @@ gaint h5setup(void) {
     if (pfi->packflg == 1 || pfi->packflg == 2) {
       if (h5attr(vid, vname, pfi->scattr, &val) != 0) {
 	snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
-	gaprnt(1,pout);
+	if (first) gaprnt(1,pout);
       }
       else { 
 	pvr->scale = val;
@@ -4930,7 +4979,7 @@ gaint h5setup(void) {
     if (pfi->packflg == 2 || pfi->packflg == 3) {
       if (h5attr(vid, vname, pfi->ofattr, &val) != 0) {
 	snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
-	gaprnt(1,pout);
+	if (first) gaprnt(1,pout);
       }
       else {
 	pvr->add = val;
@@ -4939,7 +4988,8 @@ gaint h5setup(void) {
   }
   
   /* Check the chunk size */
-  if ((rank = h5chunks(vid,chunk,&size)) > 0 && (plid = H5Dget_access_plist(vid)) > 0) {
+  h5quiet = 0;
+  if (first && (rank = h5chunks(vid,chunk,&size)) > 0 && (plid = H5Dget_access_plist(vid)) > 0) {
     if (H5Pget_chunk_cache(plid,&nslots,&cache,&preemption) >= 0) chunkwarning(chunk,rank,size,cache);
     H5Pclose(plid);
   }
@@ -4982,7 +5032,7 @@ gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
   rank = H5Sget_simple_extent_ndims(*dataspace);
   if (rank>=0 && rank<=MAXLISTED && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {
     for (i=0; i<rank; i++) shape[i] = (size_t)dims[i];
-    gafitdims(rank,shape);
+    gafitdims(rank,shape,NULL);
   }
   /* its cache can only be set while it is opened, and depends on its chunks */
   rank = h5chunks(*h5varflg,chunk,&width);
@@ -5377,7 +5427,7 @@ gaint h5attr(gah5id varid, char *vname, char *aname, gadouble *value) {
      Check the element count before reading into one double. */
   if (H5Aexists(vid,aname)<=0) {
     snprintf(pout,1255,"HDF5 attribute named \"%s\" does not exist\n",aname);
-    gaprnt(2,pout);
+    if (!h5quiet) gaprnt(2,pout);
     return 1;
   }
   aid=H5Aopen(vid,aname,H5P_DEFAULT);
@@ -6431,6 +6481,7 @@ char *filename;
   }
   /* set the ncid in the gafile structure */
   pfil->ncid = i;     
+  pfil->opens++;
   if (!ga_time_is_worker()) ganccheck(i,filename,!tflag);
 #endif
   return (0);
@@ -6492,6 +6543,7 @@ gaint gaoph5 (struct gafile *pfil, gaint tflag, gaint eflag) {
   /* if file opened, set the file id in the gafile structure */
   if (op) {
     pfil->h5id = h5id;     
+    pfil->opens++;
     return (0);
   }
   else {
