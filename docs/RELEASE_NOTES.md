@@ -336,11 +336,39 @@ Functions and commands that did not do what they say:
 
 ## opengrads-hpc 1.0.16
 
-This release improves interactive history and completion, adds convenient
-dimension selection and animation steps, and reports the work performed by
-the last analysis command. Vector exports follow the canvas orientation and
-use fewer objects for filled grids and text. The GrADS baseline remains
-`2.2.1.oga.1`.
+This release finds earlier commands by their first letters, completes more with
+Tab, and takes `last` and `nx` when you set dimensions. PDF, SVG, and other vector
+files are smaller. The GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **Up and Down find earlier commands by their first letters:** type `set`, then
+  press Up. See [PROMPT.md](PROMPT.md).
+- **Tab** shows all commands, scripts, files, variables, and functions that fit,
+  in colored groups.
+- **`set z 1 last`,** also with `nx`, `ny`, `nz`, `nt`, and expressions such as
+  `nx/2+1`. See [DIMENSIONS.md](DIMENSIONS.md).
+- **`set loopincr 3`** draws every third time of an animation.
+- **`q performance`** tells how long the last `d` or `define` took, and how it
+  read the data. See [QUERY_PERFORMANCE.md](QUERY_PERFORMANCE.md).
+- **`gxprint plot.svg transparent`** leaves out the background. See
+  [VECTOR_OUTPUT.md](VECTOR_OUTPUT.md).
+
+### Improved
+
+- The commands of earlier sessions are kept, and GrADS starts with color.
+  `OPENGRADS_HISTORY=0` and `OPENGRADS_COLOR=0` turn these off.
+- PDF, SVG, PS, and EPS files of filled grids, shaded contours, and text have
+  fewer objects, so they are smaller and easier to edit.
+
+### Fixed
+
+- PDF, PS, and EPS files have the orientation of the page, and their background
+  covers all of it.
+- `vvmtopo` leaves the dimensions as they were.
+- `color` says when a palette does not exist, before it changes any settings.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.16
 
@@ -428,9 +456,35 @@ animation steps affect the built-in display loop only.
 
 ## opengrads-hpc 1.0.15
 
-This release expands time-worker expressions to BP5 and cross-file inputs,
-adds bounded fixed-time spatial reductions, and provides circular grid shifts
-and a bundled VVM terrain script. The GrADS baseline remains `2.2.1.oga.1`.
+This release extends the time workers to BP5 files and to expressions over several
+files, makes averages over space faster, and adds `roll()` and `vvmtopo`. The
+GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **Time workers for more expressions:** BP5 files, operands from several files as
+  in `zint(qv.3*rhobar.4)`, and 47 of the 67 built-in functions. See
+  [TIME_WORKERS.md](TIME_WORKERS.md).
+- **`roll(expr,shift,x|y)`** shifts a field in X or Y and wraps it around at the
+  ends. See [ROLL.md](ROLL.md).
+- **`vvmtopo topo`** makes the terrain fields `topou`, `topov`, and `topow` for
+  VVM. See [VVMTOPO.md](VVMTOPO.md).
+- **`x`** at the prompt clears the canvas as `cc` does. A script called `x.gs`
+  needs `run x.gs` now. See [CLEAR_CANVAS.md](CLEAR_CANVAS.md).
+
+### Improved
+
+- **Averages, sums, and extremes over X, Y, and Z** read BP5 and HDF5 files in
+  larger pieces. See [SPATIAL_REDUCTIONS.md](SPATIAL_REDUCTIONS.md).
+
+### Fixed
+
+- `if()` with a number or a profile as its condition, where the result has more
+  dimensions.
+- A `define` with several files that fails or is stopped leaves the variable as it
+  was.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.15
 
@@ -517,9 +571,34 @@ runtime.
 
 ## opengrads-hpc 1.0.14
 
-This release improves CPU/OpenMP performance for large reductions and adds
-isolated NetCDF/HDF5 time workers for supported DEFINE and DISPLAY expressions.
-The GrADS baseline remains `2.2.1.oga.1`.
+This release makes large averages and sums faster, and calculates expressions of
+NetCDF and HDF5 files for several times in parallel. The GrADS baseline remains
+`2.2.1.oga.1`.
+
+### New
+
+- **Time workers** calculate a `define` or a profile over time in several
+  processes, as many as `set threads` allows. Averages, sums, and extremes over
+  time use them, too. See [TIME_WORKERS.md](TIME_WORKERS.md).
+- **`opengrads --version`** prints the version, which GrADS also shows when it
+  starts.
+
+### Improved
+
+- **Large averages and sums** of BP5, HDF5, NetCDF, and binary files read and
+  decompress less.
+- **`zint`** of HDF5 files reads the density as a profile, and decompresses with
+  several threads where HDF5 is 2.0 or later.
+
+### Fixed
+
+- Surface fields and profiles from NetCDF and HDF5 files in expressions with 3-D
+  fields, and packed values.
+- Averages over space that are drawn over time.
+- In tmux, the pane for pictures opens beside GrADS even if another window is on
+  the screen.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.14
 
@@ -611,8 +690,34 @@ they are not universal speedups or a direct benchmark against 1.0.13.
 
 ## opengrads-hpc 1.0.13
 
-GrADS for modern simulation output: an ADIOS2/BP5 reader, OpenMP-threaded
-calculations, and native archives for Linux and macOS.
+This release adds functions for integrals over height, levels that follow the
+terrain, and saturation, 76 scripts, and BP5 files compressed with Blosc.
+
+### New
+
+- **`zint(qc*rho)`** integrates over height in metres, for example for the liquid
+  water path. See [ZINT.md](ZINT.md).
+- **`zslice(th,topo)`** takes the level that `topo` gives for each grid point,
+  such as the first one above the terrain. See [ZSLICE.md](ZSLICE.md).
+- **`esat` and `qvsat`** give the saturation vapor pressure and mixing ratio. See
+  [SATURATION.md](SATURATION.md).
+- **`cc`** clears the picture, but keeps levels, colors, and other plot settings
+  for the next one. See [CLEAR_CANVAS.md](CLEAR_CANVAS.md).
+- **76 scripts from gscript** by Chihiro Kodama, such as `color` for levels and
+  colors in one command, and `xcbar` for color bars. See [the notes on
+  them](../lib/scripts/gscript/README.md).
+- **BP5 files compressed with Blosc** open on Linux and macOS. See
+  [BP5.md](BP5.md).
+- **Underscores in the names of defined variables,** as in `define qs_sat=...`.
+
+### Fixed
+
+- With several directories in `GASCRP`, separated by colons, GrADS searched only
+  the first.
+- macOS: your own scripts in `GASCRP` come before bundled ones with the same name,
+  as on Linux.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.13
 
@@ -687,6 +792,26 @@ calculations, and native archives for Linux and macOS.
 
 ## opengrads-hpc 1.0.12
 
+This release helps more at the prompt, and repairs pictures in kitty and Konsole.
+
+### New
+
+- **Help after an error:** a command that fails is followed by how to use it, with
+  an example. A name that is not known gets the nearest ones, as in "Did you mean:
+  ts?" See [PROMPT.md](PROMPT.md).
+- **Tab completes more:** the options of `set` and `q` with their values,
+  variables, functions, scripts, and file names.
+- **`~` in file names,** as in `open ~/data/model.ctl`.
+
+### Fixed
+
+- kitty in tmux: pictures went black and flickered during an animation.
+- Konsole in tmux: the picture disappeared bit by bit while a script printed text.
+- A function without anything in its parentheses, such as `d coll2gr()`, could
+  crash GrADS.
+
+<!-- end of the release page -->
+
 ### Added in 1.0.12
 
 - **Usage after an error.** A command typed at the prompt that fails is
@@ -738,6 +863,25 @@ calculations, and native archives for Linux and macOS.
 
 ## opengrads-hpc 1.0.11
 
+With this release opengrads-hpc can update itself. It also repairs pictures in
+Windows Terminal.
+
+### New
+
+- **`./opengrads --update`** installs the newest release in place of this one, and
+  a line at the start says when there is one. Nothing is installed unless you ask.
+  `OPENGRADS_UPDATE_CHECK=0` turns the daily check off. See
+  [RELEASES.md](RELEASES.md#updating).
+
+Versions up to 1.0.10 do not have this command: update them once by hand.
+
+### Fixed
+
+- Windows Terminal with tmux: the picture filled only a part of its pane. With
+  tmux 3.4, also set `GA_TERM_PROTOCOL=sixel`. See [TERMINAL.md](TERMINAL.md).
+
+<!-- end of the release page -->
+
 ### Added in 1.0.11
 
 - **Updates.** When GrADS starts in a terminal, the launcher says when a
@@ -775,6 +919,47 @@ calculations, and native archives for Linux and macOS.
   cells.
 
 ## opengrads-hpc 1.0.10
+
+This release draws plots in the terminal, without X, and shows how long a
+calculation will take.
+
+### New
+
+- **Plots in the terminal:** `-d Term` shows pictures and animations beside the
+  prompt in tmux. It works in iTerm2, kitty, WezTerm, Ghostty, and terminals that
+  show sixel pictures, and GrADS chooses it by itself where there is no `DISPLAY`.
+  See [TERMINAL.md](TERMINAL.md).
+- **macOS:** windows through XQuartz, and plots in the terminal.
+- **A progress line** with the time left for `ave`, `sum`, `define`, and other
+  calculations that take over a second. `GA_PROGRESS=off` turns it off. See
+  [PERFORMANCE.md](PERFORMANCE.md).
+
+### Improved
+
+- **Undo** is on from the start, for the last ten commands, and also brings back a
+  picture that `c` cleared. See [UNDO.md](UNDO.md).
+- **Averages over X, Y, and Z** are faster. The profile of horizontal means of a
+  256 × 256 × 100 BP5 variable takes 0.6 s instead of 12.8 s.
+- **Axes of very small or large values** show the power of ten once, at the end.
+- **Ctrl-C** clears a half-typed command, and no longer ends GrADS.
+
+### Corrected results
+
+- `ave`, `mean`, and `sum` over time with `-b` gave the times wrong weights. GrADS
+  2.2.1 and 2.2.3 do so as well.
+
+### Fixed
+
+- Very small and very large values crashed or hung GrADS, or drew nothing:
+  contours, shading, lines, wind barbs, streamlines, `fndlvl`, `gxout stat`, and
+  `gxout grid`.
+- After `undo`, the next plot kept the axis range and other settings of the one
+  that was undone.
+- Linux: an older OpenGrADS in the same directory kept GrADS from starting.
+- The names of displays and printers may be typed in small letters, as in
+  `-d x11`.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.10
 
@@ -992,7 +1177,57 @@ calculations, and native archives for Linux and macOS.
   This fix was listed under 1.0.9, but it came after that release was
   built; the 1.0.9 archives still have the old weights.
 
+## opengrads-hpc 1.0.9-term
+
+This is [1.0.9](https://github.com/Lance798/opengrads-hpc/releases/tag/v1.0.9)
+with a first version of plots in the terminal.
+[1.0.10](https://github.com/Lance798/opengrads-hpc/releases/tag/v1.0.10) has the
+complete one.
+
+### New
+
+- **Plots in the terminal:** `-d Term` shows pictures and animations in iTerm2 and
+  WezTerm without X, beside the prompt in tmux. See [TERMINAL.md](TERMINAL.md).
+
+### Corrected results
+
+- `ave`, `mean`, and `sum` over time with `-b` gave the times wrong weights. GrADS
+  2.2.1 and 2.2.3 do so as well.
+
 ## opengrads-hpc 1.0.9
+
+This release opens more kinds of NetCDF and BP5 files, averages BP5 data over time
+much faster, and adds 13 plotting scripts.
+
+### New
+
+- **13 plotting scripts from bGASL** by Bin Guan: `plot`, `shadcon`, `vector`,
+  `vcr`, `subplot`, `legend`, `save`, and more. `subplot` takes other arguments
+  than before: `subplot <panels> <index> [<columns>]`.
+- **`sdfopen`** opens files without an X or Y coordinate, such as zonal means and
+  single columns, and files with a 365-day calendar.
+- **`bpopen`** reads 1-D data, such as a reference profile. A field written once,
+  such as terrain, holds for every time.
+
+### Improved
+
+- **Averages of BP5 data over time** are faster: an x-z section over 241 times
+  takes 0.06 s instead of 5.5 s. See
+  [PERFORMANCE.md](PERFORMANCE.md#time-averages-of-bp5-data).
+- **Model grids in metres or kilometres** are converted to degrees by `bpopen` and
+  `sdfopen`, so that area means and map labels are right.
+- **`bpopen`** takes the times from the file.
+- A file with another calendar than the open ones is refused, instead of getting
+  wrong dates.
+
+### Fixed
+
+- Linux: GrADS crashed at the start if the machine did not have the locale that
+  `LANG` or `LC_CTYPE` names, such as the one the macOS Terminal sends over ssh.
+- Linux: libraries in `LD_LIBRARY_PATH`, for example from modules or conda,
+  replaced those of the archive.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.9
 
@@ -1102,6 +1337,29 @@ calculations, and native archives for Linux and macOS.
   override. With 1.0.8, start GrADS as `env -u LD_LIBRARY_PATH ./opengrads`.
 
 ## opengrads-hpc 1.0.8
+
+This release adds undo.
+
+### New
+
+- **Undo:** after `set undo 10`, `undo` takes back the last command that changed
+  the picture, up to ten times. See [UNDO.md](UNDO.md).
+
+### Fixed
+
+- `bpopen` divided coordinates in metres by 1000, so that the levels differed from
+  those of a descriptor.
+- `bpopen` could hang with very many similar names, and did not open files whose
+  variable names have spaces or a `~`. It leaves such variables out now, and says
+  so.
+- Programs started from GrADS, as with `!ls`, used the libraries of the archive.
+
+### Removed
+
+- There is no archive for Macs with an Intel processor any more.
+  [INSTALL.md](INSTALL.md) tells how to build GrADS from source.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.8
 

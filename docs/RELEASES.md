@@ -247,6 +247,16 @@ requires the existing `BINARY_REDISTRIBUTION_APPROVED=true` repository variable
 described below. The GrADS baseline in `cola/configure.ac` remains
 `2.2.1.oga.1`.
 
+### Changing the text of a release
+
+The release page is written when the tag is pushed. To change it later, edit the
+section of the version in `docs/RELEASE_NOTES.md` on `main`. Then, on GitHub, choose
+Actions > Release pages > Run workflow, and enter the versions with spaces between
+them, such as `1.0.16 1.0.17`. Only the text changes, not the files, the date, or
+which release is the latest. The texts from before are kept with the run for 90 days,
+as `old-release-pages`. From a checkout, with `gh`,
+`release/update-release-pages.sh 1.0.16 1.0.17` does the same.
+
 ## Maintainer one-command build
 
 On Linux, install a compiler, CMake, curl, standard Autotools, and the Cairo,

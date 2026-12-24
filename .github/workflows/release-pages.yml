@@ -1,0 +1,39 @@
+name: Release pages
+
+# Writes the text of releases that are out already again, from docs/RELEASE_NOTES.md:
+# Actions > Release pages > Run workflow. The files, the dates, and which release is the
+# latest stay as they are. The texts from before are kept with the run.
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: Versions, with spaces between them
+        required: true
+        default: 1.0.8 1.0.9 1.0.9-term 1.0.10 1.0.11 1.0.12 1.0.13 1.0.14 1.0.15
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Write the pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          read -ra versions <<< "$VERSIONS"
+          release/update-release-pages.sh "${versions[@]}"
+
+      - name: Keep the texts from before
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: old-release-pages
+          path: release-dist/old-release-pages
+          if-no-files-found: ignore

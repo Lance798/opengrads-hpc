@@ -58,7 +58,7 @@ def release_notes(chinese):
     """docs/RELEASE_NOTES.md as a page: links into docs/ go to GitHub."""
     text = (ROOT/'docs/RELEASE_NOTES.md').read_text(encoding='utf-8')
     text = re.sub(r'\n<!--.*?-->\n', '\n', text)
-    text = re.sub(r'\]\((?!https?:|#)([^)\s]+)\)', r'](%s/blob/v%s/docs/\1)' % (GITHUB, VERSION), text)
+    text = re.sub(r'\]\((?!https?:|#)([^)\s]+)\)', r'](%s/blob/v%s/docs/\1)' % (GITHUB, VERSION), text).replace('/docs/../', '/')
     text = re.sub(r'(?m)^## opengrads-hpc (\S+)$', r'## \1', text)
     head = ('# 版本說明\n\n每一版更新了什麼，新的在最前面（英文）。下載在 [GitHub releases](%s/releases)。\n\n' if chinese else
             '# Release notes\n\nWhat each version brought, the newest first. Downloads are under [GitHub releases](%s/releases).\n\n')
@@ -111,6 +111,10 @@ def table(match):
 
 
 def on_page_content(content, page, config, files):
+    if page.file.src_uri == 'changelog.md':          # beside it, the versions only
+        for title in page.toc:
+            for version in title.children:
+                version.children = []
     return re.sub(r'<table>.*?</table>', table, content, flags=re.S)
 
 
