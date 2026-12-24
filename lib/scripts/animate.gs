@@ -33,6 +33,7 @@ function main(args)
   png = ''
   i = 1
   k = 0
+  wrong = 0
   while (subwrd(args,i) != '')
     w = subwrd(args,i)
     if (w = 't' | w = 'z' | w = 'x' | w = 'y' | w = 'e')
@@ -44,18 +45,19 @@ function main(args)
     if (w = '-sec')
       i = i + 1
       sec = subwrd(args,i)
+      if (valnum(sec) = 0); wrong = 1; endif
+      if (valnum(sec) != 0); if (sec < 0); wrong = 1; endif; endif
     else
     if (w = '-png')
       i = i + 1
       png = subwrd(args,i)
+      if (png = '' | substr(png,1,1) = '-'); wrong = 1; endif
     else
     if ((valnum(w) = 1 | w = 'last') & k < 3)
       k = k + 1
       num.k = w
     else
-      say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds> <-png name>'
-      say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20'
-      return
+      wrong = 1
     endif
     endif
     endif
@@ -63,6 +65,11 @@ function main(args)
     endif
     i = i + 1
   endwhile
+  if (wrong)
+    say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds> <-png name>'
+    say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20'
+    return
+  endif
   size = dimsize(dim)
   first = num.1
   last = num.2

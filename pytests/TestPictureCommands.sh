@@ -57,8 +57,26 @@ def write(name, scale):
         'zdef 3 levels 1000 850 700\ntdef 5 linear 00z01jan2020 1hr\nvars 2\na 3 99 a\nb 3 99 b\nendvars\n' % name)
 
 
+def stations(name):
+    """Two of them, with values at three levels for each time."""
+    data, starts = b'', []
+    for t in range(NT):
+        starts.append(len(data))
+        for n, station in enumerate((b'aa', b'bb')):
+            data += struct.pack('<8sfffii', station.ljust(8), 20+n, 110+n, 0.0, 3, 0)
+            for k, level in enumerate((1000, 850, 500)):
+                data += struct.pack('<ff', level, 8*n+t+k*(t+1))
+        data += struct.pack('<8sfffii', b'end     ', 0, 0, 0, 0, 0)
+    (ROOT/(name+'.dat')).write_bytes(data)
+    (ROOT/(name+'.map')).write_bytes(b'GrADS_stnmapV002'+struct.pack('>%di' % (2+2*NT), NT, 1, *starts, *[2]*NT))
+    (ROOT/(name+'.ctl')).write_text(
+        'dset ^%s.dat\ndtype station\nstnmap ^%s.map\noptions little_endian\nundef -999\n'
+        'tdef 5 linear 00z01jan2020 1hr\nvars 1\nv 3 99 v\nendvars\n' % (name, name))
+
+
 write('grid', 1.0)
 write('other', 3.0)
+stations('stations')
 (ROOT/'note.gs').write_text("'set string 2 c 6'\n'draw string 5.5 4 a note'\n")
 (ROOT/'both.gs').write_text("function main(args)\n'set gxout shaded'\n'd a'\n'cbarn'\n'run note.gs'\nsay 'done'\n")
 (ROOT/'acts.gs').write_text("'d a'\n'!echo again >> log.txt'\n'printim acts.png'\nrc = write('acts.txt',b)\n'draw title acts'\n")
@@ -137,6 +155,18 @@ class Commands(unittest.TestCase):
         # names that are commands as well
         self.gives(['open grid.ctl', 'd b', 'x = a*2', 'c = a*3', 'd c', 'd x'],
                    ['open grid.ctl', 'd b', 'x = a*2', 'c = a*3', 'd c', 'd x'])
+        # a variable that hides one of the file, until it is released
+        self.gives(['open grid.ctl', 'define a=b*10', 'set gxout shaded', 'd a', 'undefine a', 'set gxout contour', 'd a'],
+                   ['open grid.ctl', 'define a=b*10', 'set gxout shaded', 'd a', 'undefine a', 'set gxout contour', 'd a'])
+        self.gives(['open grid.ctl', 'define a=b*10', 'd a', 'undefine a'], ['open grid.ctl', 'define a=b*10', 'd a'])
+        # and a collection, which adds up until it is freed
+        place = ['set lat 20', 'set lon 110', 'set lev 1000 500', 'set t 1']
+        self.gives(['open stations.ctl', *place, 'collect 1 v(stid=aa)', 'set t 2', 'collect 1 v(stid=aa)', 'set x 1 2',
+                    'd coll2gr(1)', *place, 'collect 1 free', 'collect 1 v(stid=bb)', 'set t 3', 'collect 1 v(stid=bb)',
+                    'set x 1 2', 'set gxout shaded', 'd coll2gr(1)'],
+                   ['open stations.ctl', *place[:3], 'collect 1 v(stid=aa)', 'set t 2', 'collect 1 v(stid=aa)', 'set x 1 2',
+                    'd coll2gr(1)', 'set lon 110', 'set t 1', 'collect 1 free', 'collect 1 v(stid=bb)', 'set t 3',
+                    'collect 1 v(stid=bb)', 'set x 1 2', 'set gxout shaded', 'd coll2gr(1)'])
 
     def test_scripts(self):
         self.gives(['open grid.ctl', 'both'],
@@ -160,6 +190,13 @@ class Commands(unittest.TestCase):
                    ['open grid.ctl', 'set parea 2 6 2 6', 'd a', 'c', 'draw title first', 'set parea off', 'd a'])
         got, said = listed('open grid.ctl', 'set gxout stat', 'd a', 'set gxout contour', 'd a')
         self.assertIn(said, (SAME, 'These draw the same picture, but for the GrADS label in the corner.'))
+        # and so does a file, which uses up what was set for one plot. Half of the number 20 is zeros,
+        # as after that; half of -10 to 0 is, too.
+        for range_ in '-10 20', '-10 0', '-10.1 20.3':
+            self.gives(['open grid.ctl', 'set rbrange '+range_, 'set gxout fwrite', 'set fwrite out.dat', 'd a',
+                        'disable fwrite', 'set gxout contour', 'd b'],
+                       ['open grid.ctl', 'set gxout stat', 'd a', 'set gxout contour', 'd b'])
+            self.gives(['open grid.ctl', 'set rbrange '+range_, 'd b'], ['open grid.ctl', 'set rbrange '+range_, 'd b'])
 
     def test_what_drew_nothing(self):
         # an animation that fails has cleared the page all the same, but not the settings
@@ -234,6 +271,9 @@ class Frames(unittest.TestCase):
         self.assertIn('set z 2', out[15])
         self.assertIn('Lev = 850', out[15])
         self.assertIn('covers a range', out[19])
+        # what is no option, or lacks its value, is told instead of handed to sleep
+        for options in '-sec', '-sec fast', '-sec -1', '-sec 1;echo', '-png', '-png -free', '-slow':
+            self.assertIn('Usage: animate', grads('open grid.ctl', 'd a', 'animate '+options)[2], options)
 
 
 class Traces(unittest.TestCase):

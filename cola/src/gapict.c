@@ -61,7 +61,7 @@
 
 /* ---- what is kept ---- */
 
-enum { PIC_SET=1, PIC_OPEN, PIC_CLOSE, PIC_DEFINE, PIC_COLL, PIC_DRAW, PIC_PASS };
+enum { PIC_SET=1, PIC_OPEN, PIC_CLOSE, PIC_DEFINE, PIC_COLL, PIC_DROP, PIC_DRAW, PIC_PASS };
 
 struct picset {                 /* numbers of commands that something needs */
   gaint refs,n;
@@ -88,7 +88,9 @@ struct picent {
   gadouble words;               /* of the buffer was in use before it */
   gaint how;                    /* PIC_SET: the kind of option, OPT_... */
   gaint value;                  /* and what to compare it with */
+  gaint len;                    /* OPT_FLAG: the bytes of the flag, value is where */
   char key[64];                 /* option (with number), or name defined */
+  gaint ended;                  /* PIC_DEFINE, PIC_COLL: the PIC_DROP (undefine, free) after it */
   gaint nrun;                   /* the bytes of struct gacmn it changed */
   struct picrun *run;
   unsigned char *val;
@@ -126,30 +128,33 @@ static unsigned char claimed[sizeof(struct gacmn)/4+1];   /* by word of four byt
 /* ---- set options that need more than comparing bytes ---- */
 
 enum { OPT_PLAIN=0,             /* compare the bytes it changed */
-       OPT_FLAG,                /* a flag tells whether the rest counts */
+       OPT_FLAG,                /* a flag tells whether the rest counts, or several */
        OPT_KEPT,                /* outside struct gacmn; until set again */
        OPT_NUMBER,              /* the same, for each number apart */
        OPT_VPAGE, OPT_FONT, OPT_HERSHEY, OPT_BACK, OPT_MAPS, OPT_LABEL,
        OPT_CLEAR,               /* no option but clear: gives many their defaults */
        OPT_RESET };             /* and reset, which gives them all their defaults */
 
-#define FLAG(f) OPT_FLAG,(gaint)offsetof(struct gacmn,f)
-static const struct picopt { const char *name; gaint how,off; } opts[] = {
-  {"clevs",FLAG(cflag)}, {"ccols",FLAG(ccflg)}, {"black",FLAG(blkflg)}, {"rbrange",FLAG(rainmx)},
+#define FLAGS(f,l) OPT_FLAG,(gaint)offsetof(struct gacmn,f), \
+  (gaint)(offsetof(struct gacmn,l)-offsetof(struct gacmn,f)+sizeof(((struct gacmn *)0)->l))
+#define FLAG(f) FLAGS(f,f)
+static const struct picopt { const char *name; gaint how,off,len; } opts[] = {
+  {"clevs",FLAG(cflag)}, {"ccols",FLAG(ccflg)}, {"black",FLAG(blkflg)}, {"rbrange",FLAGS(rainmn,rainmx)},
   {"arrscl",FLAG(arrflg)}, {"vrange",FLAG(aflag)}, {"vrange2",FLAG(aflag2)},
   {"xaxis",FLAG(axflg)}, {"yaxis",FLAG(ayflg)}, {"xlevs",FLAG(xlflg)}, {"ylevs",FLAG(ylflg)},
   {"ylpos",FLAG(ylpflg)}, {"parea",FLAG(paflg)}, {"mpvals",FLAG(mpflg)}, {"rbcols",FLAG(rbflg)},
   {"fgvals",FLAG(fgcnt)}, {"imprun",FLAG(impflg)}, {"barbase",FLAG(barflg)}, {"fill",FLAG(ptflg)},
-  {"xlabs",OPT_LABEL,(gaint)offsetof(struct gacmn,xlabs)}, {"ylabs",OPT_LABEL,(gaint)offsetof(struct gacmn,ylabs)},
-  {"xlab",OPT_LABEL,(gaint)offsetof(struct gacmn,xlstr)}, {"ylab",OPT_LABEL,(gaint)offsetof(struct gacmn,ylstr)},
-  {"clab",OPT_LABEL,(gaint)offsetof(struct gacmn,clstr)},
-  {"clskip",OPT_KEPT,0}, {"clip",OPT_KEPT,0},
-  {"rgb",OPT_NUMBER,0}, {"lwid",OPT_NUMBER,0}, {"tile",OPT_NUMBER,0},
-  {"vpage",OPT_VPAGE,0}, {"font",OPT_FONT,0}, {"hershey",OPT_HERSHEY,0},
-  {"background",OPT_BACK,0}, {"display",OPT_BACK,0}, {"mpdset",OPT_MAPS,0},
-  {NULL,0,0}
+  {"xlabs",OPT_LABEL,(gaint)offsetof(struct gacmn,xlabs),0}, {"ylabs",OPT_LABEL,(gaint)offsetof(struct gacmn,ylabs),0},
+  {"xlab",OPT_LABEL,(gaint)offsetof(struct gacmn,xlstr),0}, {"ylab",OPT_LABEL,(gaint)offsetof(struct gacmn,ylstr),0},
+  {"clab",OPT_LABEL,(gaint)offsetof(struct gacmn,clstr),0},
+  {"clskip",OPT_KEPT,0,0}, {"clip",OPT_KEPT,0,0},
+  {"rgb",OPT_NUMBER,0,0}, {"lwid",OPT_NUMBER,0,0}, {"tile",OPT_NUMBER,0,0},
+  {"vpage",OPT_VPAGE,0,0}, {"font",OPT_FONT,0,0}, {"hershey",OPT_HERSHEY,0,0},
+  {"background",OPT_BACK,0,0}, {"display",OPT_BACK,0,0}, {"mpdset",OPT_MAPS,0,0},
+  {NULL,0,0,0}
 };
 #undef FLAG
+#undef FLAGS
 
 /* These don't matter to a picture */
 static const char *noopts = "undo threads warn datawarn misswarn dbuff xsize stat button dropmenu dialog rband "
@@ -259,6 +264,8 @@ static gaint picshows (struct picent *e) {
   return (e->kind==PIC_DRAW || e->kind==PIC_PASS);
 }
 
+static gaint picends (struct picent *);
+
 /* A command's place in the list, from its number */
 
 static struct picent *picfind (gaint num) {
@@ -291,7 +298,7 @@ gaint i;
 
 static gaint picineffect (struct picent *e, struct piclist *newer, struct gacmn *pcm) {
 unsigned char *now=(unsigned char *)pcm,*v=e->val;
-gaint i,j;
+gaint i,j,k;
 
   /* reset leaves colours and the like alone, and reinit does too */
   if (e->num<lastreset && e->how!=OPT_KEPT && e->how!=OPT_NUMBER && e->how!=OPT_BACK) return (0);
@@ -307,12 +314,18 @@ gaint i,j;
     case OPT_MAPS: return (picmaps(pcm)==e->value);
     case OPT_LABEL: return (*(char **)(now+e->value)!=NULL);
   }
+  /* One word left as it was set will do; but of a flag, all of them: half of
+     the number 20 is zeros, and so is half of the 0 it goes back to */
   for (i=0; i<e->nrun; v+=e->run[i].len, i++)
     for (j=0; j<e->run[i].len; j+=4) {
-      if (e->how==OPT_FLAG && e->run[i].off+j!=e->value) continue;
-      if (!claimed[(e->run[i].off+j)/4] && !memcmp(now+e->run[i].off+j,v+j,4)) return (1);
+      k = e->run[i].off+j;
+      if (e->how==OPT_FLAG && (k<e->value || k>=e->value+e->len)) continue;
+      if (!claimed[k/4] && !memcmp(now+k,v+j,4)) {
+        if (e->how!=OPT_FLAG) return (1);
+      }
+      else if (e->how==OPT_FLAG) return (0);
     }
-  return (0);
+  return (e->how==OPT_FLAG);
 }
 
 static void picrefresh (struct gacmn *pcm) {
@@ -448,7 +461,7 @@ gaint i,j,n;
     for (j=n=0; j<e->ngen; j++) if (picframe(e->gens[j])) e->gens[n++] = e->gens[j];
     e->ngen = n;
     if (n) e->mark = 1;
-    if (e->kind==PIC_CLOSE) continue;
+    if (e->kind==PIC_CLOSE || e->kind==PIC_DROP) continue;
     if (!e->mark) continue;
     if (e->deps) for (j=0; j<e->deps->n; j++)
       if ((o=picfind(e->deps->num[j]))) o->mark = 1;
@@ -458,10 +471,12 @@ gaint i,j,n;
         if ((o=picfind(c->deps->num[j]))) o->mark = 1;
     }
   }
-  for (i=0; i<all.n; i++) {                    /* a close goes with its open */
+  for (i=0; i<all.n; i++) {                    /* a close goes with its open, and so on */
     e = all.e[i];
+    if (e->kind!=PIC_CLOSE && e->kind!=PIC_DROP) continue;
     if (e->kind==PIC_CLOSE) { o = picfind(e->value); e->mark = o && o->mark; }
-    if (e->kind==PIC_CLOSE && e->mark) for (c=e->call; c; c=c->up) c->keep = 1;
+    else e->mark = picends(e);
+    if (e->mark) for (c=e->call; c; c=c->up) c->keep = 1;
   }
   for (i=n=0; i<all.n; i++) {
     if (all.e[i]->mark) all.e[n++] = all.e[i];
@@ -632,13 +647,22 @@ gaint i;
 static void picsetting (struct gacmn *pcm) {
 struct picent *e;
 char w[4][24];
-gaint i,how=OPT_PLAIN,off=0,changed;
+char *text;
+gaint i,how=OPT_PLAIN,off=0,len=0,changed;
 
   for (i=1; i<4; i++) picword(pend,i,w[i],sizeof(w[i]));
   changed = memcmp(&before,pcm,sizeof(before))!=0;
   if (changed && !stale) stale = 1;
   if (!strcmp(w[1],"dbuff") && changed) picclear(pcm,OPT_CLEAR,"clear","c");
-  if (picisin(w[1],noopts) || (!strcmp(w[1],"gxout") && picisin(w[2],fileout))) return;
+  if (picisin(w[1],noopts)) return;
+  if (!strcmp(w[1],"gxout") && picisin(w[2],fileout)) {
+    /* A display that writes a file uses settings up, and makes the next one an
+       overlay, as one that prints statistics does. That is what to list. */
+    text = piccopy("set gxout stat",14);
+    if (text==NULL) { picstop(); return; }
+    free(pend);
+    pend = text;
+  }
   if (!strcmp(w[1],"defval")) {                    /* changes a variable */
     e = picnew(PIC_DEFINE);
     if (e==NULL || picadd(&defs,e)) picstop();
@@ -646,19 +670,18 @@ gaint i,how=OPT_PLAIN,off=0,changed;
     return;
   }
   for (i=0; opts[i].name; i++)
-    if (!strcmp(opts[i].name,w[1])) { how = opts[i].how; off = opts[i].off; break; }
+    if (!strcmp(opts[i].name,w[1])) { how = opts[i].how; off = opts[i].off; len = opts[i].len; break; }
   /* xlab, ylab, and clab take a format, a string to keep apart, or a keyword */
   if (how==OPT_LABEL && picisin(w[2],"off auto on forced masked")) how = OPT_PLAIN;
   if (!changed && (how==OPT_PLAIN || how==OPT_FLAG)) return;        /* the same again */
   e = picnew(PIC_SET);
-  if (e==NULL || picadd(&live,e) ||
-      picchanges(e,pcm,how==OPT_FLAG ? off : -1,
-                 off==(gaint)offsetof(struct gacmn,rainmx) ? (gaint)sizeof(gadouble) : (gaint)sizeof(gaint))) {
+  if (e==NULL || picadd(&live,e) || picchanges(e,pcm,how==OPT_FLAG ? off : -1,len)) {
     picstop();
     return;
   }
   e->how = how;
   e->value = off;
+  e->len = len;
   snprintf(e->key,sizeof(e->key),"%s",w[1]);
   if (how==OPT_FONT && *w[3]) {                    /* not which font to use: a file for one */
     e->how = OPT_NUMBER;
@@ -696,6 +719,32 @@ gaint i;
     curset = NULL;
     if (!stale) stale = 1;
   }
+}
+
+/* A variable or a collection is released: what is drawn next under its name is
+   something else */
+
+static void picgone (struct piclist *l, const char *key) {
+struct picent *e=NULL;
+gaint i;
+
+  for (i=l->n-1; i>=0; i--) {
+    if (strcmp(l->e[i]->key,key)) continue;
+    if (e==NULL) {
+      e = picnew(PIC_DROP);
+      if (e==NULL) { picstop(); return; }
+    }
+    l->e[i]->ended = e->num;
+    picdrop(l,i);
+  }
+}
+
+/* Is one of those it released wanted? */
+
+static gaint picends (struct picent *e) {
+gaint i;
+  for (i=0; i<all.n && all.e[i]!=e; i++) if (all.e[i]->mark && all.e[i]->ended==e->num) return (1);
+  return (0);
 }
 
 /* Does display write a file with the output type that was set? */
@@ -796,16 +845,14 @@ gadouble words;
   }
   else if (picisin(w1,"d display")) {
     if (drew) { gapicflag(PIC_SHOWS); picdrawn(PIC_DRAW,gen,pcm); }
-    else if (picwrites()) gapicflag(PIC_ACTS);
     else {
+      if (picwrites()) gapicflag(PIC_ACTS);
       gen = gxhplace(&words);
       if (rc==0 || memcmp(&before,pcm,sizeof(before))) picdrawn(PIC_PASS,gen,pcm);
       if (rc && gen!=pendgen) picclear(pcm,OPT_CLEAR,"canvas","clear norset");  /* it had begun an animation */
     }
   }
-  else if (!strcmp(w1,"undefine")) {
-    if (rc==0) for (i=defs.n-1; i>=0; i--) if (!strcmp(defs.e[i]->key,w2)) picdrop(&defs,i);
-  }
+  else if (!strcmp(w1,"undefine")) { if (rc==0) picgone(&defs,w2); }
   else if (!strcmp(w1,"modify")) {
     if (rc==0) {
       e = picnew(PIC_DEFINE);
@@ -815,9 +862,8 @@ gadouble words;
   }
   else if (picisin(w1,"coll collect")) {
     picword(pend,2,name,sizeof(name));
-    if (rc==0 && !strcmp(name,"free")) {
-      for (i=colls.n-1; i>=0; i--) if (!strcmp(colls.e[i]->key,w2)) picdrop(&colls,i);
-    } else if (rc==0) {
+    if (rc==0 && !strcmp(name,"free")) picgone(&colls,w2);
+    else if (rc==0) {
       needs = picneeds(pend);
       e = picnew(PIC_COLL);
       if (e==NULL || picadd(&colls,e)) { picsetfree(needs); picstop(); return; }
@@ -906,8 +952,10 @@ gaint i,j,n,last=-1,shows=-1,back=0;
     c = form&1 ? NULL : picunit(e->call);
     if (c && c->keep==-1) { picmarkset(c->deps,0); c->keep = -2; }
   }
-  for (i=0; i<last; i++)
+  for (i=0; i<last; i++) {
     if (all.e[i]->kind==PIC_CLOSE && (o=picfind(all.e[i]->value)) && o->mark) all.e[i]->mark = 1;
+    if (all.e[i]->kind==PIC_DROP && picends(all.e[i])) all.e[i]->mark = 1;
+  }
 
   /* A background shows from the next clear on. The trials can't see that when
      it is black or white, so make sure that clear stays. */
@@ -1028,7 +1076,6 @@ gaint rc;
 gaint gapicreplay (const char *file, struct gacmn *pcm) {
 char *line=NULL,target[4096],save[4096];
 size_t size=0;
-ssize_t len;
 FILE *f;
 
   replaying = 1;
@@ -1038,8 +1085,7 @@ FILE *f;
   if (fgets(target,sizeof(target),f)==NULL || fgets(save,sizeof(save),f)==NULL) { fclose(f); return (2); }
   target[strcspn(target,"\n")] = '\0';
   save[strcspn(save,"\n")] = '\0';
-  while ((len=getline(&line,&size,f))>=0) {
-    if (len>0 && line[len-1]=='\n') line[len-1] = '\0';
+  while (gagetline(f,&line,&size)>=0) {
     pcm->sig = 0;
     gacmd(line,pcm,0);
   }
