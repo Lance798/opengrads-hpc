@@ -1,0 +1,64 @@
+/* GrADS draws its rainbow in steps; here it is the line under the header */
+.md-header { box-shadow: none !important; }
+.md-header::after {
+  content: ""; display: block; height: 4px;
+  background: linear-gradient(90deg, #a000c8 0 8.33%, #8200dc 0 16.66%, #1e3cff 0 25%, #00a0ff 0 33.33%, #00c8c8 0 41.66%, #00d28c 0 50%,
+    #00dc00 0 58.33%, #a0e632 0 66.66%, #e6dc32 0 75%, #e6af2d 0 83.33%, #f08228 0 91.66%, #fa3c3c 0);
+}
+:root { --md-text-font: "Helvetica Neue", Helvetica, Arial, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; --md-code-font: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+[data-md-color-scheme="default"] { --md-typeset-a-color: #2743d2; --md-code-hl-number-color: #0a6c74; --md-code-hl-string-color: #3f6212; --md-code-hl-function-color: #8a2da5; }
+[data-md-color-scheme="slate"] { --md-typeset-a-color: #93a5ff; --md-code-hl-number-color: #6fd0d8; --md-code-hl-string-color: #b5d67a; --md-code-hl-function-color: #d39be6; }
+.md-typeset h1 { color: inherit; font-weight: 700; letter-spacing: -.015em; }
+.md-typeset h2 { font-weight: 650; }
+.md-typeset h3 { font-weight: 650; }
+
+/* pictures of plots are white, also at night */
+.md-typeset img { background: #fff; border: 1px solid var(--md-default-fg-color--lightest); border-radius: 3px; }
+
+/* the version that brought something */
+.since {
+  display: inline-block; padding: 0 .4em; border-radius: .25em; font-size: .68rem; line-height: 1.6; font-weight: 600; white-space: nowrap; vertical-align: .1em;
+  font-family: var(--md-text-font); letter-spacing: 0; color: var(--md-typeset-a-color); box-shadow: inset 0 0 0 1px currentcolor;
+}
+
+/* tables use the width that there is; code in them may break */
+.md-typeset table:not([class]) { font-size: .72rem; }
+.md-typeset table:not([class]) th { min-width: 0; }
+.md-typeset table:not([class]) td, .md-typeset table:not([class]) th { padding: .6em .9em; }
+.md-typeset table:not([class]) td:first-child code { white-space: pre-wrap; }
+.md-typeset table small { opacity: .72; }
+.md-typeset table small code { font-size: .95em; }
+@media (max-width: 40rem) {          /* one cell below the other where a table has many columns */
+  .md-typeset table[data-columns] thead { display: none; }
+  .md-typeset table[data-columns], .md-typeset table[data-columns] tbody { display: block; }
+  .md-typeset table[data-columns] tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem .8rem; padding: .7rem .8rem; border-bottom: .05rem solid var(--md-typeset-table-color); }
+  .md-typeset table[data-columns] td { padding: 0; border: 0; }
+  .md-typeset table[data-columns] td:first-child, .md-typeset table[data-columns="5"] td:nth-child(2) { grid-column: 1 / -1; }
+  .md-typeset table[data-columns] td:not(:first-child)::before { content: attr(data-label); display: block; font-size: .62rem; opacity: .72; font-weight: 400; }
+  .md-typeset table[data-columns="5"] td:nth-child(2)::before { display: none; }
+  .md-typeset table[data-columns] td:empty { display: none; }
+}
+
+/* plot types, one beside the other */
+.md-typeset .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 1fr)); gap: 1.4rem 1.2rem; margin: 1.2em 0; }
+.md-typeset .gallery figure { display: flex; flex-direction: column; width: auto; max-width: none; margin: 0; text-align: start; }
+.md-typeset .gallery figure > p { margin: 0; }
+.md-typeset .gallery img { display: block; width: 100%; height: 10.4rem; object-fit: contain; }
+.md-typeset .gallery figcaption { max-width: none; margin: .5em 0 0; font-style: normal; color: inherit; }
+.md-typeset .gallery figcaption p { margin: 0 0 .5em; }
+.md-typeset .gallery figcaption .highlight { margin: 0; }
+
+/* the start page */
+.md-typeset .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.6rem), 1fr)); gap: 1.4rem 1rem; margin: 1.2em 0 2em; }
+.md-typeset .cards p { margin: 0; line-height: 1.5; }
+.md-typeset .cards p:first-child { margin-bottom: .4rem; }
+.md-typeset .cards img { display: block; width: 100%; height: 7rem; object-fit: cover; object-position: 50% 30%; }
+.md-typeset .cards a:hover img, .md-typeset .cards a:focus-visible img { border-color: var(--md-typeset-a-color); }
+
+/* OpenGrADS on the left, opengrads-hpc on the right */
+.md-typeset .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1em 0 2.4em; }
+.md-typeset .pair figure { width: auto; margin: 0; }
+.md-typeset .pair figure > p { margin: 0; }
+.md-typeset .pair img { display: block; width: 100%; height: auto; }
+.md-typeset .pair figcaption { margin: .3em 0 0; font-style: normal; font-weight: 600; }
+@media (max-width: 34rem) { .md-typeset .pair { grid-template-columns: minmax(0, 1fr); } }

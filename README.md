@@ -147,6 +147,12 @@ Use `q config` to see whether this build includes `adios2-bp5`, `openmp`,
 
 ## Documentation
 
+**[lance798.github.io/opengrads-hpc](https://lance798.github.io/opengrads-hpc/)** shows how to
+plot and calculate, with examples to paste: plot types, wind vectors, colors,
+averages, liquid water path, scripts, and what is different from OpenGrADS. In
+English and [Traditional Chinese](https://lance798.github.io/opengrads-hpc/zh/).
+It is made from [website/](website/README.md). In detail:
+
 - [Installation guide](docs/INSTALL.md)
 - [Licensing and usage rules](docs/LICENSING.md)
 - [Release and packaging guide](docs/RELEASES.md)

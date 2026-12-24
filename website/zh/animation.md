@@ -1,0 +1,63 @@
+# 動畫
+
+## 一個變數 {#one-variable}
+
+平面圖加上一段時間，`d` 就會一張一張播放：
+
+```grads
+open cloud.ctl
+set mpdraw off
+set gxout shaded
+set clevs 1 50 100 200 300
+set t 1 last
+d zint(qc*rho)*1000
+```
+
+`set loopincr 3` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.16+</span> 每三個時間才畫一張。
+
+## 整張圖一起動 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> {#the-whole-picture data-toc-label="整張圖一起動"}
+
+兩個變數疊在一起時不能這樣做，因為每個 `d` 會自己跑完所有時間。先把某一個時間的圖畫成想要的樣子，再打 `animate`，它會對每個時間重畫整張圖，間隔和顏色都相同。
+
+```grads
+open cloud.ctl
+set mpdraw off
+set t 3
+color 0 400 50 -kind white->(30,90,160)
+d zint(qc*rho)*1000
+xcbar -edge triangle
+set gxout contour
+set ccolor 2
+set clevs 0.5 1 2
+d w(z=12)
+draw title Cloud water path and rising air
+animate
+```
+
+![最後一張：雲水路徑加垂直風等值線](img/animation-whole.webp){ width="640" loading=lazy }
+
+| 指令 | 播放範圍 |
+| --- | --- |
+| `animate` | 所有時間 |
+| `animate 1 24` | 第 1 到 24 個時間 |
+| `animate 1 last 6` | 每 6 個取一張 |
+| `animate z 1 20` | 改成一層一層往上 |
+| `animate -sec 0.5` | 每張停 0.5 秒 |
+| `animate -free` | 每張圖各自決定間隔 |
+
+## 存成影片 {#as-a-movie}
+
+`-png` 會同時把每一張存成檔案，再用其他程式合成：
+
+<!-- grads: skip -->
+
+```grads
+animate -png frame
+```
+
+```bash
+ffmpeg -framerate 6 -i frame%03d.png -pix_fmt yuv420p clouds.mp4
+magick -delay 15 frame*.png clouds.gif
+```
+
+在能顯示圖片的終端機裡，播完後會以循環 GIF 留在命令列旁邊。見 [在終端機看圖](terminal.md)。
