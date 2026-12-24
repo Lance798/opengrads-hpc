@@ -2219,6 +2219,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       size = maxlv * sizeof(gafloat);
       sz = size;
       pfi->sbuf = (gafloat *)galloc(sz,"sbuf1");
+      pfi->sbufsz = maxlv;
       if (pfi->sbuf==NULL) {
 	gaprnt(0,"Open Error: memory allocation failed for sbuf\n");
 	goto err8;
@@ -2891,6 +2892,7 @@ size_t sz;
   pfi->infile = NULL;
   pfi->rbuf = NULL;
   pfi->sbuf = NULL;
+  pfi->sbufsz = 0;
   pfi->pbuf = NULL;
   pfi->bbuf = NULL;
   pfi->ubuf = NULL;

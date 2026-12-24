@@ -68,7 +68,7 @@ def stations(name):
                 data += struct.pack('<ff', level, 8*n+t+k*(t+1))
         data += struct.pack('<8sfffii', b'end     ', 0, 0, 0, 0, 0)
     (ROOT/(name+'.dat')).write_bytes(data)
-    (ROOT/(name+'.map')).write_bytes(b'GrADS_stnmapV002'+struct.pack('>%di' % (2+2*NT), NT, 1, *starts, *[2]*NT))
+    (ROOT/(name+'.map')).write_bytes(b'GrADS_stnmapV002'+struct.pack('>%di' % (2+2*NT), NT, 6, *starts, *[2]*NT))
     (ROOT/(name+'.ctl')).write_text(
         'dset ^%s.dat\ndtype station\nstnmap ^%s.map\noptions little_endian\nundef -999\n'
         'tdef 5 linear 00z01jan2020 1hr\nvars 1\nv 3 99 v\nendvars\n' % (name, name))

@@ -113,6 +113,8 @@ Results that were wrong without a message:
 - For station data, `atan2` could swap its arguments, `maskout` tested the
   data instead of a constant mask, and `oabin(...,-f)` averaged the first two
   reports.
+- A station file with `options sequential` whose reports take more than one
+  record after the header, such as one for each level: no level was found.
 - `lterp(...,bessel)` left out the cubic term.
 - A line of a descriptor was cut in two after 511 characters. With all levels
   of a `ZDEF ... LEVELS` on one long line, one level became two and those after
@@ -145,6 +147,7 @@ Crashes, and commands that never came back:
 - GrADS reading its commands from a pipe or a file kept running for ever when
   they ended without `quit` (new in 1.0.16). The commands after the answer to
   "Landscape mode?" or to `pull` in a script were lost.
+- Station data with a longer report than there was when `stnmap` was run.
 - `sdfopen` of a file with a variable or attribute name over 128 characters,
   `q attr` of a long list of whole numbers and of HDF5 files, and `bpopen` of
   a dataset with a text over 4095 characters.

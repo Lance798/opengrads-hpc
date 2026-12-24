@@ -142,11 +142,13 @@ class Interrupted(unittest.TestCase):
         self.addCleanup(self.grads.close)
         return self.grads
 
-    def stops(self, command, before=(), says='Interrupted'):
+    def stops(self, command, before=(), says='Interrupted', ends=False):
         """Ctrl-C on the way: back at once, not when it would have been through. The commands before it, and it, have
-        been given once, to see how long it takes. Returns what GrADS said."""
+        been given once, to see how long it takes. ends: the last thing it does can't be stopped, which may be most of
+        it, so that one of the points will do. Returns what GrADS said."""
         grads = self.grads
         full = grads.took
+        late = ''
         for part in 0.4, 0.55, 0.7, 0.25, 0.1, 0.85:           # some of the time is not for drawing
             for again in False, True:                          # a busy machine may be late once
                 for line in before:
@@ -157,8 +159,10 @@ class Interrupted(unittest.TestCase):
                 if waited < max(0.2, 0.25*full):
                     return grads.text()
             else:
-                self.fail('%s, which takes %.2f s, took %.2f s to stop' % (command, full, waited))
-        self.fail('%s, which takes %.2f s, was not cut short: %s' % (command, full, grads.text()[-300:]))
+                late = 'took %.2f s to stop' % waited
+                if not ends:
+                    break
+        self.fail('%s, which takes %.2f s, %s' % (command, full, late or 'was not cut short: '+grads.text()[-300:]))
 
     def test_pictures(self):
         region = ['set lon 0 200', 'set lat -60 60']
@@ -209,7 +213,7 @@ class Interrupted(unittest.TestCase):
         for name in 'out.pdf', 'out.svg':
             grads.do('gxprint '+name)
             size = (ROOT/name).stat().st_size
-            said = self.stops('gxprint '+name)
+            said = self.stops('gxprint '+name, ends=True)       # Cairo writes the file at the end, in one go
             self.assertIn('Interrupted: %s was not made' % name, said)
             self.assertFalse((ROOT/name).exists(), name)
             self.assertIn('Created', grads.do('gxprint '+name))

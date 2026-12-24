@@ -368,6 +368,7 @@ struct gastat {
   gafloat *sbuf;             /* Buffer for file I/O equal in length
                                 to the size needed to hold
                                 the largest station report            */
+  gaint sbufsz;              /* That size: a number of values         */
   gadouble *rbuf;            /* Buffer for file I/O equal in length
                                 to one grid row in the file           */
   unsigned char *pbuf;       /* Same as rbuf, for unpacking           */

@@ -365,6 +365,63 @@ class Stations(unittest.TestCase):
                            ('v(stid=abcdefghi)', 'longer than 8 characters'), ('v(stid=a,stid=b,stid=c)', 'more than twice'):
             self.assertIn(said, grads('open series.ctl\nset lon 121\nset lat 21\nset t 1 6\nd '+given), given)
 
+    def test_reports_in_records(self):
+        """A sequential file may have a report in one record or in several. The later ones went to the wrong place, so
+        that its levels were not found. The buffer for it is as large as the map file says, but that may be older than
+        the data: a longer report wrote past it."""
+        def record(data):
+            return struct.pack('<i', len(data))+data+struct.pack('<i', len(data))
+
+        def write(name, records, sequential=True, longest=9, levels=(1000, 850, 500), count=None):
+            data, starts = b'', []
+            for t in range(3):
+                starts.append(len(data))
+                for n in 0, 1:
+                    header = struct.pack('<8sfffii', (b's%d' % n).ljust(8), 20+n, 110+n, 0.0, count or 1+len(levels), 1)
+                    groups = [struct.pack('<f', 1000+10*n+t)]
+                    groups += [struct.pack('<3f', level, level+10*n+t, 2*level+10*n+t) for level in levels]
+                    if records == 1:
+                        groups = [b''.join(groups)]
+                    elif records == 2:
+                        groups = [groups[0], b''.join(groups[1:])]
+                    data += b''.join(map(record, [header]+groups)) if sequential else header+b''.join(groups)
+                end = struct.pack('<8sfffii', b'', 0, 0, 0, 0, 0)
+                data += record(end) if sequential else end
+            (ROOT/(name+'.dat')).write_bytes(data)
+            (ROOT/(name+'.map')).write_bytes(b'GrADS_stnmapV002'+struct.pack('>8i', 3, longest, *starts, 2, 2, 2))
+            (ROOT/(name+'.ctl')).write_text(
+                'dset ^%s.dat\ndtype station\nstnmap ^%s.map\noptions little_endian%s\nundef %g\n'
+                'tdef 3 linear 00z01jan2020 6hr\nvars 3\np 0 99 p\nt 1 99 t\nq 1 99 q\nendvars\n'
+                % (name, name, ' sequential' if sequential else '', MISSING))
+
+        for records in 1, 2, 4:
+            write('records%d' % records, records)
+        write('stream', 1, sequential=False)
+        # the data were written again, with more levels than when the map was made
+        write('longer', 4, longest=9, levels=(1000, *range(990, 490, -10), 500, 400))
+        write('longer_stream', 1, sequential=False, longest=4, levels=(1000, *range(990, 490, -10), 500, 400))
+        for name in 'records1', 'records2', 'records4', 'stream', 'longer', 'longer_stream':
+            got = show(['open %s.ctl' % name, 'set lon 90 130', 'set lat 0 60', 'set t 2'],
+                       'p', 't(lev=850)', 'q(lev=500)', 't(lev=500)-q(lev=500)')
+            self.assertEqual([self.values(each) for each in got],
+                             [{'s0': 1001, 's1': 1011}, {'s0': 851, 's1': 861}, {'s0': 1001, 's1': 1011},
+                              {'s0': -500, 's1': -500}], name)
+            got = show(['open %s.ctl' % name, 'set lon 110.5 130', 'set lat 0 60', 'set t 3'], 'q(lev=850)', 'p')
+            self.assertEqual([self.values(each) for each in got], [{'s1': 1712}, {'s1': 1012}], name)
+        # and one that is no station file any more, or not all of it
+        write('broken', 4, count=-5)
+        write('broken_stream', 1, sequential=False, count=123456789)
+        for name in 'broken', 'broken_stream':
+            text = grads('open %s.ctl\nset lon 90 130\nset lat 0 60\nd p\nq undef' % name)
+            self.assertIn('Invalid station report header', text, name)
+            self.assertIn('Output undef value', text, name)
+        whole = (ROOT/'records4.dat').read_bytes()
+        for cut, size in ((0, 5), (0, -40), (36, 1<<30), (48, -3), (48, 0), (48, 1<<30)):     # the length of a record
+            (ROOT/'records4.dat').write_bytes(whole[:cut]+struct.pack('<i', size)+whole[cut+4:])
+            text = grads('open records4.ctl\nset lon 90 130\nset lat 0 60\nd p\nset lon 0 10\nd p\nq undef')
+            self.assertIn('Low Level I/O Error', text, (cut, size))
+            self.assertIn('Output undef value', text, (cut, size))
+
     def test_grid_functions_on_a_station_file(self):
         """They need a grid, and say so."""
         for expression in 'ave(v,x=1,x=3)', 'aave(v,x=1,x=3,y=1,y=3)', 'amax(v,x=1,x=3,y=1,y=3)', 'sumg(v,x=1,x=3)':

@@ -1932,6 +1932,32 @@ readerr:
 
 }
 
+/* Make sure that the I/O buffers have room for a report of n values. They are as
+   large as the largest one that stnmap found, but the file may have changed. */
+
+static gaint gastnroom (gaint n) {
+gafloat *vals;
+char *mask;
+size_t sz;
+
+  if (n<=pfi->sbufsz) return (0);
+  sz = sizeof(gafloat)*n;
+  vals = (gafloat *)galloc(sz,"sbuf2");
+  mask = (char *)galloc(sz,"ubuf2");
+  if (vals==NULL || mask==NULL) {
+    gaprnt (0,"Memory allocation error:  Station report buffer\n");
+    if (vals) gree(vals,"f190a");
+    if (mask) gree(mask,"f190b");
+    return (1);
+  }
+  gree(pfi->sbuf,"f190c");
+  gree(pfi->ubuf,"f190d");
+  pfi->sbuf = vals;
+  pfi->ubuf = mask;
+  pfi->sbufsz = n;
+  return (0);
+}
+
 /* Handle a station data request */
 
 gaint gagstn (struct gastn *stn) {
@@ -1939,7 +1965,7 @@ struct rpthdr ghdr, *hdr;
 gaint i,j,rc,tim,fnum,rtot,rdw,nsiz;
 gaint selflg,oflg,dummy;
 off_t fpos=0;
-gaint sizhdrf,sizhdrd,sizf,sizd,idum;
+gaint sizhdrf,sizhdrd,sizf,sizd;
 gadouble lnmin,lnmax,ltmin,ltmax,hlon;
 char ch1[16],ch2[16],*ch;
 size_t sz;
@@ -2087,6 +2113,13 @@ size_t sz;
       }
 
       /* Determine size of the data portion of this report */
+      if (hdr->nlev<0 || hdr->nlev>10000) {              /* the limit of stnmap */
+        gaprnt (0,"Low Level I/O Error:  Invalid station report header\n");
+        snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
+        gaprnt (0,pout);
+        gaprnt (0,"  If the file has changed since stnmap was run, run it again\n");
+        goto err;
+      }
       if (hdr->flag) {
 	fnum = (hdr->nlev-1) * (pfi->lvnum+1) + pfi->ivnum;
       } else {
@@ -2100,19 +2133,21 @@ size_t sz;
       /* Read the data portion of this report, byteswap it if needed,
 	 and set exact missing data values if specified.*/
       if (selflg) {
+        if (gastnroom(fnum)) goto err;
         if (scuca) {                                  /* from the cache */
 	  gagcst (sizd, (char *)pfi->sbuf);
         } else {                                       /* from the file */
           if (pfi->seqflg) {
             ch = (char *)(pfi->sbuf);
             nsiz = rdw - sizhdrf;
-            if (nsiz>0) {
+            if (nsiz>0 && nsiz<=sizf) {
               rc = garstn(nsiz,ch,fpos);
               if (rc) goto err;
               ch += nsiz;
             }
             rtot = rdw;
             nsiz = sizf + sizhdrf;
+            if (rdw<sizhdrf) rtot = nsiz+1;    /* no record: it holds the header at least */
             while (rtot<=nsiz) {
               fpos = fpos + rdw + 8;
               rc = gasstn(fpos);
@@ -2121,13 +2156,11 @@ size_t sz;
               rc = garstn(4,(char *)(&rdw),fpos); 
               if (rc) goto err;
               if (pfi->bswap) gabswp((gafloat *)(&rdw),1);
+              if (rdw<0 || rdw>nsiz-rtot) { rtot = nsiz+1; break; }
               rtot +=rdw;
-              if (rtot>nsiz) break;
               rc = garstn(rdw,ch,fpos);
-
               if (rc) goto err;
-	      idum=rdw*2;
-              ch += idum;
+              ch += rdw;
             }
             if (rtot>nsiz) {
               gaprnt (0,"Low Level I/O Error:  Sequential read error\n");
@@ -2176,6 +2209,7 @@ size_t sz;
         if (pfi->seqflg) {
           rtot = rdw;
           sizf += sizhdrf;
+          if (rdw<sizhdrf) rtot = sizf+1;
           while (rtot<=sizf) {
             fpos = fpos + rdw + 8;
             rc = gasstn(fpos);
@@ -2184,6 +2218,7 @@ size_t sz;
             rc = garstn(4,(char *)(&rdw),fpos);  
             if (rc) goto err;
             if (pfi->bswap) gabswp((float *)(&rdw),1);
+            if (rdw<0 || rdw>sizf-rtot) { rtot = sizf+1; break; }
             rtot +=rdw;
           }
           if (rtot>sizf) {
