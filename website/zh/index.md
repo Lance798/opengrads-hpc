@@ -21,7 +21,7 @@ draw title Wind speed [m/s] and height at 500 hPa
 
 ![風速填色疊高度等值線的地圖](img/index-first.webp){ width="640" loading=lazy }
 
-每頁的指令都可以用[範例資料](samples.zip)直接執行。解壓縮後，在該資料夾啟動 `opengrads -l` 即可。
+每頁的指令都可以用[範例資料](samples.zip)直接執行。解壓縮後，在該資料夾啟動 `opengrads -l` 即可。<span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> 這種標籤代表 OpenGrADS 沒有的功能，數字是 opengrads-hpc 從哪一版開始有。
 
 ## 想做什麼？ {#what-do-you-want-to-do}
 

@@ -32,8 +32,8 @@ draw title LWP [g/m`a2`n]
 | Ice water path (IWP) | `d zint(qi*rho)*1000` |
 | Rain water path (RWP) | `d zint(qr*rho)*1000` |
 
-The mean LWP of the domain over time, and the cloud cover, taken as the part with
-more than 5 g/m²:
+The mean LWP of the domain over time <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span>, and the cloud cover, taken as the part
+with more than 5 g/m²:
 
 ```grads
 open cloud.ctl
@@ -111,7 +111,7 @@ draw title Vorticity [10`a-5`n s`a-1`n] and height at 500 hPa
 ## Fluxes and variance
 
 The turbulent flux is the mean of w'θ', where the prime is what is left without the
-horizontal mean. As a profile:
+horizontal mean. As a profile <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span>:
 
 ```grads
 open cloud.ctl
@@ -144,7 +144,7 @@ open monthly.ctl
 set t 1
 set lat -60 60
 color -1 1 0.2 -kind blue->white->red
-d tcorr(aave(sst,lon=190,lon=240,lat=-5,lat=5),sst,t=1,t=last)
+d tcorr(aave(sst,lon=190,lon=240,lat=-5,lat=5),sst,t=1,t=120)
 xcbar -edge triangle
 draw title Correlation with the tropical Pacific
 ```

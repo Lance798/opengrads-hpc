@@ -41,7 +41,7 @@ terminals, tmux, and what to do when no picture appears is in
 | `!ls` | Runs a command of the shell |
 | `open ~/data/run.ctl` <span class="since" title="Only in opengrads-hpc, since this version">1.0.12+</span> | `~` stands for your home folder |
 
-A command that fails shows how it is used:
+A command that fails shows how it is used <span class="since" title="Only in opengrads-hpc, since this version">1.0.12+</span>:
 
 ```grads
 open model.ctl

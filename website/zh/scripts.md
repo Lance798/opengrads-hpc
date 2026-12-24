@@ -114,7 +114,8 @@ while (t <= 4)
   'set parea 'x' 'x+4.6' 'y' 'y+2.6
   'set t 't
   'q time'
-  day = substr(subwrd(result,3),4,5)
+  date = subwrd(result,3)
+  day = substr(date,4,5)
   'color -40 40 10 -kind blue->white->red'
   'set grads off'
   'd ts-273.15'
@@ -130,7 +131,7 @@ panels
 
 ![一頁四天，共用一個色標](img/scripts-panels.webp){ width="640" loading=lazy }
 
-## 內插到某個高度 {#interpolate-to-a-height}
+## 內插到某個高度 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> {#interpolate-to-a-height data-toc-label="內插到某個高度"}
 
 `pinterp`、`zinterp` 等內附函數要先在開頭寫一次 `rc = gsfallow('on')`，它們會傳回結果的變數名稱。
 

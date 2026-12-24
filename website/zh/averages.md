@@ -87,7 +87,7 @@ draw title Mean potential temperature [K]
 
 ## 減掉平均之後 {#what-is-left-without-the-mean}
 
-在同一個指令裡減掉平均就好。下面是東西向剖面的位溫，減掉每一層的平均：
+在同一個指令裡減掉平均就好 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span>。下面是東西向剖面的位溫，減掉每一層的平均：
 
 ```grads
 open cloud.ctl

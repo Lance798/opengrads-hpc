@@ -36,7 +36,7 @@ Windows Terminal 配 tmux 3.4 時還要設 `export GA_TERM_PROTOCOL=sixel`。各
 | `!ls` | 執行 shell 指令 |
 | `open ~/data/run.ctl` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span> | `~` 代表家目錄 |
 
-指令打錯時會顯示用法：
+指令打錯時會顯示用法 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span>：
 
 ```grads
 open model.ctl

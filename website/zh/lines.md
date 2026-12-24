@@ -75,6 +75,8 @@ draw title Temperature over Taiwan [C]
 
 ## 時間序列 {#time-series}
 
+每個時間各算一次區域平均。1.0.17 以前要在外面加 `tloop( )`，例如 `d tloop(aave(sst,lon=190,lon=240,lat=-5,lat=5))`。
+
 ```grads
 open monthly.ctl
 set t 1 120
@@ -142,7 +144,7 @@ draw ylab Rain [mm/day]
 
 ## 對數座標 {#logarithmic-axes}
 
-`set log1d logv` 讓數值軸取對數，`logh` 是另一個軸，`loglog` 兩個都取。用 `set log1d off` 取消。
+`set log1d logv` 讓數值軸取對數，`logh` 是另一個軸，`loglog` 兩個都取。用 `set log1d off` 取消。刻度標在 10 的次方，以及不設 `set vrange` 也會選出合適的範圍，是 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> 新增的。
 
 ```grads
 open cloud.ctl

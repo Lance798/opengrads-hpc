@@ -79,6 +79,9 @@ height. For a mean over an area, use `d aave(ta,lon=110,lon=130,lat=15,lat=30)`.
 
 ## Time series
 
+The mean over an area for each time. Before 1.0.17 it needs `tloop( )` around it, as in
+`d tloop(aave(sst,lon=190,lon=240,lat=-5,lat=5))`.
+
 ```grads
 open monthly.ctl
 set t 1 120
@@ -147,7 +150,8 @@ draw ylab Rain [mm/day]
 ## Logarithmic axes
 
 `set log1d logv` makes the axis of the values logarithmic, `logh` the other one,
-and `loglog` both. `set log1d off` ends it.
+and `loglog` both. `set log1d off` ends it. The labels at powers of ten, and a range
+that suits the values without `set vrange`, are new in <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span>.
 
 ```grads
 open cloud.ctl

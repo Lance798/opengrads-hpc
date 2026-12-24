@@ -38,7 +38,7 @@ d u*1.944;v*1.944
 
 第三個變數會寫在風標旁邊：`d u*1.944;v*1.944;t`。`set stid on` 會加上站名。
 
-## 單一測站的時間序列 {#one-station-over-time}
+## 單一測站的時間序列 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> {#one-station-over-time data-toc-label="單一測站的時間序列"}
 
 ```grads
 open stations.ctl

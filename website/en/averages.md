@@ -93,8 +93,8 @@ draw title Mean potential temperature [K]
 
 ## What is left without the mean
 
-Subtract the mean in the same command. This is the potential temperature in a
-section from west to east, without the mean of each level:
+Subtract the mean in the same command <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span>. This is the potential temperature in
+a section from west to east, without the mean of each level:
 
 ```grads
 open cloud.ctl

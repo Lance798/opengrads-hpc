@@ -28,7 +28,7 @@ draw title LWP [g/m`a2`n]
 | 冰水路徑（IWP） | `d zint(qi*rho)*1000` |
 | 雨水路徑（RWP） | `d zint(qr*rho)*1000` |
 
-整個範圍的平均 LWP 隨時間的變化，以及雲覆蓋率（LWP 大於 5 g/m² 的比例）：
+整個範圍的平均 LWP 隨時間的變化 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span>，以及雲覆蓋率（LWP 大於 5 g/m² 的比例）：
 
 ```grads
 open cloud.ctl
@@ -105,7 +105,7 @@ draw title Vorticity [10`a-5`n s`a-1`n] and height at 500 hPa
 
 ## 通量與變異數 {#fluxes-and-variance}
 
-紊流通量是 w'θ' 的平均，撇號代表減掉水平平均後剩下的部分。畫成剖面：
+紊流通量是 w'θ' 的平均，撇號代表減掉水平平均後剩下的部分。畫成剖面 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span>：
 
 ```grads
 open cloud.ctl
@@ -136,7 +136,7 @@ open monthly.ctl
 set t 1
 set lat -60 60
 color -1 1 0.2 -kind blue->white->red
-d tcorr(aave(sst,lon=190,lon=240,lat=-5,lat=5),sst,t=1,t=last)
+d tcorr(aave(sst,lon=190,lon=240,lat=-5,lat=5),sst,t=1,t=120)
 xcbar -edge triangle
 draw title Correlation with the tropical Pacific
 ```

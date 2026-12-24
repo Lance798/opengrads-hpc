@@ -120,7 +120,8 @@ while (t <= 4)
   'set parea 'x' 'x+4.6' 'y' 'y+2.6
   'set t 't
   'q time'
-  day = substr(subwrd(result,3),4,5)
+  date = subwrd(result,3)
+  day = substr(date,4,5)
   'color -40 40 10 -kind blue->white->red'
   'set grads off'
   'd ts-273.15'
@@ -136,7 +137,7 @@ panels
 
 ![Four days on one page with a common color bar](img/scripts-panels.webp){ width="640" loading=lazy }
 
-## Interpolate to a height
+## Interpolate to a height <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> {#interpolate-to-a-height data-toc-label="Interpolate to a height"}
 
 `pinterp`, `zinterp`, and other bundled functions need `rc = gsfallow('on')` once at
 the beginning. They return the name of the result.

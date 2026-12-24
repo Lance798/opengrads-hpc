@@ -40,7 +40,7 @@ d u*1.944;v*1.944
 A third variable is written beside each barb: `d u*1.944;v*1.944;t`. `set stid on`
 adds the names of the stations.
 
-## One station over time
+## One station over time <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> {#one-station-over-time data-toc-label="One station over time"}
 
 ```grads
 open stations.ctl

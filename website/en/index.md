@@ -26,7 +26,8 @@ draw title Wind speed [m/s] and height at 500 hPa
 ![Map of the wind speed in colors with contours of the height](img/index-first.webp){ width="640" loading=lazy }
 
 The commands on these pages run with a few small [sample files](samples.zip). Unpack
-them and start `opengrads -l` in their folder.
+them and start `opengrads -l` in their folder. A label such as <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> marks what
+OpenGrADS does not have, with the first version of opengrads-hpc that does.
 
 ## What do you want to do?
 
