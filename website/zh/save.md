@@ -40,7 +40,7 @@ Created SVG file map.svg
 
 ## 大小與清晰度 {#how-large-and-how-sharp}
 
-橫式頁面是 11 × 8.5 英寸，所以 `x3300 y2550` 就是 300 dpi，線條和文字會跟著放大。要更粗的線、更大的字，畫圖前先設 `set cthick`、`set xlopts`、`set strsiz`，見 [標題、座標軸、地圖、多張圖](axes.md)。
+橫式頁面是 11 × 8.5 英寸，所以 `x3300 y2550` 就是 300 dpi，線條和文字會跟著放大。要更粗的線、更大的字，畫圖前先設 `set cthick`、`set xlopts`、`set strsiz`，見[標題、座標軸、地圖、多張圖](axes.md)。
 
 ## 不開視窗 {#without-a-window}
 
@@ -50,7 +50,7 @@ Created SVG file map.svg
 opengrads -blc "run map.gs"
 ```
 
-`-b` 是批次，`-l` 是橫式，`-c` 是第一個指令。腳本最後要加 `quit`。詳見 [大量出圖與批次作業](batch.md)。
+`-b` 是批次，`-l` 是橫式，`-c` 是第一個指令。腳本最後要加 `quit`。詳見[大量出圖與批次作業](batch.md)。
 
 ## 取回畫圖的指令 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> {#the-commands-of-a-picture data-toc-label="取回畫圖的指令"}
 

@@ -8,9 +8,9 @@
 
 <div class="gallery" markdown>
 <figure markdown>
-![等值線，預設值](img/plots-contour.webp){ loading=lazy }
+![不設定時的畫法](img/plots-contour.webp){ loading=lazy }
 <figcaption markdown>
-**Contour** 等值線，預設值。
+**等值線**　不設定時的畫法。
 
 ```grads
 set gxout contour
@@ -19,9 +19,9 @@ d zg
 </figcaption>
 </figure>
 <figure markdown>
-![填色等值線](img/plots-shaded.webp){ loading=lazy }
+![在等值線之間塗色](img/plots-shaded.webp){ loading=lazy }
 <figcaption markdown>
-**Shaded** 填色等值線。
+**填色**　在等值線之間塗色。
 
 ```grads
 set gxout shaded
@@ -33,7 +33,7 @@ cbarn
 <figure markdown>
 ![每個網格塗一種顏色，不做平滑，看得到原始資料](img/plots-grfill.webp){ loading=lazy }
 <figcaption markdown>
-**Grid boxes** 每個網格塗一種顏色，不做平滑，看得到原始資料。
+**網格塗色**　每個網格塗一種顏色，不做平滑，看得到原始資料。
 
 ```grads
 set gxout grfill
@@ -43,9 +43,9 @@ cbarn
 </figcaption>
 </figure>
 <figure markdown>
-![兩種疊在一起](img/plots-both.webp){ loading=lazy }
+![填色上面疊等值線](img/plots-both.webp){ loading=lazy }
 <figcaption markdown>
-**Both** 兩種疊在一起。
+**兩種都畫**　填色上面疊等值線。
 
 ```grads
 set gxout shaded
@@ -60,7 +60,7 @@ d zg
 <figure markdown>
 ![直接寫出數值。set dignum 1 顯示一位小數](img/plots-grid.webp){ loading=lazy }
 <figcaption markdown>
-**Numbers** 直接寫出數值。`set dignum 1` 顯示一位小數。
+**數字**　直接寫出數值。`set dignum 1` 顯示一位小數。
 
 ```grads
 set lon 102.5 137.5
@@ -74,7 +74,7 @@ d ta-273.15
 <figure markdown>
 ![只替指定的整數值上色，適合土地利用這類分類資料](img/plots-fgrid.webp){ loading=lazy }
 <figcaption markdown>
-**Chosen values** 只替指定的整數值上色，適合土地利用這類分類資料。
+**指定數值**　只替指定的整數值上色，適合土地利用這類分類資料。
 
 ```grads
 set gxout fgrid
@@ -95,7 +95,7 @@ d ta-273.15
 <figure markdown>
 ![詳見[風場](vectors.md)](img/plots-vector.webp){ loading=lazy }
 <figcaption markdown>
-**Arrows** 詳見[風場](vectors.md)。
+**箭頭**　詳見[風場](vectors.md)。
 
 ```grads
 set gxout vector
@@ -106,7 +106,7 @@ d ua;va
 <figure markdown>
 ![單位要用 knot](img/plots-barb.webp){ loading=lazy }
 <figcaption markdown>
-**Barbs** 單位要用 knot。
+**風標**　單位要用 knot。
 
 ```grads
 set gxout barb
@@ -117,7 +117,7 @@ d ua*1.944;va*1.944
 <figure markdown>
 ![用 set strmden 調整疏密](img/plots-stream.webp){ loading=lazy }
 <figcaption markdown>
-**Streamlines** 用 `set strmden` 調整疏密。
+**流線**　用 `set strmden` 調整疏密。
 
 ```grads
 set gxout stream
@@ -128,7 +128,7 @@ d ua;va
 <figure markdown>
 ![每個格點畫一點](img/plots-scatter.webp){ loading=lazy }
 <figcaption markdown>
-**Scatter** 每個格點畫一點。
+**散布圖**　每個格點畫一點。
 
 ```grads
 set gxout scatter
@@ -148,7 +148,7 @@ d ta-273.15;zg
 <figure markdown>
 ![只有一個維度變化時的預設](img/plots-line.webp){ loading=lazy }
 <figcaption markdown>
-**Line** 只有一個維度變化時的預設。
+**折線**　只有一個維度變化時的預設。
 
 ```grads
 set lon 0 355
@@ -160,7 +160,7 @@ d zg
 <figure markdown>
 ![適合雨量。set bargap 30 讓長條之間留 30% 空隙](img/plots-bar.webp){ loading=lazy }
 <figcaption markdown>
-**Bars** 適合雨量。`set bargap 30` 讓長條之間留 30% 空隙。
+**長條圖**　適合雨量。`set bargap 30` 讓長條之間留 30% 空隙。
 
 ```grads
 set lon 90 180
@@ -175,7 +175,7 @@ d pr*86400
 <figure markdown>
 ![從一個值畫到另一個值](img/plots-errbar.webp){ loading=lazy }
 <figcaption markdown>
-**Range** 從一個值畫到另一個值。
+**誤差長條**　從一個值畫到另一個值。
 
 ```grads
 set lon 90 180
@@ -188,7 +188,7 @@ d min(ta,t=1,t=5);max(ta,t=1,t=5)
 <figure markdown>
 ![兩條線之間塗色](img/plots-linefill.webp){ loading=lazy }
 <figcaption markdown>
-**Filled range** 兩條線之間塗色。
+**填滿範圍**　兩條線之間塗色。
 
 ```grads
 set lon 90 180
@@ -226,7 +226,7 @@ Undef count = 3  Valid count = 3355
 Min, Max = -46.2315 -3.23151
 ```
 
-最後一行的第一個數字是平均值（總和除以個數），沒有依面積加權。要加權請看 [平均](averages.md)。
+最後一行的第一個數字是平均值（總和除以個數），沒有依面積加權。要加權請看[平均](averages.md)。
 
 ## 測站資料 {#station-data}
 

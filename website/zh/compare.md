@@ -1,3 +1,8 @@
+---
+search:
+  boost: 0.3
+---
+
 # 和 OpenGrADS 的差別
 
 opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔可以照用，少數例外列在[換過來時要注意](#switch)；一般計算的數字完全相同。

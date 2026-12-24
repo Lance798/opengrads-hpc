@@ -62,7 +62,7 @@ def release_notes(chinese):
     text = re.sub(r'(?m)^## opengrads-hpc (\S+)$', r'## \1', text)
     head = ('# 版本說明\n\n每一版更新了什麼，新的在最前面（英文）。下載在 [GitHub releases](%s/releases)。\n\n' if chinese else
             '# Release notes\n\nWhat each version brought, the newest first. Downloads are under [GitHub releases](%s/releases).\n\n')
-    return head % GITHUB+text
+    return '---\nsearch:\n  boost: 0.1\n---\n\n'+head % GITHUB+text        # the other pages explain
 
 
 def on_config(config):
@@ -78,10 +78,14 @@ def on_page_context(context, page, config, nav):
 
 
 def on_post_page(output, page, config):
-    url = '' if page.is_homepage else page.url
+    url = page.url if not page.is_homepage else '' if config.use_directory_urls else 'index.html'
     for number, home in enumerate(config.extra['homes']):
         link = '../'*url.count('/')+(home[2:] if home.startswith('./') else home)+url
         output = output.replace('"#language-%d"' % number, '"%s"' % (link or './'))
+    if page.is_homepage and config.theme['language'] == 'en':
+        # a browser in Chinese starts with the Chinese half, unless its reader comes from a page of the site
+        output = output.replace('</head>', '<script>if(/^zh/i.test(navigator.language)&&!document.referrer.startsWith(location.origin+"/"))'
+                                'location.replace("%s")</script></head>' % ('zh/' if config.use_directory_urls else 'zh/index.html'), 1)
     return output
 
 

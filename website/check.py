@@ -242,7 +242,8 @@ def main():
                     faults += result
         finally:
             shutil.rmtree(scratch)
-    print('\n'.join(faults) if faults else 'Website: %d pages, the same in both languages, %d commands work' % (len(names), count))
+    print('\n'.join(faults) if faults else 'Website: %d pages, the same in both languages' % len(names)
+          + (', %d commands work' % count if count else ''))
     return 1 if faults else 0
 
 

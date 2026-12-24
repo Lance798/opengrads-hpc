@@ -82,7 +82,7 @@ draw string 5.06 3.75 Taipei
 <figure markdown>
 ![mres 和 hires 比預設的 lowres 精細](img/axes-hires.webp){ loading=lazy }
 <figcaption markdown>
-**Finer coastlines** `mres` 和 `hires` 比預設的 `lowres` 精細。
+**更細的海岸線**　`mres` 和 `hires` 比預設的 `lowres` 精細。
 
 ```grads
 set lon 116 126
@@ -96,7 +96,7 @@ d ta-273.15
 <figure markdown>
 ![以北極為中心，sps 是南極](img/axes-polar.webp){ loading=lazy }
 <figcaption markdown>
-**Polar** 以北極為中心，`sps` 是南極。
+**極區**　以北極為中心，`sps` 是南極。
 
 ```grads
 set mproj nps
@@ -109,7 +109,7 @@ d zg
 <figure markdown>
 ![一定要用這個範圍。另一種是 mollweide](img/axes-robinson.webp){ loading=lazy }
 <figcaption markdown>
-**Whole globe** 一定要用這個範圍。另一種是 `mollweide`。
+**全球**　一定要用這個範圍。另一種是 `mollweide`。
 
 ```grads
 set mproj robinson
@@ -122,7 +122,7 @@ d ta-273.15
 <figure markdown>
 ![半個地球，寬 180 度](img/axes-orthogr.webp){ loading=lazy }
 <figcaption markdown>
-**From space** 半個地球，寬 180 度。
+**從太空看**　半個地球，寬 180 度。
 
 ```grads
 set mproj orthogr

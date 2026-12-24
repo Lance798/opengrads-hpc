@@ -20,7 +20,7 @@ opengrads -l
 | `export GA_TERM_MODE=inline` | 圖印在指令下方，不用 tmux |
 | `export OPENGRADS_TERM=1` | 一律用終端機，不開視窗 |
 
-Windows Terminal 配 tmux 3.4 時還要設 `export GA_TERM_PROTOCOL=sixel`。各種終端機、tmux 的細節，以及看不到圖時怎麼辦，見 [TERMINAL.md](https://github.com/Lance798/opengrads-hpc/blob/main/docs/TERMINAL.md)（英文）。
+Windows Terminal 配 tmux 3.4 時還要設 `export GA_TERM_PROTOCOL=sixel`。各種終端機、tmux 的細節，以及看不到圖時怎麼辦，見[TERMINAL.md](https://github.com/Lance798/opengrads-hpc/blob/main/docs/TERMINAL.md)（英文）。
 
 ## 命令列的操作 {#at-the-prompt}
 

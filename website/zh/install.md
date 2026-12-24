@@ -17,7 +17,7 @@ cd opengrads-hpc-%VERSION%-linux-x86_64
 ./opengrads -l
 ```
 
-出現 `ga->` 就可以開始用了，接著看[第一次畫圖](quickstart.md)。`quit` 離開。
+出現 `ga->` 就可以開始用了，接著看[五分鐘畫出第一張圖](quickstart.md)。`quit` 離開。
 
 ## 在任何資料夾啟動 {#start-it-from-anywhere}
 
@@ -64,4 +64,4 @@ opengrads --update
 
 ## 自行編譯 {#build-it-yourself}
 
-其他平台，或想修改原始碼，請看 [編譯說明](https://github.com/Lance798/opengrads-hpc/blob/main/docs/INSTALL.md)（英文）。
+其他平台，或想修改原始碼，請看[編譯說明](https://github.com/Lance798/opengrads-hpc/blob/main/docs/INSTALL.md)（英文）。

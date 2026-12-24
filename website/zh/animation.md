@@ -60,4 +60,4 @@ ffmpeg -framerate 6 -i frame%03d.png -pix_fmt yuv420p clouds.mp4
 magick -delay 15 frame*.png clouds.gif
 ```
 
-在能顯示圖片的終端機裡，播完後會以循環 GIF 留在命令列旁邊。見 [在終端機看圖](terminal.md)。
+在能顯示圖片的終端機裡，播完後會以循環 GIF 留在命令列旁邊。見[在終端機看圖](terminal.md)。

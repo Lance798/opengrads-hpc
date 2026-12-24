@@ -4,10 +4,10 @@ GrADS 的資料有五個維度：經度、緯度、高度、時間、系集成�
 
 | 有範圍的維度 | `d` 的結果 |
 | --- | --- |
-| None | 印出一個數字 |
-| One | 畫折線圖 |
-| Two | 畫平面圖或剖面 |
-| Three, one of them time | 如果其中一個是時間，會播放動畫 |
+| 沒有 | 印出一個數字 |
+| 一個 | 畫折線圖 |
+| 兩個 | 畫平面圖或剖面 |
+| 三個，其中一個是時間 | 播放動畫 |
 
 ## 設定維度 {#set-a-dimension}
 
@@ -49,7 +49,7 @@ E is fixed     Ens = 1  E = 1
 <figure markdown>
 ![經度和緯度有範圍](img/dimensions-map.webp){ loading=lazy }
 <figcaption markdown>
-**Map** 經度和緯度有範圍。
+**平面圖**　經度和緯度有範圍。
 
 ```grads
 set lon 0 360
@@ -63,7 +63,7 @@ d ta-273.15
 <figure markdown>
 ![經度和高度](img/dimensions-xz.webp){ loading=lazy }
 <figcaption markdown>
-**West-east section** 經度和高度。
+**東西向剖面**　經度和高度。
 
 ```grads
 set lat 34
@@ -78,7 +78,7 @@ cbarn
 <figure markdown>
 ![緯度和高度。set zlog on 讓氣壓軸接近實際高度](img/dimensions-yz.webp){ loading=lazy }
 <figcaption markdown>
-**South-north section** 緯度和高度。`set zlog on` 讓氣壓軸接近實際高度。
+**南北向剖面**　緯度和高度。`set zlog on` 讓氣壓軸接近實際高度。
 
 ```grads
 set lon 120
@@ -94,7 +94,7 @@ cbarn
 <figure markdown>
 ![經度和時間。set yflip on 讓最早的時間在上面](img/dimensions-hov.webp){ loading=lazy }
 <figcaption markdown>
-**Hovmöller diagram** 經度和時間。`set yflip on` 讓最早的時間在上面。
+**經度–時間圖**　經度和時間。`set yflip on` 讓最早的時間在上面。
 
 ```grads
 set lat 42
@@ -110,7 +110,7 @@ cbarn
 <figure markdown>
 ![高度和時間](img/dimensions-tz.webp){ loading=lazy }
 <figcaption markdown>
-**Height and time** 高度和時間。
+**高度–時間圖**　高度和時間。
 
 ```grads
 set lon 120
@@ -126,7 +126,7 @@ cbarn
 <figure markdown>
 ![只有經度](img/dimensions-line.webp){ loading=lazy }
 <figcaption markdown>
-**Line** 只有經度。
+**折線圖**　只有經度。
 
 ```grads
 set lat 30

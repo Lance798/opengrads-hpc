@@ -1,3 +1,8 @@
+---
+search:
+  boost: 0.3
+---
+
 # What is different from OpenGrADS
 
 opengrads-hpc continues OpenGrADS 2.2.1.oga.1. Scripts and descriptor files keep working, with the few exceptions under [When you switch](#switch), and ordinary calculations give the same digits.
