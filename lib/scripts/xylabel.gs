@@ -1,3 +1,4 @@
+* xylabel - Titles for the three maps of xycomp and yzcomp.
 function xylabel ( args )
 
 *  Parse arguments

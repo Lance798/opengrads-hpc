@@ -9737,6 +9737,15 @@ gaint (*pfunc)(struct gafunc *, struct gastat *, struct gaudpinfo *);
 }
 
 /* Prints the contents of the chain of upb structures */
+/* The file of the plug-in that has this function, or NULL */
+
+const char *gaupbfunc (const char *name) {
+struct gaupb *upb;
+  for (upb=upba; upb; upb=upb->upb)
+    if (upb->type==1 && !strcasecmp(upb->name,name)) return (upb->fname);
+  return (NULL);
+}
+
 void gaprntupb (void) {
 struct gaupb *upb;
   upb = upba;

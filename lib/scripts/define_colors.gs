@@ -1,3 +1,5 @@
+* define_colors - Defines colors 21 to 79: nine shades each from light to dark, of red, green, blue, and others.
+*
 *light yellow to dark red
 'set rgb 21 255 250 170'
 'set rgb 22 255 232 120'

@@ -1,3 +1,4 @@
+* map - Sets a map projection by its name, or asks which.
 function map(arg)
 
 *

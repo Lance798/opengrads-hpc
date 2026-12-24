@@ -1235,7 +1235,7 @@ FILE *pdefid=NULL;
     goto retrn;
   }
   else if (cmpwrd("help",cmd)) {
-    retcod = gahelp (cmd, pcm);
+    retcod = gahelp (com, pcm);
     goto retrn;
   }
   else if (cmpwrd("exec",cmd)) {
@@ -5625,15 +5625,22 @@ gadouble minvals[4], maxvals[4],dval;
 
 gaint gahelp (char *cmd, struct gacmn *pcm) {
 
-  printf ("\nFor Complete Information See:  http://cola.gmu.edu/grads\n\n");
-  printf ("Basic Commands:\n");
-  printf (" OPEN <descr>      opens a data file \n");
-  printf (" Query             shows current status \n");
-  printf (" Clear             clears graphics window \n");
-  printf (" Clear Canvas (CC) clears the picture, retaining explicit plot settings \n");
-  printf (" SET <args>        sets options \n");
-  printf (" Display expr      displays a variable graphically \n");
-  printf (" QUIT              exits the program \n");
+  if ((cmd=nxtwrd(cmd))!=NULL) return (gahelptopic(cmd,pcm));
+  gaprnt (2,"\nFor Complete Information See:  http://cola.gmu.edu/grads\n");
+  gaprnt (2,"                         and   https://lance798.github.io/opengrads-hpc/\n\n");
+  gaprnt (2,"Basic Commands:\n");
+  gaprnt (2," OPEN <descr>      opens a data file \n");
+  gaprnt (2," Query             shows current status \n");
+  gaprnt (2," Clear             clears graphics window \n");
+  gaprnt (2," Clear Canvas (CC) clears the picture, retaining explicit plot settings \n");
+  gaprnt (2," SET <args>        sets options \n");
+  gaprnt (2," Display expr      displays a variable graphically \n");
+  gaprnt (2," QUIT              exits the program \n");
+  gaprnt (2,"\nHELP <name>        tells how a command, a setting, a function, or a script is used:\n");
+  gaprnt (2,"   help set gxout     help ave     help animate\n");
+  gaprnt (2,"To see what there is:\n");
+  gaprnt (2,"   help commands      help set     help query     help draw\n");
+  gaprnt (2,"   help functions     help scripts     help language (that of scripts)\n");
   return (0);
 }
 

@@ -1,3 +1,4 @@
+* yzcomp - Sections of two expressions and of their difference, one above the other.
 function yzcomp ( args )
 
 *  Parse arguments

@@ -1017,6 +1017,7 @@ char *rtnprs (char *, char *, struct gastat *) ;
 gaint gafopr (struct gastat *, struct gastat *, gaint );
 gaint ffudpi (struct gafunc *, struct gastat *, struct gaupb *);
 void gaprntupb (void);
+const char *gaupbfunc (const char *);
 
 /* Functions in GAIO:
     gaggrd: Get a grid from a data file
@@ -1369,6 +1370,7 @@ gaint nxrdln (char *, gaint, char *);
     gsfile: run a script file used in gauser.c */
 char *gsfile (char *, gaint *, gaint);
 char *gsdirnxt (char **);
+FILE *gsfind (char *, char **);
 
 
 #ifdef USEGADAP

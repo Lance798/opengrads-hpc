@@ -1,3 +1,4 @@
+* xydiff - Shaded map of a difference: blue below zero, red above.
 function xycomp ( args )
 
 *  Parse arguments

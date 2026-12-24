@@ -1355,6 +1355,18 @@ unsigned int kinds=0;
     if (args==1) candscriptpaths(text);
     else candpaths(text);
   }
+  else if (!strcmp(w1,"help")) {
+    if (args==1) {
+      for (i=GAHELP_CMD; i<=GAHELP_LANG; i++) candtable(i,text);
+      candwords(gahelpwords(GAHELP_CMD,w1),text);
+      candscriptpaths(text);
+    }
+    else if (args==2) {
+      if (!strcmp(w2,"set")) candtable(GAHELP_SET,text);
+      else if (!strcmp(w2,"q") || !strcmp(w2,"query")) candtable(GAHELP_QUERY,text);
+      else if (!strcmp(w2,"draw")) candtable(GAHELP_DRAW,text);
+    }
+  }
   else if (!strcmp(w1,"close")) candfiles(text);
   else if (!strcmp(w1,"undefine") || !strcmp(w1,"sdfwrite")) canddefined(text);
   else if (!strcmp(w1,"modify")) {

@@ -1,3 +1,4 @@
+* barcomp - Bars of the area means of two expressions: the globe, the tropics, and four quadrants.
 function barcomp ( args )
 
 *  Parse arguments
