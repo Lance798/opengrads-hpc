@@ -13,8 +13,13 @@
 *
 *   -free                  every frame picks its own levels and colours. Without
 *                          it they are those of the picture you drew
-*   -sec 0.5               wait so long after each frame
+*   -sec 0.5               show each frame so long; -fps 2 is the same
 *   -png name              also write the frames, as name001.png, name002.png, ...
+*   -mp4 name              also make a movie of them, name.mp4, 6 frames a second
+*                          unless -fps or -sec says otherwise. It is made by the
+*                          program ffmpeg of this computer; without it, the frames
+*                          are kept as pictures
+*   white x1600 y1200      the background and size of these pictures, as in printim
 *   -gs name               do not show it, but write a script that does, name.gs,
 *                          with a while loop to change as you like
 *
@@ -33,7 +38,10 @@ function main(args)
   num.3 = 1
   free = 0
   sec = 0
+  fps = ''
   png = ''
+  mp4 = ''
+  look = ''
   gs = ''
   i = 1
   k = 0
@@ -52,15 +60,29 @@ function main(args)
       if (valnum(sec) = 0); wrong = 1; endif
       if (valnum(sec) != 0); if (sec < 0); wrong = 1; endif; endif
     else
+    if (w = '-fps')
+      i = i + 1
+      fps = subwrd(args,i)
+      if (valnum(fps) = 0); wrong = 1; endif
+      if (valnum(fps) != 0); if (fps <= 0); wrong = 1; endif; endif
+    else
     if (w = '-png')
       i = i + 1
       png = subwrd(args,i)
-      if (png = '' | substr(png,1,1) = '-'); wrong = 1; endif
+      if (isname(png) = 0); wrong = 1; endif
+    else
+    if (w = '-mp4')
+      i = i + 1
+      mp4 = subwrd(args,i)
+      if (isname(mp4) = 0); wrong = 1; endif
     else
     if (w = '-gs')
       i = i + 1
       gs = subwrd(args,i)
-      if (gs = '' | substr(gs,1,1) = '-'); wrong = 1; endif
+      if (isname(gs) = 0); wrong = 1; endif
+    else
+    if (w = 'white' | w = 'black' | ((substr(w,1,1) = 'x' | substr(w,1,1) = 'y') & valnum(substr(w,2,9)) = 1))
+      look = look' 'w
     else
     if ((valnum(w) = 1 | w = 'last') & k < 3)
       k = k + 1
@@ -73,13 +95,21 @@ function main(args)
     endif
     endif
     endif
+    endif
+    endif
+    endif
     i = i + 1
   endwhile
+  if (look != '' & png = '' & mp4 = ''); wrong = 1; endif
   if (wrong)
-    say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds> <-png name> <-gs name>'
-    say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20    animate -gs movie'
+    say 'Usage: animate <t|z|x|y|e> <first <last <step>>> <-free> <-sec seconds | -fps frames>'
+    say '               <-png name> <-mp4 name> <white> <x1600> <y1200> <-gs name>'
+    say '  e.g. animate    animate 1 24    animate 1 last 6    animate z 1 20    animate -mp4 movie white'
+    say '  (help animate tells more)'
     return
   endif
+  if (fps != ''); sec = 1 / fps; endif
+  if (fps = ''); fps = 6; if (sec > 0); fps = 1 / sec; endif; endif
   size = dimsize(dim)
   first = num.1
   last = num.2
@@ -90,6 +120,18 @@ function main(args)
   if (size = '' | first < 1 | last > size | last < first)
     say 'animate: 'dim' goes from 1 to 'size
     return
+  endif
+
+* The frames of a movie: those of -png, or some in a directory for the time being
+  frames = png
+  dir = ''
+  if (mp4 != '')
+    k = math_strlen(mp4)
+    if (k > 4); if (substr(mp4,k-3,4) = '.mp4'); mp4 = substr(mp4,1,k-4); endif; endif
+    if (png = '')
+      dir = mp4'.frames'
+      frames = dir'/'
+    endif
   endif
 
 * The commands behind the picture. Opening files and clearing is done, and the
@@ -181,7 +223,7 @@ function main(args)
     if (gs = ''); 'set dbuff on'; endif
   endif
   if (gs != '')
-    rc = script(n,at,dim,first,last,step,sec,png,gs)
+    rc = script(n,at,dim,first,last,step,sec,frames,look,mp4,fps,gs)
     if (shaded > 1 | lines > 1)
       'set dbuff off'
       i = 1
@@ -193,14 +235,24 @@ function main(args)
     return
   endif
 
+  ready = 1
+  if (mp4 != '')
+    if (dir != ''); if (makedir(dir)); 'set dbuff off'; rc = draw(n,at,dim,first); return; endif; endif
+    result = sys('ffmpeg -version 2>&1')
+    if (subwrd(result,1)' 'subwrd(result,2) != 'ffmpeg version')
+      ready = 0
+      say 'animate: there is no ffmpeg on this computer, so the frames stay pictures: 'frames'001.png ...'
+    endif
+  endif
+
   frame = 0
   now = first
   while (now <= last)
     rc = draw(n,at,dim,now)
     frame = frame + 1
-    if (png != ''); 'printim 'png''math_format('%03g',frame)'.png'; endif
+    if (frames != ''); 'printim 'frames''math_format('%03g',frame)'.png'look; endif
     'swap'
-    if (sec > 0); '!sleep 'sec; endif
+    if (sec > 0 & mp4 = ''); '!sleep 'sec; endif
     stay = now
     now = now + step
   endwhile
@@ -215,7 +267,68 @@ function main(args)
     if (subwrd(_cmd.i,1) = 'set' & (subwrd(_cmd.i,2) = 'string' | subwrd(_cmd.i,2) = 'strsiz')); _cmd.i; endif
     i = i + 1
   endwhile
+  if (mp4 != ''); rc = movie(frames,frame,fps,mp4,dir,ready); endif
 return
+
+* A name for a file: not an option, and nothing that the shell or ffmpeg would take for more
+function isname(name)
+  if (name = '' | substr(name,1,1) = '-'); return 0; endif
+  if (hasany(name,"'") | hasany(name,'%')); return 0; endif
+return 1
+
+* The same in quotes for the shell, where ~ is the home directory
+function shell(name)
+  if (substr(name,1,2) = '~/'); return '"$HOME"'"'"substr(name,2,math_strlen(name)-1)"'"; endif
+return "'"name"'"
+
+* The directory for the frames of a movie, empty. One by this name that animate did not
+* make is left alone.
+function makedir(dir)
+  d = shell(dir)
+  result = sys('if test -e 'd'; then test -e 'd'/.animate && rm -f 'd'/[0-9]*.png && echo ready || echo other; else mkdir 'd' && : > 'd'/.animate && echo ready; fi 2>&1')
+  if (subwrd(result,1) = 'ready'); return 0; endif
+  if (subwrd(result,1) = 'other')
+    say 'animate: 'dir' exists, and animate did not make it; give the movie another name'
+  else
+    say 'animate: can not write 'dir
+  endif
+return 1
+
+* What ffmpeg is to do with the frames: an even number of pixels each way and yuv420p, so that
+* every player takes it, and 30 pictures a second, as some do not show fewer
+function ffmpeg(frames,fps)
+  rate = 30
+  if (fps > 30); rate = fps; endif
+return "-framerate "fps" -i "shell(frames"%03d.png")" -vf 'crop=trunc(iw/2)*2:trunc(ih/2)*2,fps="rate"' -pix_fmt yuv420p"
+
+* The movie of n frames, not of more that may be there from before (-t). ffmpeg has not
+* everywhere the same encoders.
+function movie(frames,n,fps,name,dir,ready)
+  file = name'.mp4'
+  if (ready = 0)
+    say 'Where there is ffmpeg, this makes the movie of them:'
+    say '  ffmpeg 'ffmpeg(frames,fps)' 'shell(file)
+    return 1
+  endif
+  with.1 = '-c:v libx264 -preset veryfast -crf 18 -g 30'
+  with.2 = '-c:v libopenh264 -b:v 8M -g 30'
+  with.3 = '-c:v mpeg4 -q:v 2 -g 30'
+  if (n > 100); say 'Making 'file' ...'; endif
+  k = 1
+  while (k <= 3)
+    make = 'ffmpeg -nostdin -loglevel error -y -t '%((n-0.2)/fps)' 'ffmpeg(frames,fps)' 'with.k' -movflags +faststart 'shell(file)
+    result = sys('said=$('make' < /dev/null 2>&1) && echo ready || echo failed; echo "$said"')
+    if (k = 1); first = sublin(result,2); endif
+    if (sublin(result,1) = 'ready')
+      say 'Created MP4 file 'file' ('n' frames, 'math_format('%.3g',n/fps)' s)'
+      if (dir != ''); rc = sys('cd 'shell(dir)' && rm -f .animate [0-9]*.png && cd - > /dev/null && rmdir 'shell(dir)); endif
+      return 0
+    endif
+    k = k + 1
+  endwhile
+  say 'animate: ffmpeg did not make 'file'; the frames are 'frames'001.png ...'
+  say '  'first
+return 1
 
 * One frame: all the commands, with the time in place of the one in the picture
 function draw(n,at,dim,now)
@@ -256,7 +369,7 @@ function draw(n,at,dim,now)
 return 0
 
 * A script that does the same: the picture is a function in it, called in a loop
-function script(n,at,dim,first,last,step,sec,png,file)
+function script(n,at,dim,first,last,step,sec,frames,look,mp4,fps,file)
   if (substr(file,math_strlen(file)-2,3) != '.gs'); file = file'.gs'; endif
   mark = '* Written by GrADS (animate)'
   old = read(file)
@@ -278,17 +391,20 @@ function script(n,at,dim,first,last,step,sec,png,file)
     i = i + 1
   endwhile
   rc = write(file,'')
+  if (mp4 != '' & frames = mp4'.frames/')
+    rc = write(file,quoted('!mkdir -p 'shell(mp4'.frames')' && rm -f 'shell(mp4'.frames')'/*.png'))
+  endif
   rc = write(file,"'set dbuff on'")
-  if (png != ''); rc = write(file,'n = 1'); endif
+  if (frames != ''); rc = write(file,'n = 1'); endif
   rc = write(file,dim' = 'first)
   rc = write(file,'while ('dim' <= 'last')')
   rc = write(file,'  rc = frame('dim')')
-  if (png != '')
-    rc = write(file,"  'gxprint "png"'math_format('%03g',n)'.png'")
+  if (frames != '')
+    rc = write(file,"  'gxprint "frames"'math_format('%03g',n)'.png"look"'")
     rc = write(file,'  n = n + 1')
   endif
   rc = write(file,"  'swap'")
-  if (sec > 0); rc = write(file,"  '!sleep "sec"'"); endif
+  if (sec > 0 & mp4 = ''); rc = write(file,"  '!sleep "sec"'"); endif
   rc = write(file,'  'dim' = 'dim' + 'step)
   rc = write(file,'endwhile')
   rc = write(file,'')
@@ -296,6 +412,16 @@ function script(n,at,dim,first,last,step,sec,png,file)
   rc = write(file,"'set dbuff off'")
   rc = write(file,'rc = frame('first + math_int((last-first)/step)*step')')
   if (_clock = 1); rc = write(file,"'set timelab on'"); endif
+  if (mp4 != '')
+    rc = write(file,'')
+    rc = write(file,'* The frames as a movie')
+    make = ffmpeg(frames,fps)' 'shell(mp4'.mp4')
+    if (frames = mp4'.frames/')
+      rc = write(file,quoted('!ffmpeg -nostdin -loglevel error -y 'make' && rm -r 'shell(mp4'.frames')))
+    else
+      rc = write(file,"'!ffmpeg -nostdin -loglevel error -y -t '%((n-1.2)/"fps")%"quoted(' 'make))
+    endif
+  endif
   rc = write(file,'return')
   rc = write(file,'')
   rc = write(file,'* The picture for one 'name(dim))
