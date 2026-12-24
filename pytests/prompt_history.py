@@ -22,13 +22,14 @@ checks = 0
 
 class Terminal:
     def __init__(self, name, history=seed, inputrc='', term='dumb', enabled=True,
-                 personal=False, display='gxdummy'):
-        self.home = work / name
-        self.home.mkdir()
+                 personal=False, display='gxdummy', beside=None):
+        self.home = beside.home if beside else work / name
         self.seed = list(history)
         self.enabled = enabled
         self.log = self.home / '.grads.log'
-        self.log.write_text(''.join(line+'\n' for line in history))
+        if not beside:                      # a second session shares the home of the first
+            self.home.mkdir()
+            self.log.write_text(''.join(line+'\n' for line in history))
         config = self.home / ('.inputrc' if personal else 'inputrc')
         self.bol, self.eol, self.kill = BOL, EOL, KILL
         # Private harness keys work in both editing modes without assuming
@@ -269,4 +270,22 @@ try:
 finally:
     terminal.close()
 
-print(f'Prefix history checks passed: {checks} real-terminal cases; Emacs/vi, CSI/SS3, draft/cursor restoration, editing, Ctrl-C/P/N/R, custom/named bindings, saved/current/disabled history, and no execution during recall.')
+# Two sessions at once: the one that ends last keeps what the other one saved.
+first = Terminal('two-sessions')
+second = Terminal('two-sessions', beside=first)
+try:
+    os.write(first.fd, b'set x 11\r')
+    first.prompt()
+    os.write(second.fd, b'set y 22\r')
+    second.prompt()
+finally:
+    try:
+        second.close()
+    finally:
+        first.close()
+saved = first.log.read_text().splitlines()[len(seed):]
+assert [line for line in saved if not line.startswith('quit #')] == ['set y 22', 'set x 11'], saved
+assert len(saved) == 4, saved
+checks += 1
+
+print(f'Prefix history checks passed: {checks} real-terminal cases; Emacs/vi, CSI/SS3, draft/cursor restoration, editing, Ctrl-C/P/N/R, custom/named bindings, saved/current/disabled history, two sessions, and no execution during recall.')

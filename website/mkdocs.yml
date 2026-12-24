@@ -1,0 +1,104 @@
+# The documentation website, https://lance798.github.io/opengrads-hpc/
+# This is the English half; mkdocs.zh.yml is the Chinese one. See README.md.
+site_name: opengrads-hpc
+site_url: https://lance798.github.io/opengrads-hpc/
+site_description: >-
+  How to use opengrads-hpc, GrADS for weather, climate, and model data: plots, wind vectors, averages,
+  liquid water path, scripts, and what is different from OpenGrADS.
+repo_url: https://github.com/Lance798/opengrads-hpc
+repo_name: Lance798/opengrads-hpc
+docs_dir: en
+site_dir: site
+hooks: [hooks.py]
+extra_css: [assets/extra.css]
+
+theme:
+  name: material
+  language: en
+  font: false
+  icon:
+    logo: material/weather-windy
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: white
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Dark
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Light
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - toc.follow
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+extra:
+  generator: false
+  alternate:
+    - name: English
+      link: ./
+      lang: en
+    - name: 繁體中文
+      link: zh/
+      lang: zh-Hant
+
+plugins:
+  - search:
+      # jieba puts \u200b between Chinese words; without the stemmer, aave is not cut to aav
+      separator: '[\s\u200b\-,()=;`，。、：；（）「」]+'
+      pipeline: [stopWordFilter]
+
+markdown_extensions:
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.keys
+
+validation:
+  links:
+    anchors: warn
+
+nav:
+  - Overview: index.md
+  - Getting started:
+      - install.md
+      - quickstart.md
+      - data.md
+      - dimensions.md
+  - Plots:
+      - plots.md
+      - vectors.md
+      - colors.md
+      - axes.md
+      - lines.md
+      - animation.md
+      - save.md
+  - Calculations:
+      - averages.md
+      - recipes.md
+      - functions.md
+      - stations.md
+  - Scripts:
+      - scripts.md
+      - batch.md
+  - Reference:
+      - settings.md
+      - terminal.md
+      - troubleshooting.md
+      - compare.md
+      - changelog.md

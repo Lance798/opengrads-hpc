@@ -96,8 +96,8 @@ compare(a,run(ctl,'d zint(f)',1,True)[1])
 text,a=run(ctl,'set y 3\nd zint(f)',4);assert 'HDF5 parallel chunks=' not in text
 compare(a,run(ctl,'set y 3\nd zint(f)',1,True)[1])
 image=root/'parallel.png';reference=root/'native.png'
-run(ctl,'set gxout shaded\nd zint(f)\nprintim '+str(image)+' x640 y480',4,graphics=True)
-run(ctl,'set gxout shaded\nd zint(f)\nprintim '+str(reference)+' x640 y480',1,True,graphics=True)
+run(ctl,'set timelab off\nset gxout shaded\nd zint(f)\nprintim '+str(image)+' x640 y480',4,graphics=True)
+run(ctl,'set timelab off\nset gxout shaded\nd zint(f)\nprintim '+str(reference)+' x640 y480',1,True,graphics=True)
 assert image.read_bytes()==reference.read_bytes(),'decoded graphic differs'
 
 # A failed checksum must discard the replacement DEFINE and preserve recovery.

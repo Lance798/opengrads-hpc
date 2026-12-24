@@ -473,18 +473,31 @@ Averaging.  dim = 3, start = 1, end = 2920
 ave [██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░]  35%  1022/2920  4 threads  0:41, about 1:16 left
 ```
 
-It follows `ave`, `mean`, `sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`,
-`tloop`, `eloop`, `gint`, and `define`. A calculation inside another counts
-as part of its step, so `define x = ave(t,t-30,t+30)` over a year of days
-shows one line, `define > ave`, that moves as each average does. The line is
-taken away before anything else is printed and when the command ends, so the
-output reads as before, and it never appears when the output goes to a file
-or a pipe, or inside a script's `result`. In iTerm2 (outside tmux) the
-progress also shows in iTerm2's own progress bar. Ctrl-C stops the
-calculation as usual.
+Every `display` and `define` shows it (`collect` and `sdfwrite` too), counted
+from the start of the command. How far along it is comes from `ave`, `mean`,
+`sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`, `tloop`, `eloop`, `gint`, and
+`define`, and from reading a grid row by row or a long section of a NetCDF or
+HDF5 file. When nothing tells, as while a picture is drawn, the line has only
+the time taken. The time left shows once there is enough to go by.
+
+A calculation inside another counts as part of its step, so
+`define x = ave(t,t-30,t+30)` over a year of days shows one line,
+`define > ave`, that moves as each average does. The line is taken away before
+anything else is printed and when the command ends, so the output reads as
+before, and it never appears when the output goes to a file or a pipe, or
+inside a script's `result`. In iTerm2 (outside tmux) the progress also shows in
+iTerm2's own progress bar. [Ctrl-C](TERMINAL.md#ctrl-c) stops the command.
 
 `GA_PROGRESS=off` turns the line off; a number sets how many seconds a
 calculation runs before it appears (default 1).
+
+## Memory list for debugging
+
+GrADS can keep a list of the memory it uses, which `q mem` prints. The list is
+searched from its start for each piece, so it is off by default: it took more
+than half of the time of a `grfill` with a million boxes. `GA_MEMTRACK=1`
+before starting GrADS turns it on; with `GA_MEMTRACK=2`, GrADS also reports
+memory that was overrun or was not in the list when it is released.
 
 ## Accelerated calculations
 
@@ -495,7 +508,8 @@ parts of expression evaluation, including:
 - `sqrt`, trigonometric functions, `abs`, `exp`, `log`, and `log10`;
 - `mean`, `ave`, `sum`, `sumg`, `min`, `max`, `minloc`, and `maxloc`;
 - `amean`, `aave`, `asum`, and `atot` area reductions;
-- `gint`, `vint`, `const`, `cdiff`, and `smth9`.
+- `gint`, `vint`, `const`, `cdiff`, and `smth9`;
+- `oacres`, which also looks only at the stations that a radius can reach.
 
 Small grids remain serial because creating a thread team costs more than it
 saves. The current crossover is 32,768 cells. File reads, expression parsing,
@@ -564,6 +578,21 @@ The 3-D `define` evaluates the average one level at a time, so it remains
 bounded by reading 300 separate planes per batch of steps; with one thread it
 takes 4.0 s.
 
+## Chunk cache of NetCDF-4 and HDF5 files
+
+These files keep a compressed variable in chunks, which are read and unpacked
+as a whole. GrADS reads one grid after another, and neighbours are mostly in
+the same chunks, so each variable gets a cache with room for the chunks of one
+grid, whichever two dimensions it has. The most is 128 MB, or an eighth of the
+free memory if that is less; in the processes that read times in parallel it
+is 32 MB, or 1/128 of the free memory.
+A variable with chunks that are too large for that is reported when it is
+first read, as before.
+
+`CACHESIZE` in the descriptor, in bytes, and `set cachesf`, a factor for it,
+can ask for more. For NetCDF files both now apply to the file that is open;
+they used to take effect for files opened later only.
+
 ## Averages over x, y and z
 
 An average over x, y or z also evaluates its expression once per position:
@@ -583,6 +612,23 @@ map or section as the result, still reads a position at a time.
 On a BP5 dataset of 256 × 256 × 100, the profile
 `d ave(ave(th,x=1,x=256),y=1,y=256)` with `set z 1 100` took 12.8 s at one
 thread and at four; it now takes 0.6 s, start-up included.
+
+An average inside of an average over the other horizontal axis, with an
+expression of the kinds listed above, is evaluated for the whole plane at
+once: `ave(th*qv,x=...)` for every Y and level in one pass over the volume,
+and the outer average from the result. One row after the other, it read all
+levels again for each row. That is slow where the smallest piece that can be
+read is large, a BP5 block or a compressed chunk. The results are the same to
+the last bit (`pytests/TestSpatialReductions.sh`). With four threads, start-up
+included:
+
+| `ave(ave(th,x=1,x=nx),y=1,y=ny)` | Before | Now |
+|---|---:|---:|
+| BP5, 1024 x 1024 x 50, one block, a profile | over 120 s | 0.8 s |
+| BP5, 1024 x 1024 x 50, 16 blocks, a profile | 8.3 s | 0.6 s |
+| NetCDF-4, compressed by level, 1024 x 1024 x 50, a profile | over 25 s | 1.8 s |
+| NetCDF-4, compressed by level, 256 x 256 x 48, a profile | 11.5 s | 0.1 s |
+| the same grid, one level at 48 times | 4.3 s | 0.6 s |
 
 For a time-mean profile, average over time first and over the plane after:
 
@@ -974,9 +1020,9 @@ Direct Z/T display needs its own execution path. With `set lon 0`,
 `set lat 0`, `set z 1 44`, `set t 2399 2400`, a direct
 `d ave(u,lon=0,lon=90)` did not finish within a 10-second process budget.
 The existing section fast path excludes two varying result dimensions.
-Direct `d aave(...)` and `d aave(maskout(...),...)` reject varying Z/T in
-the current implementation. These are different from DEFINE, which fixes
-Z/T for the inner evaluation and assembles the requested result.
+Direct `d aave(...)` and `d aave(maskout(...),...)` refused varying Z/T when
+this was measured. Since 1.0.17 they are evaluated at each level and time, as
+DEFINE does it, unless the time workers take them.
 
 For a defined 44 x 256 Z/T result over T=2145:2400:
 
@@ -1151,9 +1197,9 @@ share the budget. Each batch still contains at most 256 times. This replaces
 the fixed 64 MiB limit that otherwise leaves too few large planes in flight
 for 32--128 workers. The worker-memory estimate and 128 MiB per-time result
 limit remain in force. Tiny batches, unsupported grids and other formats
-retain their existing readers. While a batch is being read, the progress bar
-refreshes elapsed time/active workers; completed reduction steps advance only
-after those values have actually been folded.
+retain their existing readers. While a batch is being read, the progress line
+counts the times that have arrived: reading them is what takes the time, and
+folding them in follows at once.
 
 `TestTimeMeanWorkers.sh` checks 320 input times across two batches, including
 the original time order, all eight reduction selectors, increments, weighted

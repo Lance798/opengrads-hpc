@@ -78,6 +78,18 @@ jobs:
             tar -tzf "$archive"
           done | sed -n '1,80p'
 
+      # What the documentation website shows has to work. Not for a release,
+      # which should not depend on packages from elsewhere.
+      - name: Run the commands of the documentation
+        if: ${{ inputs.skip-artifact-upload && matrix.artifact == 'linux-x86_64' }}
+        run: |
+          python3 -m venv /tmp/website
+          grep -E '^(numpy|netCDF4)=' website/requirements.txt > /tmp/website/samples.txt
+          /tmp/website/bin/python -m pip install -r /tmp/website/samples.txt
+          mkdir /tmp/website/grads
+          tar -xzf release-dist/opengrads-hpc-*-linux-x86_64.tar.gz -C /tmp/website/grads --strip-components=1
+          /tmp/website/bin/python website/check.py --grads /tmp/website/grads/opengrads
+
       - name: Upload approved binary artifact
         if: ${{ !inputs.skip-artifact-upload && vars.BINARY_REDISTRIBUTION_APPROVED == 'true' }}
         uses: actions/upload-artifact@v7

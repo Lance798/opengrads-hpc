@@ -58,6 +58,24 @@ for expr in ['f*f','f.2*f','roll(f,2,x)','cdiff(f,x)','smth9(f)','mean(f,x=1,x=1
 add(('relative_bounds'),['set dfile 1','set x 2 16','set y 5','set z 1 5',
     'd mean(f*f,y-1,y+1)','define answer=mean(f*f,y-1,y+1)','d answer','undefine answer',
     'set x 5','define answer=aave(f*f,x-2,x+2,y-2,y+2)','d answer','undefine answer'])
+# An average inside of an average, over the other horizontal axis: a profile,
+# one level, and a section that keeps X or Y. The plain evaluation takes one
+# position of the outer one after the other.
+kinds=('ave','mean','sum','sumg','min','max')
+for i,outer in enumerate(kinds):
+    for j,inner in enumerate(kinds):
+        for expr in ('f',expressions[(6*i+j)%len(expressions)]):
+            flags=',-b' if (i+j)%3==0 else ''
+            xy=outer+'('+inner+'('+expr+',x=1,x=17),y=2,y=12'+flags+')'
+            yx=outer+'('+inner+'('+expr+',lat=-29.9,lat=-27.7'+flags+'),x=1,x=17)'
+            add(('nested',outer,inner,expr),['set x 1','set y 1','set z 1 5','d '+xy,'d '+yx,
+                'define answer='+xy,'d answer','undefine answer','set z 2','d '+xy,'d '+yx,
+                'set y 2 12','d '+outer+'('+inner+'('+expr+',x=1,x=17),z=1,z=3)','set z 1 5',
+                'd '+inner+'('+expr+',x=1,x=17'+flags+')'])
+add(('nested','other'),['set x 1','set y 1','set z 1 5','d ave(ave(f,x=1,x=17)-ave(f*f,x=2,x=9),y=1,y=13)',
+    'd ave(ave(ave(f,x=1,x=17),y=1,y=13),z=1,z=3)','d max(ave(f(t=3),x=1,x=17),y=1,y=13)',
+    'd ave(ave(f(t=2),x=1,x=17),y=1,y=13)','d ave(ave(f(t+1),x=1,x=17),y=1,y=13)','d ave(ave(f,x=-3,x=20),y=-2,y=15)',
+    'd ave(ave(f,x=1,x=17),y=1,y=13)-ave(ave(f.2,x=1,x=17),y=1,y=13)','d ave(ave(f,x=5,x=5),y=7,y=7)'])
 if fmt=='binary':
     short=[]
     for t in range(nt):short.extend(data[t*nz*ny*nx:(t*nz+3)*ny*nx])

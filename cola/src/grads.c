@@ -34,11 +34,18 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <errno.h>
 #include <signal.h>
+#include <unistd.h>
+#if !defined(_WIN32)
+#include <sys/select.h>
+#include <sys/time.h>
+#endif
 #include "grads.h"
 #include "gaomp.h"
 #include "gahelp.h"
 #include "gatime.h"
+#include "gapict.h"
 
 #if USEGUI == 1
 #include "gagui.h"
@@ -56,6 +63,7 @@
 #include <readline/tilde.h>
 extern gaint history_length;
 void write_command_log(char *logfile);
+static int ga_history_loaded = 0;     /* entries that came from the history file */
 static void ga_readline_init(void);
 char *gatxtc(char *);
 /* POSIX on both release targets; expose it without changing feature macros
@@ -92,14 +100,15 @@ int main (int argc, char *argv[])  {
   void gatxti(gaint on, gaint cs);
   char *gatxtl(char *str,gaint level);
   
-  char cmd[1024];
+  char cmd[8192];
   gaint rc,i,j,land,port,cmdflg,hstflg,gflag,killflg,ratioflg;
   gaint metabuff,size=0,g2size=0,geomflg=0,threadflg=0,threads=0;
   gaint gxd=0,gxp=0;
   char gxdopt[16],gxpopt[16],xgeom[100]; 
   gaint txtcs=-2;
   gaint ipcflg = 0; /* for IPC friendly interaction via pipes */
-  char *icmd,*arg,*rc1;
+  gaint replayflg=0;
+  char *icmd,*arg,*rc1,*replay=NULL;
   void gasigcpu() ;
   gaint wrhstflg=0; 
   gadouble aspratio;
@@ -155,6 +164,11 @@ int main (int argc, char *argv[])  {
       if (!strcmp(argv[i],"--time-worker")) {
         /* The private binary protocol uses fd 3; no terminal or graphics. */
         ipcflg=0;hstflg=0;
+      } else if (!strcmp(argv[i],"--replay")) {
+        /* A trial of q commands: the file to run follows (gapict.c) */
+        replayflg=1;hstflg=0;
+      } else if (replayflg) {
+        replay=argv[i];replayflg=0;
       } else if (*(argv[i]+0)=='-' &&
 	  *(argv[i]+1)=='h' &&
 	  *(argv[i]+2)=='e' &&
@@ -260,8 +274,11 @@ int main (int argc, char *argv[])  {
 #if OPENGRADS == 1
   gaudi(&gcmn); /* Initialize OpenGrADS User Defined Extensions */
 #endif
+  /* Commands from a pipe or a file: the question below, and pull in scripts,
+     would read ahead of the command line, and what follows them be lost */
+  if (!isatty(STDIN_FILENO)) setvbuf(stdin, (char *) NULL, _IONBF, 0);
   if (!land && !port && aspratio<-990) {
-    nxtcmd (cmd,"Landscape mode? ('n' for portrait): ");
+    nxtcmd (cmd,sizeof(cmd),"Landscape mode? ('n' for portrait): ");
     if (cmd[0]=='n') port = 1;
   }
   if (port) {
@@ -370,9 +387,15 @@ int main (int argc, char *argv[])  {
     printf("Command line history in %s\n",logfile);
     history_truncate_file(logfile,256); 
     read_history(logfile); /* read last 256 cmd */
+    ga_history_loaded = history_length;
   }
 #endif
 
+  if (replay) {
+    rc = gapicreplay(replay,&gcmn);
+    gxend();
+    return (rc);
+  }
   if (icmd) rc = gacmd(icmd,&gcmn,0);   /* execute command given on startup */
   else      rc = 0;                     /* set up for entering the main command line loop */
   
@@ -405,14 +428,14 @@ int main (int argc, char *argv[])  {
     char prompt[13];
     if (hstflg) {
       snprintf(prompt,12,"ga[%d]> ",history_length+1);
-      rc=nxrdln(&cmd[0],prompt);
+      rc=nxrdln(&cmd[0],sizeof(cmd),prompt);
     }
 #else
-    if (hstflg) rc=nxrdln(&cmd[0],"ga-> ");
+    if (hstflg) rc=nxrdln(&cmd[0],sizeof(cmd),"ga-> ");
 #endif
-    else rc=nxtcmd(&cmd[0],"ga> ");
+    else rc=nxtcmd(&cmd[0],sizeof(cmd),"ga> ");
 #else
-    rc=nxtcmd(&cmd[0],"ga> ");
+    rc=nxtcmd(&cmd[0],sizeof(cmd),"ga> ");
 #endif
     
     if (rc < 0) {
@@ -624,9 +647,6 @@ gaint i;
   gcmn.dbprec = 6;
   gcmn.loopflg = 0;
   gcmn.aaflg = 1;
-  gcmn.xgeom[0] = '\0';
-  gcmn.gxdopt[0] = '\0';
-  gcmn.gxpopt[0] = '\0';
 }
 
 /* Ctrl-C. While a command line is being typed, it starts a fresh line. While
@@ -642,12 +662,54 @@ void gasig(gaint i) {
     ga_prompt_sigint();
     return;
   }
-  gcmn.sig = 1;
+  if (gcmn.sig==0) gcmn.sig = 1;
   gxintr();
 }
 
+/* Has Ctrl-C been pressed? Whatever may take long asks this as it goes
+   along, and stops when it has: with a true answer (sig is then 2) the
+   command counts as cut short. */
+
 gaint gaqsig (void) {
-  return(gcmn.sig);
+  if (*(volatile gaint *)&gcmn.sig==0) return (0);
+  gcmn.sig = 2;
+  return (1);
+}
+
+/* For the threads of a parallel loop: they skip what is left of it. The one
+   that started it then asks gaqsig. */
+
+gaint gahurry (void) {
+  return (*(volatile gaint *)&gcmn.sig!=0);
+}
+
+/* Did Ctrl-C cut something short in this command? */
+
+gaint gacut (void) {
+  return (gcmn.sig==2);
+}
+
+/* Wait until the user has typed a line for the command that runs, and return 1;
+   0 when it was Ctrl-C. The terminal hands over one line at a time, so none is
+   waiting in stdin itself. */
+
+gaint gawaitin (void) {
+#if !defined(_WIN32)
+struct timeval wait;
+fd_set in;
+gaint rc=0;
+
+  if (!isatty(STDIN_FILENO)) return (1);
+  while (rc==0 || (rc<0 && errno==EINTR)) {  /* a signal ends the wait */
+    if (gaqsig()) return (0);
+    FD_ZERO (&in);
+    FD_SET (STDIN_FILENO,&in);
+    wait.tv_sec = 0;
+    wait.tv_usec = 200000;
+    rc = select(STDIN_FILENO+1,&in,NULL,NULL,&wait);
+  }
+#endif
+  return (1);
 }
 
 #if READLINE == 1
@@ -939,13 +1001,13 @@ int script,directory,category;
 }
 
 static void candscripts(const char *text) {
-char *path,*dir,*save=NULL;
+char *path,*dir;
   if (strchr(text,'/')) return;
   path = getenv("GASCRP");
-  if (path==NULL || (path=strdup(path))==NULL) return;
-  for (dir=strtok_r(path," :;,",&save); dir; dir=strtok_r(NULL," :;,",&save))
+  while ((dir=gsdirnxt(&path))!=NULL) {
     canddir(dir,"",text,2);
-  free(path);
+    free(dir);
+  }
 }
 
 static void candpathkind(const char *text, int scripts) {
@@ -1488,7 +1550,13 @@ void write_command_log(char *logfile) {
       }
       add_history(QuitLabel);
    }
-   status = write_history(logfile);
+   /* Add what was typed here to the file, rather than put this session's
+      history in its place: another GrADS may have ended meanwhile. The next
+      start cuts the file to its last 256 lines. */
+   status = ENOENT;
+   if (history_length>=ga_history_loaded)
+     status = append_history(history_length-ga_history_loaded,logfile);
+   if (status) status = write_history(logfile);   /* no file yet, or the history was cleared */
    if (status) fprintf(stderr,"Could not save command history to %s: %s\n",logfile,strerror(status));
    return;
 }
@@ -1540,7 +1608,7 @@ char *cname=NULL;
 FILE *cfile;
 char *ch,ptype[16],rec[2000];
 gaint i,sz,pass,line,err;
-char newname[1000];
+char newname[4096];
 gaint len;
 
   /* Make two passes:
@@ -1638,9 +1706,9 @@ gaint len;
       
       /* look for ^ or $ at beginning of the shared object filename */
       if (*ch=='^' || *ch=='$') 
-        fnmexp (newname,ch,cname);
+        fnmexp (newname,sizeof(newname),ch,cname);
       else
-        getwrd (newname,ch,1000);
+        getwrd (newname,ch,sizeof(newname)-1);
       len = strlen(newname);
 
       /* allocate memory for shared object filename, copy it */

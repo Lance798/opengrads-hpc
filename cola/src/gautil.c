@@ -94,12 +94,22 @@ char *gatxtlp(char *str);
 volatile sig_atomic_t ga_at_prompt = 0;
 static char ga_prompt_text[300];
 
-/* Retrieves the next command from the user.  Leading blanks
-   are stripped.  The number of characters entered before the
-   CR is returned.                                                    */
+/* A line that does not fit is not run at all: its first part could do
+   something else than what was asked for. */
 
-gaint nxtcmd (char *cmd, char *prompt) {
-gaint past,cnt;
+static void gatoolong (char *cmd, gaint size) {
+  printf ("Command too long; the limit is %i characters\n",size-1);
+  *cmd = '\0';
+}
+
+/* Retrieves the next command from the user into cmd, which has room for
+   size characters with the null at the end.  Leading blanks
+   are stripped.  The number of characters entered before the
+   CR is returned, or -1 at the end of the input.  The CR stays in cmd:
+   the echo of the command in IPC mode ends with it.                  */
+
+gaint nxtcmd (char *cmd, gaint size, char *prompt) {
+gaint c,cnt;
 
 #ifndef STNDALN
   gaprogreset();
@@ -108,22 +118,22 @@ gaint past,cnt;
   snprintf(ga_prompt_text,sizeof(ga_prompt_text),"%s ",gatxtl(prompt,-1));
   printf ("%s",ga_prompt_text);
   fflush(stdout);
-  past = 0;
   cnt = 0;
   ga_at_prompt = 2;
-  while (1) {
-    *cmd = getchar();
-    if (*cmd == EOF) { ga_at_prompt = 0; return (-1); }
-    if (*cmd == '\n') {
-      cmd++;
-      *cmd = '\0';
-      ga_at_prompt = 0;
-      return (cnt);
-    }
-    if (past || *cmd != ' ') {
-      cmd++; cnt++; past = 1;
-    }
+  while ((c=getchar())!='\n' && c!=EOF) {
+    if (cnt==0 && c==' ') continue;
+    if (cnt<size-2) cmd[cnt] = (char)c;
+    cnt++;
   }
+  ga_at_prompt = 0;
+  if (c==EOF && cnt==0) return (-1);
+  if (cnt>size-2) {
+    gatoolong (cmd,size-1);
+    return (0);
+  }
+  cmd[cnt] = '\n';
+  cmd[cnt+1] = '\0';
+  return (cnt);
 }
 
 
@@ -748,7 +758,7 @@ char *e2ens (struct gafile *pfi, gadouble e) {
              */
 
 char *intprs (char *ch, gaint *val) {
-
+int64_t v=0;
 gaint nflag,flag;
 
   nflag = 0;
@@ -759,20 +769,20 @@ gaint nflag,flag;
   flag = 1;
 
   while (*ch>='0' && *ch<='9') {
-    *val = *val*10 + (gaint)(*ch-'0');
+    v = v*10 + (*ch-'0');
+    if (v>(int64_t)INT_MAX+nflag) return (NULL);     /* more than it can hold */
     flag = 0;
     ch++;
   }
 
   if (flag) return (NULL);
 
-  if (nflag) *val = -1 * *val;
+  *val = (gaint)(nflag ? -v : v);
   return (ch);
 }
 
 char *longprs (char *ch, long *val) {
-
-gaint nflag,flag;
+gaint nflag,flag,dig;
 
   nflag = 0;
   if (*ch=='-') { nflag = 1; ch++; }
@@ -782,7 +792,8 @@ gaint nflag,flag;
   flag = 1;
 
   while (*ch>='0' && *ch<='9') {
-    *val = *val*10 + (gaint)(*ch-'0');
+    dig = (gaint)(*ch-'0');
+    *val = *val>(LONG_MAX-dig)/10 ? LONG_MAX : *val*10+dig;
     flag = 0;
     ch++;
   }
@@ -820,6 +831,39 @@ char * pos;
 }
 
 
+
+/* The number of grid points along x, y, z, t, or e, where a grid coordinate
+   asks for it by name, as SET does: t=last or t=nt, and also t=last-4 or
+   x=nx/2. Returns the place after it, or NULL if there is something else. */
+
+static char *lastgrid (char *ch, const char *name, struct gafile *pfi, gadouble *v) {
+const char *dims="xyzte",*p;
+gadouble n;
+gaint i,len;
+char op;
+
+  if (name[0]=='\0' || name[1]!='\0' || (p=strchr(dims,name[0]))==NULL) return (NULL);
+  i = (gaint)(p-dims);
+  if (!strncmp(ch,"last",4)) len = 4;
+  else if (ch[0]=='n' && ch[1]==name[0]) len = 2;
+  else return (NULL);
+  ch += len;
+  if (((pfi->type==2 || pfi->type==3) && i<3) || pfi->dnum[i]<1) return (NULL);
+  *v = pfi->dnum[i];
+  op = *ch;
+  if (op=='+' || op=='-' || op=='*' || op=='/') {
+    if (ch[1]<'0' || ch[1]>'9') return (NULL);
+    if ((ch=getdbl(ch+1,&n))==NULL) return (NULL);
+    if (op=='/' && n==0.0) return (NULL);
+    if      (op=='+') *v += n;
+    else if (op=='-') *v -= n;
+    else if (op=='*') *v *= n;
+    else              *v /= n;
+    *v = floor(*v+0.5);
+  }
+  if (*ch!=',' && *ch!=')' && *ch!='\0' && *ch!='\n') return (NULL);
+  return (ch);
+}
 
 /* dimprs parses a dimension 'expression', ie, where the user
    specifies an absolute or relative dimension value.
@@ -882,8 +926,11 @@ char name[15],ename[20];
   else if (*ch == '-') op = 2;
   else {
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-    snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
-    gaprnt (0,pout);
+    if (*ch=='\0' || *ch=='\n') gaprnt (0,"  Expecting +/-/= operator, found the end; is a ) missing?\n");
+    else {
+      snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
+      gaprnt (0,pout);
+    }
     return (NULL);
   }
 
@@ -916,7 +963,7 @@ char name[15],ename[20];
   }
   /* all other dimensions */
   else {
-    if ((pos=getdbl(ch,&v)) == NULL) {
+    if ((op!=0 || (pos=lastgrid(ch,name,pfi,&v)) == NULL) && (pos=getdbl(ch,&v)) == NULL) {
       gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
       gaprnt (0,"  Dimension value missing or invalid\n");
       return (NULL);
@@ -1132,6 +1179,36 @@ char *ch;
   *ch1 = '\0';
 }
 
+/* Read a line, however long it is, into *buf, which grows as needed. Returns
+   its length without the line end, or -1 at the end of the file (or without
+   memory for it). In a file that is no text, a zero byte ends the line too. */
+
+gaint gagetline (FILE *f, char **buf, size_t *size) {
+char *more;
+size_t n=0;
+
+  while (1) {
+    if (n+256>*size && *size<((size_t)1<<28)) {
+      more = (char *)realloc(*buf,*size>0 ? 2*(*size) : 1024);
+      if (more==NULL) {
+        gaprnt (0,"Memory allocation error reading a line of a file\n");
+        return (-1);
+      }
+      *buf = more;
+      *size = *size>0 ? 2*(*size) : 1024;
+    }
+    if (n+1>=*size || fgets(*buf+n,(gaint)(*size-n),f)==NULL) {
+      if (n==0) return (-1);
+      break;
+    }
+    n += strlen(*buf+n);
+    if (n+1<*size || *(*buf+n-1)=='\n') break;     /* there was room for more: all of it */
+  }
+  if (n>0 && *(*buf+n-1)=='\n') n--;
+  *(*buf+n) = '\0';
+  return ((gaint)n);
+}
+
 /* Determines word length up to next delimiter */
 
 gaint wrdlen (char *ch2) {
@@ -1313,12 +1390,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 32) {
+  if (istrt<0 || istrt+num > 32) {
     gaprnt (0,"Open Error: Invalid MOM32 scaling.\n");
     gaprnt (0,"  Maximum 32 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gamo32");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: MOM32 Grid Scaling\n");
@@ -1339,12 +1416,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 102) {
+  if (istrt<0 || istrt+num > 102) {
     gaprnt (0,"Open Error: Invalid GAUSR40 scaling.\n");
     gaprnt (0,"  Maximum 102 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gagaus");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1365,12 +1442,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 80) {
+  if (istrt<0 || istrt+num > 80) {
     gaprnt (0,"Open Error: Invalid GAUSR30 scaling.\n");
     gaprnt (0,"  Maximum 80 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags30");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1391,12 +1468,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 52) {
+  if (istrt<0 || istrt+num > 52) {
     gaprnt (0,"Open Error: Invalid GAUSR20 scaling.\n");
     gaprnt (0,"  Maximum 52 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags20");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1417,12 +1494,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 40) {
+  if (istrt<0 || istrt+num > 40) {
     gaprnt (0,"Open Error: Invalid GAUSR15 scaling.\n");
     gaprnt (0,"  Maximum 40 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gags15");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1444,12 +1521,12 @@ gadouble *vals;
 size_t sz;
 
   istrt--;
-  if (istrt+num > 94) {
+  if (istrt<0 || istrt+num > 94) {
     gaprnt (0,"Open Error: Invalid GAUST62 scaling.\n");
     gaprnt (0,"  Maximum 94 latitudes exceeded \n");
     return (NULL);
   }
-  sz = (num+3) * sizeof(gadouble);
+  sz = (num+5) * sizeof(gadouble);        /* cpscal copies num+5 */
   vals = (gadouble *)galloc(sz,"gagst62");
   if (vals==NULL) {
     gaprnt (0,"Memory Allocation Error: Gaussian Grid Scaling\n");
@@ -1589,39 +1666,47 @@ size_t i;
   return (1);
 }
 
-/* Expand file names prefixed with '^' from data descriptor
-   files */
+/* Append a name to out, which has i characters by now and room for size of
+   them with the null, up to a blank, a line end, or a CR (descriptor files
+   made under MS Windows have one).  Returns how many it has then. */
 
-void fnmexp (char *out, char *in1, char *in2) {
-char *pos, *ch, envv[20], *envr, CR=13;
-gaint i,j;
+static gaint fnmadd (char *out, gaint i, gaint size, const char *in) {
+  while (*in!='\0' && *in!=' ' && *in!='\n' && *in!=13) {
+    if (i<size-1) out[i++] = *in;
+    in++;
+  }
+  out[i] = '\0';
+  return (i);
+}
+
+/* Expand a file name of a data descriptor file or of a table.  ^ at its start
+   is the directory of in2, the file that has the name, ~ the home directory,
+   and $ comes before an environment variable.  out has room for size
+   characters; a longer name is cut off, and its file will not be found. */
+
+void fnmexp (char *out, gaint size, char *in1, char *in2) {
+char *pos, *ch, *var, envv[20], *envr;
+gaint i;
 
   if (*in1=='~') {                 /* home directory: written as is when it is not one */
-    if (!gahome(in1,out,256)) getwrd(out,in1,256);   /* the smallest out is 256 */
+    if (!gahome(in1,out,size)) fnmadd (out,0,size,in1);
     return;
   }
   if (*in1=='$') {
-    in1++;
+    var = in1+1;
     i = 0;
-    while (*in1!='/' && *in1!='\0' && i<16) {
-      envv[i] = *in1;
-      i++; in1++;
+    while (*var!='/' && *var!='\0' && i<16) {
+      envv[i] = *var;
+      i++; var++;
     }
     envv[i] = '\0';
     envr = gxgsym(envv);
-    if (envr) {
-      i = 0; j = 0;
-      while (*(envr+j)) {
-        *(out+i) = *(envr+j);
-        i++; j++;
-      }
-      /* handle CR for descriptor files created under MS Windows */
-      while (*in1!='\0' && *in1!=' ' && *in1!='\n' && *in1!=CR) {
-        *(out+i) = *in1;
-        i++; in1++;
-      }
-      *(out+i) = '\0';
+    if (envr==NULL) {              /* as written, for the message that it is not there */
+      fnmadd (out,0,size,in1);
+      return;
     }
+    for (i=0; envr[i]!='\0' && i<size-1; i++) out[i] = envr[i];
+    fnmadd (out,i,size,var);
     return;
   }
   ch = in2;
@@ -1630,17 +1715,9 @@ gaint i,j;
     if (*ch=='/') pos=ch;
     ch++;
   }
-  if (pos) pos++;
-  while (pos!=NULL && in2<pos) {
-    *out = *in2;
-    out++; in2++;
-  }
-  in1++;
-  while (*in1!='\0' && *in1!=' ' && *in1!='\n' && *in1!=CR) {
-    *out = *in1;
-    out++; in1++;
-  }
-  *out = '\0';
+  i = 0;
+  if (pos) while (in2<=pos && i<size-1) out[i++] = *in2++;
+  fnmadd (out,i,size,in1+1);
 }
 
 /* Given a file name template and a dt structure, fill in to get the file name */
@@ -2133,22 +2210,18 @@ void gahswp (struct rpthdr *hdr) {
   gabswp((gafloat *)(&(hdr->lat)),5);
 }
 
-/* Return day of week for date/time  0=sunday, 6=saturday */
+/* Return day of week for date/time  0=sunday, 6=saturday, 7=not a date */
 
 gaint dayweek (struct dt *dtime) {
-struct dt anch;
-gaint i,j;
-  if (dtime->yr<1950 || dtime->yr>2020) return(7);
-  anch.yr = 1950;
-  anch.mo = 1;
-  anch.dy = 1;
-  anch.hr = 0;
-  anch.mn = 0;
-  i = timdif(&anch,dtime,0);
-  i = i/1440;
-  j = i/7;
-  i = i - j*7;
-  return(i);
+static const gaint shift[12] = {0,3,2,5,0,3,5,1,4,6,2,4};
+gaint yr,days;
+  if (dtime->yr<1 || dtime->mo<1 || dtime->mo>12) return(7);
+  if (mfcmn.cal365==1) {          /* no leap days: counts from a Sunday, 1jan1950 */
+    days = ((dtime->yr-1950)*365 + mnacum[dtime->mo]/1440 + dtime->dy-1)%7;
+    return(days<0 ? days+7 : days);
+  }
+  yr = dtime->yr - (dtime->mo<3 ? 1 : 0);
+  return((yr + yr/4 - yr/100 + yr/400 + shift[dtime->mo-1] + dtime->dy)%7);
 }
 
 /*
@@ -2416,6 +2489,7 @@ gaint ib,i,j,k,len,flag;
   }
 
   if (flag) {
+    if (len>(gaint)sizeof(pvar->longnm)-1) return (1);
     for (j=ib; j<i; j++) {
       k = j-ib;
       pvar->longnm[k] = *(mrec+j); 
@@ -2498,6 +2572,99 @@ off_t ftello(FILE *stream) {
 
 #ifndef STNDALN
 
+/* ---- number formats that the user gives: set xlab, set prnopts, math_format ---- */
+
+/* What follows a % sign: how long flags, width and precision are, where the
+   conversion is, and whether width and precision have at most three digits */
+
+static size_t numspec (const char *ch, const char **conv, gaint *ok) {
+size_t n,wid,prc=0;
+  n = strspn(ch,"-+ #0'");
+  wid = strspn(ch+n,"0123456789");
+  n += wid;
+  if (*(ch+n)=='.') {
+    n++;
+    prc = strspn(ch+n,"0123456789");
+    n += prc;
+  }
+  *conv = ch+n+strspn(ch+n,"hlLqjzt");
+  *ok = wid<4 && prc<4;
+  return (n);
+}
+
+/* Check a format of len characters for one number, such as "%.1f m". Returns a
+   copy that ganumstr can print any number with, or NULL when it has a format
+   for something else, for a second number, or for an absurd width. A % that is
+   part of the text is doubled, or with strict set not allowed either. */
+
+char *ganumfmt (const char *fmt, size_t len, gaint strict) {
+char *copy;
+const char *conv;
+size_t i,siz;
+gaint n=0,num=0,ok;
+
+  copy = (char *)galloc(2*len+1,"numfmt");
+  if (copy==NULL) {
+    gaprnt (0,"Memory Allocation Error: format of a number\n");
+    return (NULL);
+  }
+  for (i=0; i<len; i++) {
+    copy[n++] = fmt[i];
+    if (fmt[i]!='%') continue;
+    if (i+1<len && fmt[i+1]=='%') {
+      copy[n++] = fmt[++i];
+      continue;
+    }
+    siz = numspec (fmt+i+1,&conv,&ok);
+    if (conv>=fmt+len || *conv=='\0' || strchr("diouxXeEfFgGaAcspn",*conv)==NULL) {
+      if (strict) goto err;
+      copy[n++] = '%';
+      continue;
+    }
+    if (num || !ok || strchr("cspn",*conv)) goto err;
+    num = 1;
+    memcpy (copy+n,fmt+i+1,siz);
+    n += siz;
+    copy[n++] = *conv;
+    i = conv-fmt;
+  }
+  copy[n] = '\0';
+  return (copy);
+
+err:
+  gree (copy,"numfmt");
+  return (NULL);
+}
+
+/* Print a number with a format that ganumfmt has checked. %d and the like get
+   the nearest whole number, however large it is. */
+
+void ganumstr (char *out, size_t size, const char *fmt, gadouble val) {
+char *copy;
+const char *ch,*conv;
+size_t n;
+gaint ok;
+
+  for (ch=fmt; (ch=strchr(ch,'%'))!=NULL && *(ch+1)=='%'; ch+=2) ;
+  if (ch) n = numspec (ch+1,&conv,&ok);
+  if (ch==NULL || strchr("diouxX",*conv)==NULL || (copy=(char *)malloc(strlen(fmt)+4))==NULL) {
+    snprintf (out,size,fmt,val);
+    return;
+  }
+  val = floor(val+0.5);
+  memcpy (copy,fmt,ch+1-fmt+n);
+  if (fabs(val)<9.0e18) {
+    snprintf (copy+(ch+1-fmt)+n,3+strlen(conv),"ll%s",conv);
+    snprintf (out,size,copy,(long long)val);
+  } else {                                         /* more than an integer holds, or not a number */
+    copy[ch+1-fmt+n] = '\0';
+    n = strcspn(copy+(ch+1-fmt),".");
+    snprintf (copy+(ch+1-fmt)+n,4+strlen(conv+1),".0f%s",conv+1);
+    snprintf (out,size,copy,val);
+  }
+  free (copy);
+}
+
 /* Progress of a long calculation (ave, sum, tloop, define and the like),
    shown on the terminal so it is plain how much is left. A loop says how
    many steps it takes (gaprogbeg), how many it has done (gaprogstep), and
@@ -2508,9 +2675,18 @@ off_t ftello(FILE *stream) {
    is not a terminal, and the line is taken away before anything else is
    printed and when the command ends, so output and logs read as before.
    GA_PROGRESS=off turns it off; a number sets the delay in seconds. iTerm2
-   also shows it in its own progress bar (outside tmux). */
+   also shows it in its own progress bar (outside tmux).
+
+   A command that takes long shows the line whether or not it has a loop that
+   reports, and however long one step of it takes: display and define say when
+   they start and end (gaprogcommand), and a thread of its own (progwatcher)
+   keeps the line up to date. The second is counted from the start of the
+   command, not of each loop in it. While nothing tells how far it is, the
+   line only has the time taken. All of it is behind one lock. */
 
 #include <time.h>
+#include <signal.h>
+#include <pthread.h>
 #include <sys/ioctl.h>
 #include "gaomp.h"
 
@@ -2518,8 +2694,9 @@ off_t ftello(FILE *stream) {
 #include "gatime.h"
 
 static struct {
-  char what[16];
+  char what[16];                   /* empty for one not worth naming */
   gaint total, done;
+  gaint ahead;                     /* steps read already, but not done */
 } prog[PROG_LEVELS];
 static gaint progdepth=0;          /* loops running */
 static gaint progn=0;              /* of them recorded */
@@ -2530,7 +2707,13 @@ static gaint progon=-1;            /* -1 not decided yet */
 static gaint progiterm=0;
 static gaint progutf8=0;
 static gadouble progdelay=1.0;
-static gadouble progt0,proglast;
+static gadouble progt0,proglast;   /* the loop began, the line was drawn */
+static gadouble progstart;         /* the command began */
+static gadouble progquiet=0.0;     /* not before this: something is being printed */
+static char progwhat[16];          /* the command that is running, or empty */
+static gaint progwatch=0;          /* its thread: 1 running, -1 not possible */
+static pthread_mutex_t proglock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t progwake=PTHREAD_COND_INITIALIZER;
 
 static gadouble prognow (void) {
 struct timespec t;
@@ -2747,25 +2930,38 @@ ssize_t r;
   }
 }
 
-/* Take the line away, before other output or when the work is done */
+/* Take the line away */
 
-void gaprogpause (void) {
+static void progerase (void) {
   if (!progshown) return;
   fflush(stdout);
   progput("\r\033[K");
   progshown = 0;
 }
 
+/* The same, before other output: that gets a moment to itself */
+
+void gaprogpause (void) {
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  progerase();
+  progquiet = prognow() + 0.3;
+  pthread_mutex_unlock(&proglock);
+}
+
 static void progdraw (void) {
 struct winsize ws;
 char line[256],bar[512],el[32],left[32],label[64],count[80];
 gadouble f,t,elapsed;
-gaint i,cols,width,fill,pct,used;
+gaint i,cols,width,fill,pct,used,known;
 
   /* how far along, the steps inside counting as part of a step */
   f = 0.0;
+  known = 0;
   for (i=progn-1; i>=0; i--) {
     if (prog[i].total<=0) continue;
+    known = 1;
+    if (f<prog[i].ahead) f = prog[i].ahead;
     f = (prog[i].done + f) / prog[i].total;
     if (f>1.0) f = 1.0;
   }
@@ -2773,7 +2969,7 @@ gaint i,cols,width,fill,pct,used;
   if (f<progf) f = progf;
   progf = f;
   t = prognow();
-  elapsed = t - progt0;
+  elapsed = t - progstart;
   if (elapsed < progdelay) return;
   if (progshown && t-proglast < 0.2) return;
   proglast = t;
@@ -2784,18 +2980,29 @@ gaint i,cols,width,fill,pct,used;
 
   label[0] = '\0';
   for (i=0; i<progn; i++) {               /* define > ave */
-    if (i) strncat(label," > ",sizeof(label)-strlen(label)-1);
+    if (prog[i].what[0]=='\0') continue;
+    if (label[0]) strncat(label," > ",sizeof(label)-strlen(label)-1);
     strncat(label,prog[i].what,sizeof(label)-strlen(label)-1);
   }
+  if (label[0]=='\0') snprintf(label,sizeof(label),"%s",progwhat);
+  count[0] = '\0';
+  if (known && prog[0].total>0) {
+    i = prog[0].done + prog[0].ahead;
+    snprintf(count,sizeof(count),"%d/%d  ",i<prog[0].total ? i : prog[0].total,prog[0].total);
+  }
+  used = (gaint)strlen(count);
   i = ga_time_active_workers();
-  if (i) snprintf(count,sizeof(count),"%d/%d  %d workers x 1 thread",prog[0].done,prog[0].total,i);
+  if (i) snprintf(count+used,sizeof(count)-used,"%d workers x 1 thread",i);
   else {
     i = ga_omp_get_threads();
-    snprintf(count,sizeof(count),"%d/%d  %d thread%s",prog[0].done,prog[0].total,i,i==1 ? "" : "s");
+    snprintf(count+used,sizeof(count)-used,"%d thread%s",i,i==1 ? "" : "s");
   }
   progtime(el,sizeof(el),elapsed);
-  if (f>0.0 && elapsed>=1.0) {
-    progtime(left,sizeof(left),elapsed*(1.0-f)/f);
+  if (!known) snprintf(line,sizeof(line),"  %s  %s",count,el);
+  /* The first step can take longer than the others, having opened the file or
+     read ahead: no guess from too little */
+  else if (t-progt0>=1.0 && (f>=0.05 || (f>=0.005 && t-progt0>=10.0))) {
+    progtime(left,sizeof(left),(t-progt0)*(1.0-f)/f);
     snprintf(line,sizeof(line)," %3d%%  %s  %s, about %s left",
              (gaint)(f*100.0),count,el,left);
   } else
@@ -2803,7 +3010,7 @@ gaint i,cols,width,fill,pct,used;
   used = (gaint)strlen(label) + 4 + (gaint)strlen(line);
   width = cols - 1 - used;
   if (width>40) width = 40;
-  if (width<10) {                          /* narrow: no bar */
+  if (width<10 || !known) {                /* narrow, or nothing to show in it: no bar */
     width = 0;
     snprintf(bar,sizeof(bar),"%s%s",label,line);
   } else {
@@ -2822,12 +3029,79 @@ gaint i,cols,width,fill,pct,used;
   progput(bar);
   progput("\033[K");
   progshown = 1;
-  pct = (gaint)(f*100.0);
+  pct = known ? (gaint)(f*100.0) : -2;
   if (progiterm && pct!=progpct) {
-    snprintf(line,sizeof(line),"\033]9;4;1;%d\a",pct);
+    if (known) snprintf(line,sizeof(line),"\033]9;4;1;%d\a",pct);
+    else snprintf(line,sizeof(line),"\033]9;4;3\a");      /* busy */
     progput(line);
     progpct = pct;
   }
+}
+
+/* Nothing runs any more, and nothing of it stays on the terminal */
+
+static void progclear (void) {
+  progdepth = 0;
+  progn = 0;
+  progerase();
+  if (progpct!=-1) {
+    fflush(stdout);
+    progput("\033]9;4;0\a");
+    progpct = -1;
+  }
+}
+
+/* Keep the line up to date while a command runs */
+
+static void *progwatcher (void *unused) {
+struct timespec t;
+  (void)unused;
+  pthread_mutex_lock(&proglock);
+  for (;;) {
+    if (progwhat[0]=='\0') { pthread_cond_wait(&progwake,&proglock); continue; }
+    clock_gettime(CLOCK_REALTIME,&t);
+    t.tv_nsec += 250000000;
+    if (t.tv_nsec>=1000000000) { t.tv_nsec -= 1000000000; t.tv_sec++; }
+    pthread_cond_timedwait(&progwake,&proglock,&t);
+    if (progwhat[0] && prognow()>=progquiet) progdraw();
+  }
+  return (NULL);
+}
+
+/* A command that may take long starts, or with NULL ends */
+
+void gaprogcommand (const char *what) {
+#if !defined(_WIN32)
+sigset_t none,old;
+#endif
+pthread_t id;
+
+  if (progon<0) progsetup();
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  if (what==NULL) {
+    progwhat[0] = '\0';
+    progclear();
+  } else if (progwhat[0]=='\0') {
+    progclear();
+    snprintf(progwhat,sizeof(progwhat),"%s",what);
+    progstart = progt0 = prognow();
+    progf = 0.0;
+    if (progwatch==0) {
+      /* It gets no signals: Ctrl-C has to interrupt what the command waits for */
+#if !defined(_WIN32)
+      sigfillset(&none);
+      pthread_sigmask(SIG_SETMASK,&none,&old);
+#endif
+      progwatch = pthread_create(&id,NULL,progwatcher,NULL) ? -1 : 1;
+      if (progwatch==1) pthread_detach(id);
+#if !defined(_WIN32)
+      pthread_sigmask(SIG_SETMASK,&old,NULL);
+#endif
+    }
+    pthread_cond_signal(&progwake);
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
 /* A loop of total steps starts. Returns its level, for gaprogend. */
@@ -2835,9 +3109,10 @@ gaint i,cols,width,fill,pct,used;
 gaint gaprogbeg (const char *what, gaint total) {
 gaint lv;
   if (progon<0) progsetup();
+  pthread_mutex_lock(&proglock);
   if (progdepth==0) {
     progt0 = prognow();
-    proglast = 0.0;
+    if (progwhat[0]=='\0') { progstart = progt0; proglast = 0.0; }
     progf = 0.0;
   }
   lv = progdepth++;
@@ -2845,52 +3120,75 @@ gaint lv;
     snprintf(prog[lv].what,sizeof(prog[lv].what),"%s",what);
     prog[lv].total = total;
     prog[lv].done = 0;
+    prog[lv].ahead = 0;
     progn = lv+1;
   }
+  pthread_mutex_unlock(&proglock);
   return (lv);
 }
 
 /* The innermost loop now knows how many steps it takes */
 
 void gaprogtotal (gaint total) {
-  if (progdepth==0 || progdepth>PROG_LEVELS) return;
-  prog[progdepth-1].total = total;
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) prog[progdepth-1].total = total;
+  pthread_mutex_unlock(&proglock);
 }
 
 /* The innermost loop has done this many of its steps */
 
 void gaprogstep (gaint done) {
-  if (progdepth==0 || progdepth>PROG_LEVELS) return;   /* too deep to follow */
-  prog[progdepth-1].done = done;
-  if (progon>0) progdraw();
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) {         /* or it is too deep to follow */
+    prog[progdepth-1].done = done;
+    prog[progdepth-1].ahead = 0;
+    if (progon>0) progdraw();
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
-/* Reading a batch does not finish its reduction. Refresh elapsed time and
-   worker status without resetting the caller's completed-fold count. */
+/* It has the data of so many more steps. Reading them does not finish them,
+   but it is what takes the time, so it counts for how far along it is. */
+
+void gaprogahead (gaint steps) {
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) {
+    prog[progdepth-1].ahead = steps;
+    if (progon>0) progdraw();
+  }
+  pthread_mutex_unlock(&proglock);
+}
+
+/* Refresh the time taken and the workers */
+
 void gaprogpulse (void) {
-  if (progdepth>0 && progdepth<=PROG_LEVELS && progon>0) progdraw();
+  if (progon<=0) return;
+  pthread_mutex_lock(&proglock);
+  if (progdepth>0 && progdepth<=PROG_LEVELS) progdraw();
+  pthread_mutex_unlock(&proglock);
 }
 
-/* The loop at this level is through, or gave up, with any inside it */
+/* The loop at this level is through, or gave up, with any inside it. The line
+   stays while its command goes on. */
 
 void gaprogend (gaint level) {
-  if (level<0 || level>=progdepth) return;
-  progdepth = level;
-  progn = level<PROG_LEVELS ? level : PROG_LEVELS;
-  if (progdepth==0) gaprogreset();
+  pthread_mutex_lock(&proglock);
+  if (level>=0 && level<progdepth) {
+    progdepth = level;
+    progn = level<PROG_LEVELS ? level : PROG_LEVELS;
+    if (progdepth==0 && progwhat[0]=='\0') progclear();
+  }
+  pthread_mutex_unlock(&proglock);
 }
 
 /* The command is over: whatever was left goes */
 
 void gaprogreset (void) {
-  progdepth = 0;
-  progn = 0;
-  gaprogpause();
-  if (progpct>=0) {
-    fflush(stdout);
-    progput("\033]9;4;0\a");
-    progpct = -1;
-  }
+  if (progon<=0) { progdepth = progn = 0; return; }
+  pthread_mutex_lock(&proglock);
+  progwhat[0] = '\0';
+  progclear();
+  pthread_mutex_unlock(&proglock);
 }
 
 #endif  /* STNDALN */
@@ -2908,14 +3206,14 @@ static volatile sig_atomic_t ga_readline_cancelled;
 
 /* Enable Readline's idle polling when there is no application event hook.
    Its polling loop checks rl_done after signal delivery, so Ctrl-C can
-   finish an empty read without waiting for and consuming another key. */
+   finish an empty read without waiting for and consuming another key.
+   Only for a terminal: that loop never sees the end of a pipe or a file,
+   and a here-document without a quit would keep GrADS running for ever. */
 static int ga_readline_idle (void) { return 0; }
 
-/* Retrieves the next command from the user.  Leading blanks
-   are stripped.  The number of characters entered before the
-   CR is returned.                                                    */
+/* As nxtcmd, with command line editing by readline */
 
-gaint nxrdln (char *cmd, char *prompt) {
+gaint nxrdln (char *cmd, gaint size, char *prompt) {
 char *ch, *ch2;
 
 #ifndef STNDALN
@@ -2924,7 +3222,7 @@ char *ch, *ch2;
 #endif
   ga_readline_cancelled = 0;
   ga_at_prompt = 1;
-  if (!rl_event_hook) rl_event_hook=ga_readline_idle;
+  if (!rl_event_hook && isatty(0)) rl_event_hook=ga_readline_idle;
   ch=readline(gatxtlp(prompt));
   if (rl_event_hook==ga_readline_idle) rl_event_hook=NULL;
   ga_at_prompt = 0;
@@ -2940,8 +3238,10 @@ char *ch, *ch2;
   } else {
     ch2 = ch;
     while (*ch == ' ') ch++;   /* Skip leading blanks */
-    strcpy(cmd, ch);
     if (*ch) add_history(ch);   /* Skip blank lines */
+    if (strlen(ch)<(size_t)size) strcpy(cmd, ch);
+    else gatoolong (cmd,size);
+    free(ch2);
   }
   return(strlen(cmd)+1);
 }

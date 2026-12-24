@@ -530,8 +530,10 @@ fi
 # 9. Ctrl-C, typed into a terminal. Half-way through a command line it
 #    starts a fresh line, at an empty prompt it does nothing, and it never
 #    ends GrADS. During an animation it stops the script, and nothing more
-#    is shown until the next command draws. (The script leaves double
-#    buffering on, so that command must turn it off, as it would with X.)
+#    is shown until the next command draws. That shows at once: the script's
+#    double buffering has ended with it. What a command had drawn by the time
+#    it was interrupted is shown, as it stays on the page. It ends a wait for
+#    the user, too.
 cat > "$test_root/long.gs" <<'GRADS_SCRIPT'
 'set dbuff on'
 i=1
@@ -542,6 +544,13 @@ while (i<=400)
   i=i+1
 endwhile
 say 'loop finished'
+GRADS_SCRIPT
+cat > "$test_root/once.gs" <<'GRADS_SCRIPT'
+'c'
+'d ts'
+while (1)
+  'q undef'
+endwhile
 GRADS_SCRIPT
 cat > "$test_root/ctrlc.py" <<'PYTHON'
 import os, pty, sys, time, select
@@ -569,10 +578,14 @@ send(('run ' + root + '/long.gs\r').encode(), 2)
 send(b'\x03', 1.5)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_a\r').encode(), 1.5)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_b\r').encode(), 1)
-send(b'set dbuff off\r', 1)      # the interrupted script left it on
-send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_b2\r').encode(), 1)
 send(b'd ps\r', 1)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_c\r').encode(), 1)
+send(('run ' + root + '/once.gs\r').encode(), 1)
+os.system('cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_d')
+send(b'\x03', 1.5)
+send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_e\r').encode(), 1)
+send(b'q pos\r', 1)                          # no mouse without tmux: it waits for Enter
+send(b'\x03', 1)
 alive = os.waitpid(pid, os.WNOHANG) == (0, 0)
 if alive: send(b'quit\r', 2)
 text = out.decode(errors='replace')
@@ -580,6 +593,7 @@ print('alive' if alive else 'exited')
 print('typed-line-ran' if 'Contouring' in text.split('q dims')[0] else 'typed-line-dropped')
 print('dims' if 'Default file number' in text else 'no-dims')
 print('loop-finished' if 'loop finished' in text else 'loop-stopped')
+print('wait-ended' if text.split('press Enter to continue ')[-1].lstrip('^C\r\n').startswith('Interrupted') else 'wait-went-on')
 PYTHON
 mkdir "$test_root/ctrlc_pics"
 result="$(
@@ -592,12 +606,16 @@ result="$(
   fail 'Ctrl-C did not drop the half-typed command' "$result"
 [[ "$result" == *dims* ]] || fail 'the command typed after Ctrl-C did not run' "$result"
 [[ "$result" == *loop-stopped* ]] || fail 'Ctrl-C did not stop the animation' "$result"
+[[ "$result" == *wait-ended* ]] || fail 'Ctrl-C did not end the wait of q pos' "$result"
 a="$(seq_number "$test_root/seq_a")"
 b="$(seq_number "$test_root/seq_b")"
-b2="$(seq_number "$test_root/seq_b2")"
 c="$(seq_number "$test_root/seq_c")"
+d="$(seq_number "$test_root/seq_d")"
+e="$(seq_number "$test_root/seq_e")"
 (( a == b )) || fail "pictures were still shown after Ctrl-C ($a, then $b)"
-(( c == b2 + 1 )) || fail "the next command after Ctrl-C showed $((c - b2)) pictures, expected 1"
+(( c == b + 1 )) || fail "the next command after Ctrl-C showed $((c - b)) pictures, expected 1"
+(( d == c )) || fail "a script that draws one picture showed $((d - c)) before it was through"
+(( e == d + 1 )) || fail "what was drawn before Ctrl-C was shown $((e - d)) times, expected 1"
 
 # 10. Which pictures the terminal shows: GrADS asks it (a kitty graphics
 #     query, XTVERSION, the cell size, and Device Attributes, which every
@@ -667,6 +685,7 @@ else:
         subprocess.run(tm + ['send-keys', '-t', 'k:0.0', c, 'Enter'], env=env, check=True)
 out = bytearray()
 asked = []
+answered = {}                               # where the last question of each kind ended
 def pump(most, idle):
     end = time.time() + most
     last = time.time()
@@ -683,12 +702,15 @@ def pump(most, idle):
         n = len(out)
         out.extend(chunk)
         last = time.time()
-        new = bytes(out[max(0, n - 40):])
         for q, what in ((b'\x1b_Gi=31,', 'kitty'), (b'\x1b[>0q', 'version'), (b'\x1b[>q', 'version'),
                         (b'\x1b[16t', 'cell'), (b'\x1b[18t', 'chars'), (b'\x1b[14t', 'area'),
                         (b'\x1b[c', 'da')):
-            if q not in new or (where == 'direct' and what in asked):
+            # A question may lie across two reads. It gets one answer: tmux
+            # takes a second one for typing, and the next command goes with it.
+            at = out.find(q, max(n - 40, answered.get(q, 0)))
+            if at < 0 or (where == 'direct' and what in asked):
                 continue
+            answered[q] = at + len(q)
             asked.append(what)
             if P is None:
                 continue
@@ -711,9 +733,23 @@ def screen():
                           universal_newlines=True, env=env).stdout
 def prompts():
     return screen().count('ga->')
+status = None                               # how GrADS ended, once it has (outside tmux)
+def ended():
+    global status
+    if where == 'direct' and status is None:
+        done, how = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = how
+    return status is not None
+# Wait for the prompt: typed too soon, a command may be lost. On a terminal
+# that shows no pictures GrADS says so, and then either ends or goes on to its
+# prompt; a busy machine may take a while between the two.
 end = time.time() + 30
-while time.time() < end and not prompts() and 'shows no pictures' not in screen():
-    pump(0.3, 0.3)                          # typed too soon, it may be lost
+while time.time() < end and not prompts() and not ended():
+    pump(0.3, 0.3)
+    if where == 'tmux' and 'shows no pictures' in screen():
+        end = min(end, time.time() + 5)
+pump(1, 0.3)                                # what it said last
 said = [l for l in screen().splitlines() if 'Terminal display:' in l]
 for c in ('open ' + ctl, draw, 'quit') if prompts() else ():
     if c == 'quit' and hide and where == 'tmux':
@@ -729,8 +765,7 @@ for c in ('open ' + ctl, draw, 'quit') if prompts() else ():
     pump(10, 1.5)
 if where == 'direct':
     for _ in range(100):
-        done, status = os.waitpid(pid, os.WNOHANG)
-        if done:
+        if ended():
             print('exit', os.WEXITSTATUS(status) if os.WIFEXITED(status) else 'signal')
             break
         time.sleep(0.1)
@@ -1160,5 +1195,88 @@ width="$(sed -n 's/^sixel \([0-9]*\)x[0-9]* colours.*/\1/p' <<< "$result" | head
   fail 'Windows Terminal in tmux did not get the picture made for the pane' "$result"
 printf '  pictures by terminal: kitty, Konsole, sixel, iTerm2, none; in tmux too (sixel: %s)\n' \
   "${how:-passed through}"
+
+# 14. Clicks: in the tmux pane, a script waiting on "q pos" takes a click in
+#     the picture, the cell's centre on the page; a press inside a rubber
+#     band and its release give both corners, so zoomin.gs zooms; Enter
+#     still answers; and with tmux's mouse on, the keyboard goes back to
+#     the GrADS pane. A terminal stand-in sends the clicks as SGR reports.
+cat > "$test_root/pos.gs" <<'GRADS_SCRIPT'
+'q pos'
+say 'POS 'result
+'set rband 21 box 0.25 0.25 10.75 7.75'
+'q pos'
+say 'BAND 'result
+GRADS_SCRIPT
+cat > "$test_root/click.py" <<'PYTHON'
+import os, pty, fcntl, termios, struct, subprocess, time, select, sys
+launcher, ctl, root, viewer, build, tmux = sys.argv[1:7]
+env = dict(os.environ, TERM='xterm-256color', OPENGRADS_COLOR='0', OPENGRADS_BUILD_ROOT=build,
+           GA_TERM_VIEWER=viewer, GA_TERM_PROTOCOL='iterm2', GA_TERM_LOG=root + '/term-click.log')
+for k in ('TMUX', 'TMUX_PANE', 'LC_TERMINAL', 'GA_TERM_TMUX_STEP'):
+    env.pop(k, None)
+if os.sep in tmux:
+    env['PATH'] = os.path.dirname(os.path.abspath(tmux)) + os.pathsep + env['PATH']
+tm = [tmux, '-S', root + '/tmux-click.sock', '-f', '/dev/null']
+subprocess.run(tm + ['new-session', '-d', '-s', 'c', '-x', '160', '-y', '45',
+               'cd ' + root + ' && ' + launcher + ' -l -d Term; sleep 30'], env=env, check=True)
+subprocess.run(tm + ['set', '-g', 'mouse', 'on'], env=env, check=True)
+m, s = pty.openpty()
+fcntl.ioctl(s, termios.TIOCSWINSZ, struct.pack('HHHH', 45, 160, 0, 0))
+c = subprocess.Popen(tm + ['attach', '-t', 'c'], stdin=s, stdout=s, stderr=s, env=env,
+                     start_new_session=True)
+def pump(t):
+    end = time.time() + t
+    while time.time() < end:
+        r, _, _ = select.select([m], [], [], 0.05)
+        if r:
+            os.read(m, 1 << 16)
+def keys(*k):
+    subprocess.run(tm + ['send-keys', '-t', 'c:0.0'] + list(k), env=env, check=True)
+pump(3)
+L, T = map(int, subprocess.run(tm + ['list-panes', '-t', 'c', '-F', '#{pane_left} #{pane_top}'],
+                               capture_output=True, text=True, env=env).stdout.split()[2:4])
+def click(col, row, release=None):          # within the picture pane, 1-based
+    os.write(m, b'\x1b[<0;%d;%dM' % (L + col, T + row)); pump(0.3)
+    if release:
+        col, row = release
+    os.write(m, b'\x1b[<0;%d;%dm' % (L + col, T + row)); pump(1.5)
+keys('open ' + ctl, 'Enter'); pump(1)
+keys('d ts', 'Enter'); pump(3)
+keys('run pos.gs', 'Enter'); pump(2)
+# a key in the picture pane before the click must not swallow it
+subprocess.run(tm + ['send-keys', '-t', 'c:0.1', 'Escape'], env=env, check=True); pump(0.7)
+click(40, 10)
+click(10, 5, release=(60, 25))
+keys('zoomin ts', 'Enter'); pump(2)
+click(20, 8, release=(50, 22))
+keys('q dims', 'Enter'); pump(1)
+keys('q pos', 'Enter'); pump(1.5)
+keys('', 'Enter'); pump(1.5)
+active = subprocess.run(tm + ['display', '-p', '-t', 'c', '#{pane_index}'], capture_output=True,
+                        text=True, env=env).stdout.strip()
+print(subprocess.run(tm + ['capture-pane', '-p', '-J', '-t', 'c:0.0', '-S', '-300'],
+                     capture_output=True, text=True, env=env).stdout)
+print('active', active)
+keys('quit', 'Enter'); pump(1)
+c.terminate()
+subprocess.run(tm + ['kill-server'], capture_output=True, env=env)
+PYTHON
+result="$(cd "$test_root" && python3 "$test_root/click.py" "$launcher" "$model_ctl" "$test_root" \
+  "$viewer" "$build_root" "$tmux_bin" 2>&1)"
+result="$result"$'\n'"$(cat "$test_root/term-click.log" 2>/dev/null || true)"
+# an 80-column pane of cells twice as tall as wide: the page is 80 cells
+# across, 30.9 down; column 40 row 10 is 5.43 inches across, 5.89 up
+grep -q '^POS Position = 5.431[0-9]* 5.887[0-9]* 1 0$' <<< "$result" ||
+  fail 'a click in the picture did not give its point on the page' "$result"
+grep -q '^BAND Position = 1.306[0-9]* 7.262[0-9]* 1 2 21 8.181[0-9]* 1.762[0-9]*$' <<< "$result" ||
+  fail 'a drag inside a rubber band did not give both corners' "$result"
+grep -Eq 'Lon = 78\.5[0-9]* to 227\.0[0-9]*' <<< "$result" ||
+  fail 'zoomin.gs did not zoom to the box dragged in the picture' "$result"
+grep -q '^Position = -999.9 -999.9 1 -1$' <<< "$result" ||
+  fail 'Enter did not answer q pos' "$result"
+grep -qx 'active 0' <<< "$result" ||
+  fail 'with tmux mouse on, the keyboard did not go back to the GrADS pane' "$result"
+printf '  clicks in the picture: q pos, rubber band, zoomin, Enter\n'
 
 printf 'Terminal display checks passed\n'

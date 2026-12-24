@@ -90,6 +90,7 @@ gadouble slow;
   i2 = 0;
   j2 = 0;
   for (i=0; i<siz; i++) {
+    if (i2==0 && gaqsig()) break;
     dis = 2;
     if (den<5) dis = 3;
     if (den>5) dis = 1;
@@ -110,6 +111,7 @@ gadouble slow;
       }
     }
     if (iacc==0){
+      if (gaqsig()) break;
       x = ((gadouble)i2)/rscl;
       y = ((gadouble)j2)/rscl;
       xsav = x;

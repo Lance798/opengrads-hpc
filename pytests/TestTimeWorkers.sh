@@ -137,16 +137,16 @@ assert not groups(shadow),'definition-only expression unnecessarily started work
 
 # DEFINE and direct DISPLAY must also render the same Z/T graphic.
 a=root/'defined.png';b=root/'direct.png'
-run(ctls[0],profile+'define answer='+cases[1][0]+'\nset gxout shaded\nd answer\nprintim '+str(a)+
+run(ctls[0],profile+'define answer='+cases[1][0]+'\nset timelab off\nset gxout shaded\nd answer\nprintim '+str(a)+
     ' x640 y480\nclear canvas\nd '+cases[1][0]+'\nprintim '+str(b)+' x640 y480\n')
 assert a.read_bytes()==b.read_bytes(),'DEFINE/DISPLAY graphics differ'
 expr='amean(f,x=1,x=256,y=1,y=256)'
-run(ctls[0],profile+'define answer='+expr+'\nset gxout shaded\nd answer\nprintim '+str(a)+
+run(ctls[0],profile+'define answer='+expr+'\nset timelab off\nset gxout shaded\nd answer\nprintim '+str(a)+
     ' x640 y480\nclear canvas\nd '+expr+'\nprintim '+str(b)+' x640 y480\n')
 assert a.read_bytes()==b.read_bytes(),'AMEAN DEFINE/DISPLAY graphics differ'
 
 expr='asum(f,x=1,x=256,y=1,y=256)'
-run(ctls[0],profile+'define answer='+expr+'\nset gxout shaded\nd answer\nprintim '+str(a)+
+run(ctls[0],profile+'define answer='+expr+'\nset timelab off\nset gxout shaded\nd answer\nprintim '+str(a)+
     ' x640 y480\nclear canvas\nd '+expr+'\nprintim '+str(b)+' x640 y480\n')
 assert a.read_bytes()==b.read_bytes(),'ASUM DEFINE/DISPLAY graphics differ'
 
@@ -207,6 +207,14 @@ def terminal(cancel=False,fail=False,off=False):
         try:os.waitpid(pid,0)
         except ChildProcessError:pass
         os.close(fd)
+# Workers open the file again by its name, which may be longer than 512 characters.
+deep=root/('d'*200)/('e'*200)/('f'*200);deep.mkdir(parents=True)
+(deep/regular).symlink_to(root/regular);(deep/'regular.ctl').write_text(ctls[0].read_text())
+commands='set x 1\nset y 1 256\nset z 2\nset t 1\nd ave(ave(f,x=1,x=256)*2,t=1,t=32)'
+text=run(deep/'regular.ctl',commands)
+assert groups(text),'no workers for a file with a long path'
+compare(parse(text),parse(run(ctls[0],commands,off=True)))
+print('Time workers long path passed',flush=True)
 for cancel,fail,off in ((False,False,False),(True,False,False),(False,True,False),(False,False,True)):
     terminal(cancel,fail,off)
     print('Time workers terminal/recovery passed:',cancel,fail,off,flush=True)

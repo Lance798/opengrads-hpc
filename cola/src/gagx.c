@@ -45,6 +45,7 @@ static struct dbfld *dblast=NULL;   /* Last dbfld struct in chain */
 
 /* gaint gxclvert(FILE *);             */
 void gatmlb (struct gacmn *);      /* time label*/
+static void gagrlb (void);         /* GrADS label */
 static char pout[1256];            /* Build error msgs here */
 static struct mapprj mpj;          /* Common map projection structure */
 static gadouble wxymin,wxymax;     /* wx symbol limits */
@@ -125,13 +126,11 @@ gaint rcols[13] = {9,14,4,11,5,13,3,10,7,12,8,2,6};
    the field's largest magnitude; lab holds 20 characters. */
 
 /* Half the range shown for a field that is one value throughout: 5, as
-   always, or for a value so large that 5 is lost in it (1e20 + 5 is
-   1e20), a hundredth of it. */
+   always, or from 1e6 on, where 5 no longer shows in a label and is lost
+   in the end (1e20 + 5 is 1e20), a hundredth of the value. */
 
 static gadouble gaconstw (gadouble v) {
-gadouble w;
-  w = fabs(v)*0.01;
-  return (w>5.0 ? w : 5.0);
+  return (fabs(v)<1e6 ? 5.0 : fabs(v)*0.01);
 }
 
 static gaint gadigsig (gaint dignum, gadouble big) {
@@ -490,16 +489,16 @@ char *gru;
     gr  = pgr->grid;
     gru = pgr->umask;
     lnum = 0;
-    for (i=0; i<siz; i++) {
+    for (i=0; i<siz && !gaqsig(); i++) {
       if (pcm->prstr) {
         if (*gru==0 && pcm->prudef) {
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
         } 
 	else if (*gru==0) {
-          snprintf(pout,1255,pcm->prstr,pcm->undef);
+          ganumstr(pout,1255,pcm->prstr,pcm->undef);
 	}
 	else {
-          snprintf(pout,1255,pcm->prstr,*gr);
+          ganumstr(pout,1255,pcm->prstr,*gr);
         }
 	/* pad with blanks? */
         if (pcm->prbnum>0) {
@@ -535,7 +534,7 @@ char *gru;
     snprintf(pout,1255,"Printing Stations -- %i Reports -- Undef = %g\n", stn->rnum, pcm->undef);
     gaprnt(2,pout);
     rpt = stn->rpt;
-    while (rpt) {
+    while (rpt && !gaqsig()) {
 	snprintf(pout,1255,"%c%c%c%c%c%c%c%c %-9.4g %-9.4g %-9.4g \n",
 	   rpt->stid[0], rpt->stid[1], rpt->stid[2], rpt->stid[3],
            rpt->stid[4], rpt->stid[5], rpt->stid[6], rpt->stid[7],
@@ -546,10 +545,10 @@ char *gru;
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
         } 
 	else if (rpt->umask==0) {
-          snprintf(pout,1255,pcm->prstr,pcm->undef);
+          ganumstr(pout,1255,pcm->prstr,pcm->undef);
 	}
 	else {
-          snprintf(pout,1255,pcm->prstr,rpt->val);
+          ganumstr(pout,1255,pcm->prstr,rpt->val);
         }
       } else {
         if (rpt->umask==0) 
@@ -692,9 +691,10 @@ char lab[20];
       /* gacsel gives 0 for a constant field; an interval of 1e-13 for
          data of 1e-12 is no constant */
       if (!(cint>0.0) || dequal(cint,pgr->undef,1e-12)==0) {
-        cmin = pgr->rmin-gaconstw(pgr->rmin);
-        cmax = pgr->rmax+gaconstw(pgr->rmax);
-        cint = gaconstw(pgr->rmin)/5.0;
+        dum = gaconstw(gcnt ? pgr->rmin : 0.0);
+        cmin = pgr->rmin-dum;
+        cmax = pgr->rmax+dum;
+        cint = dum/5.0;
       }
       snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
       gaprnt(2,pout);
@@ -726,7 +726,8 @@ char lab[20];
       }
       gaprnt(2,pout);
     } else {
-      snprintf(pout,1255,"Min, Max = %g %g\n",pgr->rmin,pgr->rmin);
+      dum = gcnt ? pgr->rmin : pgr->undef;   /* as for a grid without values */
+      snprintf(pout,1255,"Min, Max = %g %g\n",dum,dum);
       gaprnt(2,pout);
     }
 
@@ -797,9 +798,10 @@ char lab[20];
       cmax = cmax + cint*2.0;
     }
     if (!(cint>0.0) || dequal(cint,stn->undef,1e-12)==0) {
-      cmin = rmin-gaconstw(rmin);
-      cmax = rmax+gaconstw(rmax);
-      cint = gaconstw(rmin)/5.0;
+      dum = gaconstw(gcnt ? rmin : 0.0);
+      cmin = rmin-dum;
+      cmax = rmax+dum;
+      cint = dum/5.0;
     }
     snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
     gaprnt(2,pout);
@@ -840,7 +842,7 @@ char lab[20];
       rpt = stn->rpt;
       snprintf(pout,1255,"OB    ID       LON      LAT      LEV      VAL\n");
       gaprnt(2,pout);
-      while (rpt) {
+      while (rpt && !gaqsig()) {
 	if (rpt->umask==0) ucnt++;
 	else {
 	  gcnt++;
@@ -916,7 +918,7 @@ gaint i;
   gxwide (pcm->cthick);
   if (pcm->ccolor<0) gxcolr(1);
   else gxcolr (pcm->ccolor);
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     if (rpt->umask != 0) {
       rlon = rpt->lon;
       if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -941,7 +943,7 @@ gaint i;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr (pcm->anncol);
   gxwide (4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -986,7 +988,7 @@ char lab[20];
   cnt = 0;
   sizstid=pcm->digsiz*0.65;
 
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     cnt++;
     if (rpt->umask != 0) {
       rlon = rpt->lon;
@@ -1032,7 +1034,7 @@ char lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1092,7 +1094,7 @@ char lab[20];
     if (pcm->ccolor<0) gxcolr(1);
     else gxcolr (pcm->ccolor);
     gxwide (pcm->cthick);
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0) {
         rpt2 = stn2->rpt;
         while (rpt2!=NULL) {
@@ -1152,7 +1154,7 @@ char lab[20];
     rpt = stn->rpt;
     flag=0;
     if (pcm->numgrd>1 || pcm->stidflg) flag = 1;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0) {
         rlon = rpt->lon;
         if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -1194,7 +1196,7 @@ char lab[20];
         sig = gadigsig(pcm->dignum,big);
       }
       rpt = stn->rpt;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (rpt->umask != 0) {
 	  rlon = rpt->lon;
 	  if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -1232,7 +1234,7 @@ char lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1366,6 +1368,10 @@ gaint i,num,rc;
 
   num = pcm->numgrd;
   if (num>10) num=10;
+  for (i=0; i<10; i++) {               /* what is not given is missing */
+    vals[i] = 0.0;
+    udefs[i] = 0;
+  }
 
   /* Check validity of data -- single value (shows up as a grid) indicates
      not to plot that variable */
@@ -1389,13 +1395,14 @@ gaint i,num,rc;
 
   stn1 = pcm->result[0].stn;
   rpt1 = stn1->rpt;
-  while (rpt1) {
+  while (rpt1 && !gaqsig()) {
     if (rpt1->umask == 0) {
       udefs[0] = 0;
     } else {
       vals[0] = rpt1->val;
       udefs[0] = 1;
-      for (i=1; i<pcm->numgrd; i++) {
+      for (i=1; i<num; i++) {
+        vals[i] = 0.0;                 /* not that of the last station */
         if (pcm->type[i]!=1) {
           stn = pcm->result[i].stn;
           rpt = stn->rpt;
@@ -1422,7 +1429,7 @@ gaint i,num,rc;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1860,7 +1867,7 @@ gaint ipen,im,i,hemflg,bcol;
 
   if (pcm->tser == 1) {
     rpt = stn->rpt;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       gxconv (rpt->tim,0,&x,&y,3);
       if (rpt->umask != 0) {
         i = (gaint)(rpt->val+0.5);
@@ -1877,7 +1884,7 @@ gaint ipen,im,i,hemflg,bcol;
     stn2 = pcm->result[1].stn;
     rpt = stn->rpt;
     rpt2 = stn2->rpt;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0 && rpt2->umask != 0) {
         gxconv (rpt->tim,rpt->val,&x,&y,3);
         if (dequal(rpt->val,0.0,1e-12)==0 && dequal(rpt2->val,0.0,1e-12)==0) 
@@ -1901,7 +1908,7 @@ gaint ipen,im,i,hemflg,bcol;
       rpt = stn->rpt;
       tsav = rpt->tim;
       ipen = 3;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (!cmpch(frpt->stid,rpt->stid,8)) {
 	  if (rpt->umask != 0) {
 	    if (rpt->tim - tsav > 1.0 && !pcm->miconn) ipen = 3;
@@ -1919,7 +1926,7 @@ gaint ipen,im,i,hemflg,bcol;
     rpt = stn->rpt;
     im = pcm->cmark;
     if (im>0) {
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (!cmpch(frpt->stid,rpt->stid,8)) {
 	  if (rpt->umask != 0) {
 	    if (pcm->rotate) gxconv (rpt->val,rpt->tim,&x,&y,3);
@@ -1949,7 +1956,7 @@ gaint ipen,im,i,hemflg,bcol;
   }
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (13,pcm,NULL);
 }
@@ -2023,7 +2030,7 @@ char stid[10];
   else gxcolr(pcm->ccolor);
   gxwide (pcm->cthick);
   ipen = 3;
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     if (rpt->umask == 0) {
       if (!pcm->miconn) ipen = 3;
     } else {
@@ -2043,9 +2050,89 @@ char stid[10];
     gaaxpl(pcm,5,2);
   gxcolr(pcm->anncol);
   gxwide (4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (13,pcm,NULL);
+}
+
+/* Which axes of the last line plot are logarithmic: X, Y */
+
+static gaint logaxis[2];
+
+/* Where a logarithmic axis may end or have a label within a power of ten: close
+   to each other for less than two of these, and further apart for more */
+
+static const gadouble logfine[7]={1.0,1.5,2.0,3.0,4.0,5.0,7.0};
+static const gadouble logwide[3]={1.0,2.0,5.0};
+
+/* The range of a logarithmic axis for values from lo to hi: whole powers of ten,
+   or for a small range, which would be lost in these, what is next to it */
+
+static void galogrange (gadouble lo, gadouble hi, gadouble *mn, gadouble *mx) {
+gadouble v,cint=0.0,c1,c2;
+gaint i,k;
+
+  if (hi/lo<3.0) {                                      /* even steps */
+    gacsel (lo,hi,&cint,&c1,&c2);
+    if (cint>0.0 && cint<lo) {
+      *mn = cint*floor(lo/cint+1e-6);
+      *mx = cint*ceil(hi/cint-1e-6);
+      if (*mx>*mn) return;
+    }
+  }
+  *mn = pow(10.0,floor(log10(lo)+1e-6));
+  *mx = pow(10.0,ceil(log10(hi)-1e-6));
+  if (hi/lo<50.0) {
+    for (k=(gaint)rint(log10(*mn)); k<=(gaint)rint(log10(*mx)); k++) {
+      for (i=0; i<7; i++) {
+        v = logfine[i]*pow(10.0,(gadouble)k);
+        if (v<=lo*(1.0+1e-6) && v>*mn) *mn = v;
+        if (v>=hi*(1.0-1e-6) && v<*mx) *mx = v;
+      }
+    }
+  }
+  if (*mx<*mn*1.2) {                                    /* one value, on such a step */
+    *mn = *mn*0.5;
+    *mx = *mx*2.0;
+  }
+}
+
+/* The smallest positive value of a line, if smaller than least */
+
+static gadouble galeast (struct gagrid *pgr, gadouble least) {
+gaint i;
+  for (i=0; i<pgr->isiz*pgr->jsiz; i++)
+    if (*(pgr->umask+i)!=0 && *(pgr->grid+i)>0.0 && *(pgr->grid+i)<least) least = *(pgr->grid+i);
+  return (least);
+}
+
+/* Where to put the labels of a logarithmic axis from lo to hi: at the powers of
+   ten, at every second or third if there are many, and also between them if there
+   are few. Returns how many; 0 for a small range, where even steps do. across: they
+   stand side by side, where long numbers need more room. tens: write them as
+   powers of ten */
+
+static gaint galoglevs (gadouble lo, gadouble hi, gaint across, gadouble *levs, gaint *tens) {
+const gadouble *part=logwide;
+gadouble v,range=log10(hi/lo);
+gaint n=0,i,k,step,parts=3;
+
+  *tens = 0;
+  if (!(lo>0.0) || !(hi/lo>3.5)) return (0);
+  if (range>3.0-1e-6) parts = 1;
+  else if (range<1.4 && !(across && (lo<0.01 || hi>10000.0))) { part = logfine; parts = 7; }
+  step = 1+(gaint)(range/8.5);
+  for (k=(gaint)floor(log10(lo)-1e-6); k<=(gaint)ceil(log10(hi)) && n<50; k++) {
+    if (k%step) continue;
+    for (i=0; i<parts; i++) {
+      v = part[i]*pow(10.0,(gadouble)k);
+      if (v<lo*(1.0-1e-6) || v>hi*(1.0+1e-6)) continue;
+      *(levs+n) = v;
+      n++;
+      if (parts==1 && (k<-3 || k>4)) *tens = 1;
+    }
+  }
+  return (n);
 }
 
 /*  Routine to set up scaling for a 1-D plot.  */
@@ -2121,6 +2208,10 @@ gaint axmov;
     }
   }
 
+  /* What log10 of the values takes, unless the range is given or there already */
+  if (pgr!=NULL && pcm->log1d>1 && axmov && cmin>0.0) galogrange (cmin,cmax,&cmn,&cmx);
+  logaxis[0] = logaxis[1] = 0;
+
   if (!pcm->ylpflg && axmov && pcm->yllow>0.0) {
     pcm->ylpos = pcm->ylpos - pcm->yllow - 0.1;
   }
@@ -2144,6 +2235,7 @@ gaint axmov;
           if (rotflg) { gxproj(galogx); gxback(gaalogx); }
           else { gxproj(galogy); gxback(gaalogy); }
           y1 = log10(cmn); y2 = log10(cmx);
+          logaxis[rotflg ? 0 : 1] = 1;
         }
       }
     } else {
@@ -2158,6 +2250,7 @@ gaint axmov;
             if (rotflg) { gxproj(galogy); gxback(gaalogy); }
             else { gxproj(galogx); gxback(gaalogx); }
             x1 = log10(x1); x2 = log10(x2);
+            logaxis[rotflg ? 1 : 0] = 1;
           }
         }
         if (pcm->log1d == 2) {
@@ -2168,6 +2261,7 @@ gaint axmov;
             if (rotflg) { gxproj(galogx); gxback(gaalogx); }
             else { gxproj(galogy); gxback(gaalogy); }
             y1 = log10(cmn); y2 = log10(cmx);
+            logaxis[rotflg ? 0 : 1] = 1;
           }
         }
         if (pcm->log1d == 3) {
@@ -2178,6 +2272,7 @@ gaint axmov;
             gxproj(galog2); gxback(gaalog2); 
             y1 = log10(cmn); y2 = log10(cmx);
             x1 = log10(x1); x2 = log10(x2);
+            logaxis[0] = logaxis[1] = 1;
           }
         }
       } 
@@ -2333,6 +2428,7 @@ gadouble x1,x2,y1,y2,xt1,xt2,yt1,yt2,d2r;
 gaint idim,jdim;
 
   d2r = M_PI/180;
+  logaxis[0] = logaxis[1] = 0;
   gxrset (3);       /* Reset all scaling */
   gxrsmapt();       /* Reset map type */
 
@@ -2498,6 +2594,7 @@ size_t sz;
   rotflg = 0;
   if (pgr1->idim==2) rotflg = 1;
   if (pcm->rotate) rotflg = !rotflg;
+  if (pcm->log1d>1 && rmin<=0.0 && rmax>0.0) rmin = galeast(pgr2,galeast(pgr1,rmax));
   gas1d (pcm, rmin, rmax, pgr1->idim, rotflg, pgr1, NULL);
 
   gxclip (pcm->xsiz1-0.01, pcm->xsiz2+0.01, pcm->ysiz1, pcm->ysiz2);
@@ -2558,7 +2655,7 @@ size_t sz;
 
   /* Go through rest of data */
 
-  while (i<=pgr1->isiz) {
+  while (i<=pgr1->isiz && !gaqsig()) {
     sflag = 0;
 
     /* If we hit missing data, terminate the current poly fill */
@@ -2707,7 +2804,7 @@ size_t sz;
     gaaxpl(pcm,pgr1->idim,5);      /* hard coded 4's changed to 5's */
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (17,pcm,pgr1);
 }
@@ -2786,7 +2883,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
       gaprnt (0,"Error in line/bar graph:  Invalid 2nd field");
       gaprnt (0,"   2nd grid ignored -- has different scaling");
     } else {
-      if (barflg==1) {
+      if (barflg) {                         /* bars and error bars: from one to the other */
         gamnmx(pgr2);
         if (pgr2->umin==0) {
           gaprnt (1,"Cannot plot data - 2nd arg all undefined values \n");
@@ -2813,6 +2910,10 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
   rotflg = 0;
   if (pgr->idim==2) rotflg = 1;
   if (pcm->rotate) rotflg = !rotflg;
+  if (pcm->log1d>1 && rmin<=0.0 && rmax>0.0) {      /* the smallest value that has a place there */
+    rmin = galeast(pgr,rmax);
+    if (barflg && flag) rmin = galeast(pgr2,rmin);
+  }
   gas1d (pcm, rmin, rmax, pgr->idim, rotflg, pgr, NULL);
 
   /* Set up graphics */
@@ -2845,7 +2946,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         bflg = 0;
         xz = pcm->xsiz1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         pflg = 1;
         if (flag) {
           if (*gru == 0 || *gr2u == 0) {
@@ -2880,7 +2981,8 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
             gxplot(x2,y2,2);
             gxplot(x2,y1,2);
             gxplot(x1,y1,2);
-          } else gxrecf (xz, x, y1, y2);
+          } else if (x1<x2) gxrecf (x1, x2, y1, y2);
+          else gxrecf (x2, x1, y1, y2);
         }
         gr++; gru++;
         if (flag) {
@@ -2897,7 +2999,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         bflg = 0;
         yz = pcm->ysiz1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         pflg = 1;
         if (flag) {
           if (*gru == 0 || *gr2u == 0) {
@@ -2949,7 +3051,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
 
     if (pcm->cstyle!=0 && flag<2) {
       ip=3;
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         if (*gru == 0) {
           if (!pcm->miconn) ip = 3;
         } else {
@@ -3008,7 +3110,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         }
         pcm->arrflg = 1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         if (*gru != 0) {
           if (rotflg) gxconv (*gr,(gadouble)i,&x,&y,3);
           else gxconv ((gadouble)i,*gr,&x,&y,3);
@@ -3063,7 +3165,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
     gaaxpl(pcm,pgr->idim,5);   /* hard coded 4 changed to 5 */
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   if (barflg) gagsav (8,pcm,pgr);
   else  gagsav (6,pcm,pgr);
@@ -3152,7 +3254,7 @@ char *umask, *vmask, *cmask=NULL;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgru->idim,pgru->jdim);
   gagsav (9,pcm,pgru);
@@ -3272,7 +3374,7 @@ char *umask,*vmask,*cmask=NULL;
       else hflg = 2;
     }
   }
-  for (j=1; j<=pgru->jsiz; j++) {
+  for (j=1; j<=pgru->jsiz && !gaqsig(); j++) {
   for (i=1; i<=pgru->isiz; i++) {
     if (*umask!=0 && *vmask!=0) {
       gxconv ((gadouble)i,(gadouble)j,&x,&y,3);
@@ -3325,7 +3427,7 @@ char *umask,*vmask,*cmask=NULL;
   }
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgru->idim,pgru->jdim);
   if (brbflg) gagsav (15,pcm,pgru);
@@ -3413,6 +3515,7 @@ char *r1mask, *r2mask, *cmask=NULL;
   if (pcm->aflag != 0) {
     cmin1 = pcm->rmin;
     cmax1 = pcm->rmax;
+    cint1 = pcm->rint;
   } else {
     cint1 = 0.0;
     gacsel (pgr1->rmin,pgr1->rmax,&cint1,&cmin1,&cmax1);
@@ -3428,6 +3531,7 @@ char *r1mask, *r2mask, *cmask=NULL;
   if (pcm->aflag2 != 0) {
     cmin2 = pcm->rmin2;
     cmax2 = pcm->rmax2;
+    cint2 = pcm->rint2;
   } else {
     cint2 = 0.0;
     gacsel (pgr2->rmin,pgr2->rmax,&cint2,&cmin2,&cmax2);
@@ -3456,7 +3560,7 @@ char *r1mask, *r2mask, *cmask=NULL;
     c = pgrc->grid;
     cmask = pgrc->umask;
   }
-  for (i=0; i<siz; i++) {
+  for (i=0; i<siz && !gaqsig(); i++) {
     if (*r1mask!=0 && *r2mask!=0) {
       drawthismark=1;
       /* add color */
@@ -3483,7 +3587,9 @@ char *r1mask, *r2mask, *cmask=NULL;
       if (drawthismark) {
 	gxconv (*r1,*r2,&x,&y,1);
 	im = pcm->cmark;
-	gxmark (im,x,y,pcm->digsiz*0.5);
+	/* a point beyond the range asked for (set vrange) is not in the plot */
+	if (x>=pcm->xsiz1-1e-6 && x<=pcm->xsiz2+1e-6 &&
+	    y>=pcm->ysiz1-1e-6 && y<=pcm->ysiz2+1e-6) gxmark (im,x,y,pcm->digsiz*0.5);
       }
     }
     r1++; r2++; r1mask++; r2mask++;
@@ -3522,7 +3628,7 @@ char *r1mask, *r2mask, *cmask=NULL;
     gxconv (cmax1, 0.0, &x, &y, 1);
     gxplot (x,y,2);
   }
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (7,pcm,pgr1);
   pcm->gpass[3]++;
@@ -3596,7 +3702,7 @@ char *rmask,*mmask=NULL,lab[20];
 
   if (pcm->gridln != -1) {
     if (pcm->gridln > -1) gxcolr(pcm->gridln);
-    for (i=1; i<=pgr->isiz; i++) {
+    for (i=1; i<=pgr->isiz && !gaqsig(); i++) {
       gxsignal(GX_GRIDLINE_BEGIN);
       for (j=1; j<=pgr->jsiz; j++) {
         gxconv ((gadouble)(i)+0.5,(gadouble)(j)-0.5,&xlo,&ylo,3);
@@ -3607,7 +3713,7 @@ char *rmask,*mmask=NULL,lab[20];
       gxsignal(GX_GRIDLINE_END);
     }
 
-    for (j=1; j<=pgr->jsiz; j++) {
+    for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
       gxsignal(GX_GRIDLINE_BEGIN);
       for (i=1; i<=pgr->isiz; i++) {
         gxconv ((gadouble)(i)-0.5,(gadouble)(j)+0.5,&xlo,&ylo,3);
@@ -3625,7 +3731,7 @@ char *rmask,*mmask=NULL,lab[20];
     m = pgrm->grid;
     mmask = pgrm->umask;
   }
-  for (j=1; j<=pgr->jsiz; j++) {
+  for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
   for (i=1; i<=pgr->isiz; i++) {
     if (*rmask!=0) {
       if (flag && *mmask!=0 && *m<=0.0) {
@@ -3650,12 +3756,37 @@ char *rmask,*mmask=NULL,lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgr->idim,pgr->jdim);
   gagsav (4,pcm,pgr);
 
 }
+
+/* Ctrl-C while a shapefile was written: none of its files is of use. They are
+   named as the shapefile library does it, without any extension in root. */
+
+#if USESHP==1
+static void gashpgone (char *root) {
+static char *ext[3] = {".shp",".shx",".dbf"};
+char *name,*dot;
+size_t len;
+gaint i;
+
+  len = strlen(root);
+  name = (char *)galloc(len+5,"shpgone");
+  if (name==NULL) return;
+  strcpy(name,root);
+  dot = strrchr(name,'.');
+  if (dot && strpbrk(dot,"/\\")==NULL) *dot = '\0';
+  len = strlen(name);
+  for (i=2; i>=0; i--) {                   /* .shp last: that is the one named */
+    snprintf(name+len,5,"%s",ext[i]);
+    gacutfile(name,1);
+  }
+  gree(name,"shpgone");
+}
+#endif
 
 /* Writes out a shapefile */
 
@@ -3922,7 +4053,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     if (grid) {
       shpid = 0;   /* shape index/count */
       gx = 0;      /* grid index */
-      for (j=pgr->dimmin[1]; j<=pgr->dimmax[1]; j++) {
+      for (j=pgr->dimmin[1]; j<=pgr->dimmax[1] && !gaqsig(); j++) {
 	for (i=pgr->dimmin[0]; i<=pgr->dimmax[0]; i++) {
 	  if (*(gru+gx) != 0) {
 	    /* get the data value and the lat/lon for each grid point that is not undefined */
@@ -3971,6 +4102,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	  gx++;
 	}
       }
+      if (gacut()) goto cleanup;
       snprintf(pout,1255,"%d grid point values written to shapefile %s\n",shpid,fnroot);
       gaprnt(2,pout);
     }
@@ -3978,7 +4110,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
       /* Loop over all reports */
       shpid = 0;   /* shape index/count */
       rpt = stn->rpt;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (rpt->umask != 0) {
 	  lon = rpt->lon;
 	  lat = rpt->lat;
@@ -4033,6 +4165,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	}
 	rpt = rpt->rpt;
       }
+      if (gacut()) goto cleanup;
       snprintf(pout,1255,"%d station reports written to shapefile %s\n",shpid,fnroot);
       gaprnt(2,pout);
     }
@@ -4042,12 +4175,12 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   else if (pcm->shptype==2) {
     /* Call gacntr() to create buffered contour lines */
     rc = gacntr (pcm, 0, 1); 
-    if (rc) {
-      error = 1; goto cleanup;
-    }
+    if (rc) error = 1;
+    if (rc || gaqsig()) goto cleanup;
 
     /* call routine in gxcntr.c to write out contour line vertices and values */
     rc = gxshplin(sfid,dbfid,dbanch);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       snprintf(pout,1255,"%d contours written to shapefile %s\n",rc,fnroot);
       gaprnt(2,pout);
@@ -4056,9 +4189,6 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
       error = 1;
     }
 
-    /* release the contour buffer from memory */
-    gxcrel();
-  
   } 
   /* Write out polygons */
   else {
@@ -4067,12 +4197,12 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 
     /* call gacntr() to create shaded polygons with gxshad2 */
     rc = gacntr (pcm,4,1);
-    if (rc) {
-      error = 1; goto cleanup;
-    }
+    if (rc) error = 1;
+    if (rc || gaqsig()) goto cleanup;
 
     /* call routine in gxshad2.c to write out polygon vertices and values */
     rc = s2shpwrt(sfid,dbfid,dbanch);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       snprintf(pout,1255,"%d polygons written to shapefile %s\n",rc,fnroot);
       gaprnt(2,pout);
@@ -4080,10 +4210,6 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     else if (rc==-1) {
       error = 1;
     }
-    s2frepbuf();    /* release the polygon buffer from memory */
-    s2setbuf(0);    /* turn off polygon buffering */
-    s2setdraw(0);   /* restore drawing of polygons */
-
   }
 
   /* write the projection file */
@@ -4094,7 +4220,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   sprintf(prjname,"%s.prj",fnroot);
   fp = fopen(prjname,"w");
   snprintf(pout,1255,"GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]\n");
-  if ((fwrite(pout,1,strlen(pout),fp))!=strlen(pout)) {
+  if (fp==NULL || (fwrite(pout,1,strlen(pout),fp))!=strlen(pout)) {
     gaprnt(0,"Error in gashpwrt when writing to .prj file \n");
     error = 1; goto cleanup; 
   }
@@ -4104,9 +4230,17 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   gagsav(25,pcm,pgr);
   
 cleanup:
+  if (pcm->shptype==2) {
+    gxclfree();     /* release the contour lines not written, and the contour buffer */
+    gxcrel();
+  }
+  else if (pcm->shptype>2) {
+    s2frepbuf();    /* release the polygon buffer from memory */
+    s2setbuf(0);    /* turn off polygon buffering */
+    s2setdraw(0);   /* restore drawing of polygons */
+  }
   if (pstart  != NULL) gree(pstart,"f293c");
   if (prjname != NULL) gree(prjname,"f293d");
-  if (fnroot  != NULL) gree(fnroot,"f293e");
   /* release local copy of data base attributes */
   if (dbanch != NULL) {
     while (dbanch != NULL) {
@@ -4134,8 +4268,11 @@ cleanup:
   /* close files */
   if (sfid  != NULL) SHPClose(sfid);
   if (dbfid != NULL) DBFClose(dbfid);
-  fclose(fp);
-
+  if (fp    != NULL) fclose(fp);
+  if (fnroot != NULL) {
+    if (gacut() && dbfid != NULL) gashpgone(fnroot);
+    gree(fnroot,"f293e");
+  }
 
   return;
 #else 
@@ -4193,6 +4330,7 @@ void gakml (struct gacmn *pcm) {
   struct gagrid *pgr;
   struct gxdbquery dbq;
   gaint r,g,b,a,err=0,i,rc;
+  char *name = pcm->kmlname ? pcm->kmlname : "grads.kml";
   
   /* Determine if output is a grid or a station result */
   if (pcm->type[0] != 1) {
@@ -4239,13 +4377,13 @@ void gakml (struct gacmn *pcm) {
 
   if (pcm->kmlflg==2) {
     rc = gacntr (pcm, 0, 1);     /* Call gacntr() to create buffered contour lines for KML file */
-    if (rc) goto cleanup;
+    if (rc || gaqsig()) goto cleanup;
   } 
   else if (pcm->kmlflg==3) {
     s2setbuf(1);                 /* turn on polygon buffering */
     s2setdraw(1);                /* disable drawing polygons to display */
     rc = gacntr (pcm, 4, 1);     /* Call gacntr() to create buffered polygons for KML file */
-    if (rc) goto cleanup;
+    if (rc || gaqsig()) goto cleanup;
 
   } else {
     gaprnt(9,"logic errror in subroutine gakml\n");
@@ -4283,6 +4421,7 @@ void gakml (struct gacmn *pcm) {
     }
     /* write out the locations of the contour vertices */
     rc = gxclvert(kmlfp);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       if (pcm->kmlname)
 	snprintf(pout,1255,"%d contours written to KML file %s\n",rc,pcm->kmlname);
@@ -4327,6 +4466,7 @@ void gakml (struct gacmn *pcm) {
     /* write out the locations of the polygon vertices */
     /* call routine in gxshad2.c to write out polygon vertices and values */
     rc = s2polyvert(kmlfp);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       if (pcm->kmlname)
 	snprintf(pout,1255,"%d polygons written to KML file %s\n",rc,pcm->kmlname);
@@ -4346,13 +4486,17 @@ void gakml (struct gacmn *pcm) {
     
  cleanup:
   if (pcm->kmlflg==2) {
+    gxclfree();     /* release the contour lines not written */
     gxcrel();       /* release storage used by the contouring package */
   } else {
     s2frepbuf();    /* release the polygon buffer from memory */
     s2setbuf(0);    /* turn off polygon buffering */
     s2setdraw(0);   /* restore drawing of polygons */
   }
-  if (kmlfp) fclose(kmlfp);    /* close the file */
+  if (kmlfp) {
+    fclose(kmlfp);    /* close the file */
+    if (gacut()) gacutfile(name,1);
+  }
   if (err) gaprnt(0,"Error from fwrite when writing KML file\n");
   return;
 }
@@ -5149,7 +5293,7 @@ size_t sz;
 
   r = pgr->grid;
   rmask = pgr->umask;
-  for (j=1; j<=pgr->jsiz; j++) {
+  for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
     col = -1; scol = -1;
     isav = 1;
     for (i=1; i<=pgr->isiz; i++) {
@@ -5204,7 +5348,7 @@ size_t sz;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgr->idim,pgr->jdim);
   gafram (pcm);
@@ -5461,7 +5605,7 @@ size_t sz;
     cntrcnt = 0;
     cntrcol = -1;
     if (pcm->cflag) {          /* user has specified contour levels */
-      for (i=0; i<pcm->cflag; i++) {
+      for (i=0; i<pcm->cflag && !gaqsig(); i++) {
         rr = pcm->clevs[i];
         if (rr<0.0&&pcm->cstyle==-9) gxstyl (3);
         else gxstyl(pcm->cstyle);
@@ -5498,7 +5642,7 @@ size_t sz;
         }
 	if (pcm->ccolor > 0 && pcm->ccflg == 0) cntrcol = pcm->ccolor;
         if (pcm->clstr) 
-	  snprintf(chlab,49,pcm->clstr,rr);
+	  ganumstr(chlab,49,pcm->clstr,rr);
         else 
 	  snprintf(chlab,49,"%g",rr);
         chlab[21] = '\0';   /* Limit length of label to 20 chars */
@@ -5531,7 +5675,7 @@ size_t sz;
       clcnt = 0;
       clopt = 0;  /* normalize clskip only when well-behaved */
       if (fabs(cmin/cint)<1e6 || fabs(cmax/cint)<1e6) clopt=1; 
-      for (rl=cmin;rl<=cmax+(cint/2.0);rl+=cint) {
+      for (rl=cmin;rl<=cmax+(cint/2.0) && !gaqsig();rl+=cint) {
 	/* rounding near zero gives -1.4e-17 for 0: call that 0. It must go
 	   with the interval: an absolute 1e-15 made every level of data of
 	   1e-30 zero, rl among them, and the loop never ended. */
@@ -5582,7 +5726,7 @@ size_t sz;
         }
         if (clflg) {
           if (pcm->clstr) {
-	    snprintf(chlab,49,pcm->clstr,rr);
+	    ganumstr(chlab,49,pcm->clstr,rr);
 	  } else {
 	    snprintf(chlab,49,"%g",rr);
 	  }
@@ -5635,7 +5779,7 @@ size_t sz;
   gxcolr (pcm->anncol);
   gxwide (4); 
   if (shpflg==0) {
-    if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+    if (pcm->pass==0 && pcm->grdsflg) gagrlb();
     if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
     gaaxpl(pcm,pgr->idim,pgr->jdim);
     gafram (pcm);
@@ -5686,6 +5830,7 @@ gadouble vmin,vmax,*tvals=0,x,y,tt;
 gadouble v,vincr,vstrt,vend;
 gadouble m,b,cs,xx,cwid,pos;
 gaint ii,len,tinc=0,colr,thck,flg,i,cnt,prec=6,sexp=0,shown=0;
+gaint logs=0,tens=0;
 gadouble big,scale=1.0;
 char lab[30],olab[30],*chlb=NULL;
  
@@ -5773,6 +5918,10 @@ char lab[30],olab[30],*chlb=NULL;
     gaprnt(0,"gaaxis internal logic check 24\n");
     return;
   }
+  /* a logarithmic axis with no word on where its labels go */
+  if (pcm->log1d && dim!=3 && logaxis[axis ? 0 : 1] &&
+      !(axis ? pcm->xlabs!=NULL || pcm->axflg || pcm->xlint!=0.0 :
+               pcm->ylabs!=NULL || pcm->ayflg || pcm->ylint!=0.0)) logs = 1;
 
   /* Handle axis flipping */
   if (axis) {
@@ -5842,6 +5991,7 @@ char lab[30],olab[30],*chlb=NULL;
     /* determine the label values */
     if (axis==1 && pcm->xlflg>0) cnt = pcm->xlflg;
     else if (axis==0 && pcm->ylflg>0) cnt = pcm->ylflg;
+    else if (logs && (cnt=galoglevs(vmin,vmax,axis,axis ? pcm->xlevs : pcm->ylevs,&tens))>0) ;
     else {
       cnt = 1.0 + (vend-vstrt)/vincr;
       if (cnt>50) cnt=50;
@@ -5888,16 +6038,21 @@ char lab[30],olab[30],*chlb=NULL;
       if (axis) v = *(pcm->xlevs+i);
       else v = *(pcm->ylevs+i);
       if (axis==1 && pcm->xlstr) 
-        snprintf(lab,29,pcm->xlstr,v);
+        ganumstr(lab,29,pcm->xlstr,v);
       else if (axis==0 && pcm->ylstr) 
-        snprintf(lab,29,pcm->ylstr,v);
+        ganumstr(lab,29,pcm->ylstr,v);
       else if (( axis==1 && pcm->xlabs ) || ( axis==0 && pcm->ylabs)) {
-        snprintf(lab,29,chlb,v);
-        while (*chlb) chlb++;
-        chlb++;
+        /* there may be fewer labels than places for them (set xaxis) */
+        lab[0] = '\0';
+        if (i < (axis ? pcm->ixlabs : pcm->iylabs)) {
+          snprintf(lab,29,"%s",chlb);
+          while (*chlb) chlb++;
+          chlb++;
+        }
       }
       else {
-        if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
+        if (tens) snprintf(lab,29,"10`a%d`n",(gaint)rint(log10(v)));
+        else if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
         else if (dim==1 && pcm->mproj>0) len = galtch(v,lab);
         else snprintf(lab,29,"%.*g",prec,v/scale);
       }
@@ -6231,11 +6386,9 @@ gaint i;
   mopt.mcol = pcm->mpcols;
   mopt.mstl = pcm->mpstls;
   mopt.mthk = pcm->mpthks;
-  i = 0;
-  while (pcm->mpdset[i]) {
+  for (i=0; i<8 && pcm->mpdset[i]; i++) {     /* there may be all of the eight */
     mopt.mpdset = pcm->mpdset[i];
     gxdmap (&(mopt));
-    i++;
   }
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
 }
@@ -6358,7 +6511,7 @@ gaint len;
 void gaglin (gadouble *g1, gaint cols, gaint rows, 
 	     gadouble *g2, gaint exp1, gaint exp2, char *g1u, char *g2u) {
 gadouble v1,v2,xoff,yoff,x,y,xscl,yscl;
-gaint i,j,p1,p2,p3,p4,isiz,jsiz;
+gaint i,j,p1,p2,p3,p4,isiz,jsiz,ix,iy;
 
   isiz = (cols-1)*exp1+1;
   jsiz = (rows-1)*exp2+1;
@@ -6370,17 +6523,19 @@ gaint i,j,p1,p2,p3,p4,isiz,jsiz;
     y = (gadouble)j*yscl;
     if (x<0.0) x=0.0;
     if (y<0.0) y=0.0;
-    if (x>=(gadouble)cols) x=(gadouble)cols-0.001;  /* fudge the edges  */ 
-    if (y>=(gadouble)rows) y=(gadouble)rows-0.001;  /* check with bdoty */
-    p1 = (gaint)x + cols*(gaint)y;
-    p2 = p1+1;
-    p4 = p1+cols;
-    p3 = p4+1;
+    ix = (gaint)x;  if (ix>cols-2) ix = cols-2;    /* the last column and row */
+    iy = (gaint)y;  if (iy>rows-2) iy = rows-2;    /*   end the cell before   */
+    if (ix<0) ix = 0;
+    if (iy<0) iy = 0;
+    p1 = ix + cols*iy;
+    p2 = (cols>1) ? p1+1 : p1;
+    p4 = (rows>1) ? p1+cols : p1;
+    p3 = p4+(p2-p1);
     if (g1u[p1]==0 || g1u[p2]==0 || g1u[p3]==0 || g1u[p4]==0) {
       *g2u = 0;
     } else {
-      xoff = x-floor(x);
-      yoff = y-floor(y);
+      xoff = x-(gadouble)ix;
+      yoff = y-(gadouble)iy;
       v1 = g1[p1] + (g1[p2]-g1[p1])*xoff;
       v2 = g1[p4] + (g1[p3]-g1[p4])*xoff;
       *g2 = v1 + (v2-v1)*yoff;
@@ -7048,28 +7203,34 @@ void galny (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
 }
 
 void gaalnx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = pow(2.71829,xin);
+  *xout = exp(xin);
   *yout = yin;
 }
 
 void gaalny (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
   *xout = xin;
-  *yout = pow(2.71829,yin);
+  *yout = exp(yin);
+}
+
+/* What is not positive lies far beyond the low end of the axis */
+
+static gadouble galog10 (gadouble v) {
+  return (v>0.0 ? log10(v) : -400.0);
 }
 
 void galogx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = log10(xin);
+  *xout = galog10(xin);
   *yout = yin;
 }
 
 void galogy (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
   *xout = xin;
-  *yout = log10(yin);
+  *yout = galog10(yin);
 }
 
 void galog2 (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = log10(xin);
-  *yout = log10(yin);
+  *xout = galog10(xin);
+  *yout = galog10(yin);
 }
 
 void gaalogx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
@@ -7121,7 +7282,7 @@ char *vu;
   v = r;
   vu = ru;
   gxsignal(GX_GRID_BEGIN);
-  for (j=1; j<=js; j++) {
+  for (j=1; j<=js && !gaqsig(); j++) {
     for (i=1; i<=is; i++) {
       if (*vu != 0) {
 	flag = 1;
@@ -7548,7 +7709,17 @@ void gatmlb (struct gacmn *pcm) {
     sys_time();
     snprintf(dtgstr,31,"%04ld-%02ld-%02ld-%02ld:%02ld",
 	  timeobj.year, timeobj.month, timeobj.date, timeobj.hour, timeobj.minute) ;
+    gxsignal(GX_LABEL_BEGIN);
     gxchpl(dtgstr,strlen(dtgstr),pcm->pxsize-1.7,0.05,0.1,0.09,0.0);
+    gxsignal(GX_LABEL_END);
   }
+}
+
+/* The GrADS label in the lower left corner */
+
+static void gagrlb (void) {
+  gxsignal(GX_LABEL_BEGIN);
+  gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  gxsignal(GX_LABEL_END);
 }
 

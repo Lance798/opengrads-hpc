@@ -128,7 +128,7 @@ if ('h5',False) in ctls:
     assert re.findall(r'H5_READS (\d+)',slow)==['2'],slow[-1000:]
     print('Threshold HDF5 calls: 2 -> 1',flush=True)
     image=root/'native.png';reference=root/'reference.png'
-    run(ctl,'set gxout shaded\nd maskout(f,(f>104)-0.5)\nprintim '+str(image)+
+    run(ctl,'set timelab off\nset gxout shaded\nd maskout(f,(f>104)-0.5)\nprintim '+str(image)+
         ' x640 y480\nclear canvas\nd maskout(f+0,(f>104)-0.5)\nprintim '+str(reference)+' x640 y480',graphics=True)
     assert image.read_bytes()==reference.read_bytes(),'threshold graphic differs'
 print('Threshold mask regression passed: exact samples=%d; masks, boundary cases, source values, native formats and fallback agree.'%samples)

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Check startup argument forwarding, including macOS Bash 3.2 with color off."""
+"""Check startup argument forwarding and script folders, including macOS Bash 3.2."""
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -56,6 +57,46 @@ class LauncherTests(unittest.TestCase):
                                                 text=True, capture_output=True, timeout=20)
                         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
                         self.assertEqual(json.loads(result.stdout), expected)
+
+    def script_folders(self, kind, name):
+        """GASCRP and OPENGRADS_SCRIPTS as the launcher of an install in a folder of this name gives them to GrADS."""
+        with tempfile.TemporaryDirectory(prefix='opengrads-launcher-') as directory:
+            root = Path(directory).resolve()/name
+            macos = kind == 'macos-archive'
+            local = kind == 'local'
+            launcher = root/('release/launch-local.sh' if local else 'opengrads')
+            launcher.parent.mkdir(parents=True)
+            shutil.copy2(ROOT/('release/launch-local.sh' if local else 'release/opengrads-macos' if macos else 'opengrads'),
+                         launcher)
+            (root/'etc').mkdir()
+            (root/'etc/udpt-local').write_text('gxdummy gxdisplay libgxdummy.so\n')
+            (root/'build/src/.libs').mkdir(parents=True)
+            (root/'build/src/.libs/libgxdummy.so').touch()
+            binary = root/('bin/grads' if macos else 'build/src/grads')
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            binary.write_text('#!/bin/sh\nprintf "%s\\n%s" "$GASCRP" "$OPENGRADS_SCRIPTS"\n')
+            binary.chmod(0o755)
+            env = dict(os.environ, HOME=str(root), GASCRP='/my/own', OPENGRADS_BUILD_ROOT=str(root/'build'),
+                       OPENGRADS_COLOR='0', OPENGRADS_UPDATE_CHECK='0', OPENGRADS_TERM='0', DISPLAY='', TERM='dumb',
+                       OPENGRADS_RELEASE_PLATFORM='Linux')
+            env.pop('OPENGRADS_BUNDLE_ROOT', None)
+            result = subprocess.run([BASH, str(launcher), '-bl'], env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+            return result.stdout.split('\n'), str(root)
+
+    def test_script_folders(self):
+        """GrADS splits GASCRP at blanks, commas, semicolons, and colons that have no backslash."""
+        for kind in 'source', 'macos-archive', 'local':
+            for name in 'plain', 'My Programs, new; 2':
+                with self.subTest(kind=kind, name=name):
+                    (folders, bundled), root = self.script_folders(kind, name)
+                    folders = [part.replace('\\', '') for part in re.split(r'(?<!\\)[ ,;:]', folders)]
+                    self.assertEqual(folders, ['/my/own', root+'/lib/scripts', root+'/lib/scripts/gscript'])
+                    self.assertEqual(bundled, root+'/lib/scripts')
+
+    def test_no_program_from_a_shared_folder(self):
+        """Without a build, the launcher of the sources says so; it does not look under /tmp."""
+        self.assertNotIn('/tmp', (ROOT/'opengrads').read_text())
 
     def test_source(self):
         self.check_launcher('source')

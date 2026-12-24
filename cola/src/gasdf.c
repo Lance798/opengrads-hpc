@@ -28,6 +28,7 @@
 #include <string.h>
 #include <math.h>
 #include <ctype.h>
+#include <limits.h>
 #include "grads.h"
 #if USENETCDF==1
 #include "netcdf.h"
@@ -47,10 +48,13 @@ char *gxgnam(char *) ;     /* This is also in gx.h */
 static char pout[1256];    /* Build error msgs here */
 gaint utISinit = 0 ;
 
-/* Dimension names that identify X and Y when the coordinate variable carries
+/* Dimension names that identify an axis when the coordinate variable carries
    no recognised units, axis, or standard_name, or when there is none */
 static char *sdf_xnames[] = {"x","xc","xt","xh","lon","longitude","west_east",NULL};
 static char *sdf_ynames[] = {"y","yc","yt","yh","lat","latitude","south_north",NULL};
+static char *sdf_znames[] = {"z","zc","zt","zh","lev","level","levels","plev","height","altitude","depth",
+			     "bottom_top",NULL};
+static char *sdf_tnames[] = {"time","t","times",NULL};
 
 /* GrADS's earth radius in metres. Cartesian X and Y are mapped to degrees on
    it, centred on 0, the way a descriptor for a Cartesian model writes them and
@@ -59,10 +63,11 @@ static char *sdf_ynames[] = {"y","yc","yt","yh","lat","latitude","south_north",N
 #define SDF_EARTH_RADIUS 6.37e6
 
 /* Returns the id of the first dimension named in names (case-insensitive) and
-   sets *coord to its coordinate variable, or NULL when it has none.
-   Returns -1 when none of the names is a dimension. */
+   sets *coord to its coordinate variable, or NULL when it has none with
+   values that differ. Returns -1 when none of the names is a dimension. */
 static gaint sdf_named_axis(struct gafile *pfi, char **names, struct gavar **coord) {
   struct gavar *var;
+  gadouble first,second;
   gaint i,j;
 
   *coord = NULL;
@@ -70,14 +75,31 @@ static gaint sdf_named_axis(struct gafile *pfi, char **names, struct gavar **coo
     for (i=0; i<pfi->nsdfdims; i++) {
       if (strcasecmp(pfi->sdfdimnam[i], names[j])) continue;
       var = find_var(pfi, pfi->sdfdimnam[i]);
-      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdimids[i]) *coord = var;
+      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdimids[i] &&
+	  read_one_dimension(pfi, var, 0, 1, &first)!=Failure &&
+	  (pfi->sdfdimsiz[i]<2 ||
+	   (read_one_dimension(pfi, var, 1, 1, &second)!=Failure && first!=second))) *coord = var;
       return pfi->sdfdimids[i];
     }
   }
   return -1;
 }
 
-/* Sets up an X or Y axis the file gives no values for. With a dimension
+/* The dimension that counts the times of a file without a time coordinate:
+   one with such a name, else the one that can grow. -1 if there is none. */
+static gaint sdf_time_axis(struct gafile *pfi, gaint xdimid, gaint ydimid, gaint zdimid) {
+  struct gavar *var;
+  gaint dimid;
+
+  dimid = sdf_named_axis(pfi, sdf_tnames, &var);
+#if USENETCDF==1
+  if (dimid<0 && pfi->ncflg==1 && nc_inq_unlimdim(pfi->ncid, &dimid)!=NC_NOERR) dimid = -1;
+#endif
+  if (dimid==xdimid || dimid==ydimid || dimid==zdimid) dimid = -1;
+  return dimid;
+}
+
+/* Sets up an X, Y, or Z axis the file gives no values for. With a dimension
    (dimid >= 0) the axis counts its grid points, 1 to the dimension size;
    without one it is a single point at 0, the equivalent of "xdef 1 linear 0 1",
    so data with no X (a zonal mean, a y-z section) or no Y still opens. */
@@ -86,7 +108,7 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
   gaint i,size;
   char *axis,*name=NULL;
 
-  axis = (dim==XINDEX) ? "X" : "Y";
+  axis = (dim==XINDEX) ? "X" : (dim==YINDEX ? "Y" : "Z");
   size = 1;
   first = 0.0;
   if (dimid >= 0) {
@@ -124,7 +146,7 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
     snprintf(pout,1255,"SDF file has no %s coordinate -- %s is a single point, as with %sDEF 1 LINEAR 0 1.\n",
 	     axis,axis,axis);
   }
-  gaprnt(2,pout);
+  gaopnote(pout);
   return Success;
 }
 
@@ -223,6 +245,62 @@ static gaint sdf_noleap_date(gadouble value, utUnit *timeunit, char *time_units,
   return Success;
 }
 
+/* GrADS has no uneven time axis: it counts from the first two times of the
+   file. Say so when the file's own times leave that count by more than half a
+   step, since "set time", "q time" and the labels are then wrong. Months of
+   28 to 31 days, or a few minutes of jitter, are no reason. */
+static void sdf_check_times(struct gafile *pfi, struct gavar *Tcoord, utUnit *timeunit,
+			    char *time_units, gadouble *tvals) {
+#if USENETCDF==1
+  struct dt label, real;
+  gadouble *v, off;
+  gafloat dsec;
+  gaint i, n, rc, savcal, ndims;
+  size_t start=0, count;
+  char chl[24], chr[24];
+
+  n = pfi->dnum[TINDEX];
+  if (pfi->ncflg!=1 || n<3) return;
+  if (nc_inq_varndims(pfi->ncid, Tcoord->ncvid, &ndims)!=NC_NOERR || ndims!=1) return;
+  if (tvals[5]>0.0 && n>20000) return;     /* months are counted date by date */
+  v = (gadouble *)galloc(sizeof(gadouble)*n, "timescheck");
+  if (v==NULL) return;
+  count = n;
+  if (nc_get_vara_double(pfi->ncid, Tcoord->ncvid, &start, &count, v)!=NC_NOERR) {
+    gree(v,"f2a");
+    return;
+  }
+  savcal = mfcmn.cal365;                   /* the calendar of this file, for gr2t */
+  mfcmn.cal365 = pfi->calendar;
+  for (i=2; i<n; i++) {
+    if (tvals[5]==0.0) {
+      off = fabs(v[i]-v[0]-i*(v[1]-v[0]))/(v[1]-v[0]);
+      if (off<=0.5) continue;
+    }
+    if (pfi->calendar==1)
+      rc = sdf_noleap_date(v[i], timeunit, time_units, &real.yr, &real.mo, &real.dy, &real.hr, &real.mn);
+    else
+      rc = utCalendar(v[i], timeunit, &real.yr, &real.mo, &real.dy, &real.hr, &real.mn, &dsec);
+    if (rc) break;
+    if (real.mo<1) real.mo = 1;
+    if (real.dy<1) real.dy = 1;
+    gr2t(tvals, (gadouble)(i+1), &label);
+    if (tvals[5]>0.0 && fabs((gadouble)timdif(&label,&real,0)) <= 0.5*tvals[5]*43200.0) continue;
+    gat2ch(&label, 5, chl, 24);
+    gat2ch(&real, 5, chr, 24);
+    snprintf(pout,1255,"Warning: the times in this file are not evenly spaced, and GrADS counts from the first two.\n");
+    gaopnote(pout);
+    snprintf(pout,1255,"  t=%d is labelled %s, but is %s in the file. Select times with t=, not time=.\n",i+1,chl,chr);
+    gaopnote(pout);
+    break;
+  }
+  mfcmn.cal365 = savcal;
+  gree(v,"f2a");
+#else
+  (void)pfi; (void)Tcoord; (void)timeunit; (void)time_units; (void)tvals;
+#endif
+}
+
 /* Metres in one unit of a coordinate whose units are a length, else 0 */
 static gadouble sdf_length_unit(struct gafile *pfi, struct gavar *coord) {
   struct gaattr *attr;
@@ -275,6 +353,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
     gaprnt (0,"sdfopen: Memory Allocation Error (getpfi failed)\n");
     return Failure;
   }
+  gaopnotes(NULL);
   getwrd(pathname, args, 4095) ;
   gaprnt (2, "Scanning self-describing file:  ");
   gaprnt (2, pathname);
@@ -336,6 +415,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
+  gaopnotes(pfi);
   freeparms(&parms);
   return Success;
 }
@@ -350,7 +430,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
 gaint gaxdfopen (char *args, struct gacmn *pcm) {
   struct gafile *pfi, *pfio;
   gaint rc, idummy,len ;
-  char pathname[256];
+  char pathname[4096];
   char *fileone;
   struct dt tdefi;
   gaint flag;
@@ -362,7 +442,8 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
     gaprnt (0,"xdfopen: Memory Allocation Error (getpfi failed)\n");
     return Failure;
   }
-  getwrd(pathname, args, 255) ;
+  gaopnotes(NULL);
+  getwrd(pathname, args, 4095) ;
   gaprnt (2, "Scanning Descriptor File:  ");
   gaprnt (2, pathname);
   gaprnt (2, "\n");
@@ -455,6 +536,7 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
+  gaopnotes(pfi);
   freeparms(&parms);
   return Success;
 }
@@ -478,7 +560,7 @@ gaint len,noname,notinit,nolength;
 gaint i,j,c,rc,flag,fwflg,numdvars,e,t;
 gaint iyr,imo,idy,ihr,imn,isec,ispress,isDatavar ;
 gaint xdimid,ydimid,zdimid,tdimid,edimid ;
-gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,xcart,ycart;
+gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,zbare=-1,tbare=-1,xcart,ycart;
 char *ch,*utname,*pos=NULL,*pos1=NULL,*pos2=NULL; 
 char *time_units=NULL,*trunc_units=NULL,*temp_str ;
 utUnit timeunit ;
@@ -758,7 +840,7 @@ utUnit timeunit ;
   if (xcart || ycart) {
     snprintf(pout,1255,"%s Cartesian; mapped to degrees on GrADS's %g km sphere, centred on 0, as a descriptor for a Cartesian model writes them.\n",
 	     (xcart && ycart) ? "X and Y are" : (xcart ? "X is" : "Y is"), SDF_EARTH_RADIUS/1000.0);
-    gaprnt(2,pout);
+    gaopnote(pout);
   }
 
   /* Set up the Z coordinate */
@@ -766,6 +848,14 @@ utUnit timeunit ;
     /* find a Z axis */
     if (parms.zsrch) {
       (void) findZ(pfi, &Zcoord, &ispress, xdimid, ydimid);
+      if (!Zcoord) {
+	/* as for X and Y: by dimension name */
+	zbare = sdf_named_axis(pfi, sdf_znames, &Zcoord);
+	if (zbare>=0 && (zbare==xdimid || zbare==ydimid)) {
+	  zbare = -1;
+	  Zcoord = NULL;
+	}
+      }
     }
     else {
       /* find the axis named in the descriptor file */
@@ -776,7 +866,10 @@ utUnit timeunit ;
 	return Failure ;
       }
     }
-    if (!Zcoord) {
+    if (!Zcoord && zbare>=0) {
+      if (sdf_index_axis(pfi, ZINDEX, zbare) == Failure) return Failure;
+    }
+    else if (!Zcoord) {
       /* set up a dummy zaxis; the equivalent of "zdef 1 linear 0 1" */
       pfi->dnum[ZINDEX] = 1 ;
       sz = sizeof(gadouble)*6;
@@ -854,7 +947,7 @@ utUnit timeunit ;
     if (Zcoord) {
       zdimid = find_dim(pfi, Zcoord->longnm) ;
     } else {
-      zdimid = -1 ;
+      zdimid = zbare ;
     }
   }
 
@@ -876,6 +969,7 @@ utUnit timeunit ;
     if (!Tcoord) {
       /* initialize a dummy time coordinate */
       pfi->dnum[TINDEX] = 1 ;
+      if (parms.tsrch) tbare = sdf_time_axis(pfi, xdimid, ydimid, zdimid);
       sz = sizeof(gadouble)*8;
       if ((tvals = (gadouble *) galloc(sz,"tvals1")) == NULL) {
 	gaprnt(0, "gadsdf: memory allocation failed for dummy time coordinate info.\n") ;
@@ -892,7 +986,17 @@ utUnit timeunit ;
       pfi->grvals[TINDEX] = tvals ;
       pfi->abvals[TINDEX] = tvals ;
       pfi->linear[TINDEX] = 1 ;
-      gaprnt(2, "SDF file has no discernable time coordinate -- using default values.\n") ;
+      if (tbare>=0) {
+	for (i=0; i<pfi->nsdfdims; i++) {
+	  if (pfi->sdfdimids[i]!=tbare) continue;
+	  if (pfi->sdfdimsiz[i]>1) pfi->dnum[TINDEX] = pfi->sdfdimsiz[i];
+	  tvals[0] = 2000.0;         /* as bpopen labels them */
+	  snprintf(pout,1255,"SDF file has no time values for dimension %.60s -- T counts its steps, 1 to %d, labelled in 1-minute intervals from 00Z01JAN2000.\n",
+		   pfi->sdfdimnam[i],pfi->dnum[TINDEX]);
+	  gaopnote(pout);
+	}
+      }
+      else gaprnt(2, "SDF file has no discernable time coordinate -- using default values.\n") ;
     }
     else {
       /* GrADS has the standard calendar and a 365-day one */
@@ -1213,6 +1317,7 @@ utUnit timeunit ;
 	  tvals[5] = 0.0 ;
 	  tvals[6] = 1.0 ; /* one time-step files get a (meaningless) delta t of one minute */
 	} 
+	sdf_check_times(pfi, Tcoord, &timeunit, time_units, tvals);
 	if (time_units)  gree(time_units,"f1");
 	if (trunc_units) gree(trunc_units,"f2") ;
       } /* end if udunits time */
@@ -1242,7 +1347,7 @@ utUnit timeunit ;
     if (Tcoord) {
       tdimid = find_dim(pfi, Tcoord->longnm) ;
     } else {
-      tdimid = -1 ;
+      tdimid = tbare ;
     }
   }
 
@@ -1590,16 +1695,16 @@ utUnit timeunit ;
   if ((pfi->ubuf = (char *)galloc(sz,"ubuf")) == NULL) goto err1;
 
   /* Set one last parameter in the gafile structure */
-  pfi->gsiz = pfi->dnum[XINDEX] * pfi->dnum[YINDEX];
+  pfi->gsiz = (gadouble)pfi->dnum[XINDEX]*pfi->dnum[YINDEX] > INT_MAX ? INT_MAX : pfi->dnum[XINDEX]*pfi->dnum[YINDEX];
 
   /* Set the default netcdf/hdf5 cache size to be big enough to contain 
      a global 2D grid of 8-byte data values */
   if (pfi->cachesize == (long)-1) {
-    sf = 8 * pfi->dnum[0] * pfi->dnum[1];
-    pfi->cachesize = (long)floor(sf) ;
+    sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
+    pfi->cachesize = sf<(gadouble)LONG_MAX ? (long)floor(sf) : LONG_MAX;
   }
 
-  if (pfi->calendar == 1) gaprnt(2,"The time axis uses the 365-day calendar.\n");
+  if (pfi->calendar == 1) gaopnote("The time axis uses the 365-day calendar.\n");
 
   return Success;
 
@@ -3143,7 +3248,7 @@ char   *bval=NULL;
 char   *cval=NULL;
 char  **strval=NULL;
 char   *attname,*varname=NULL;
-gaint   i,j,len,status,gotatt;
+gaint   i,len,status,gotatt;
 size_t  sz,attlen;
 nc_type type;
 
@@ -3241,10 +3346,9 @@ nc_type type;
 		/* NC_STRING attribute is an array (size attlen) of pointers to variable length strings. 
                    We only look at the first one, strval[0], and don't check if attlen>1.
 		   We get the length of the first string, copy it into cval, then free the array */
-                sz = 1 + (int)strlen(strval[0]);
+                sz = 1 + (strval[0] ? strlen(strval[0]) : 0);
 	        cval = (char *)galloc(sz*sizeof(char),"cval");
-                for (j=0; j<sz; j++) cval[j] = strval[0][j];
-		cval[sz-1]='\0';
+		snprintf(cval,sz,"%s",strval[0] ? strval[0] : "");
                 nc_free_string(attlen, strval);
 		gree(strval);
 	      }
@@ -3294,6 +3398,15 @@ nc_type type;
 		gotatt=1; 
 	      }
 	      break;
+	    case (NC_UBYTE):
+	    case (NC_USHORT):
+	    case (NC_UINT):
+	    case (NC_INT64):
+	    case (NC_UINT64):
+	      /* The numbers that NetCDF-4 added. GrADS has no types of its own for them,
+		 and needs their values, for a _FillValue such as 65535, only as numbers. */
+	      type = NC_DOUBLE;
+	      /* fall through */
 	    case (NC_DOUBLE): 
 	      sz = attlen * sizeof(gadouble);
 	      dval = (gadouble *) galloc(sz,"dval");
@@ -3529,6 +3642,9 @@ void handle_error(gaint status) {
 #endif
 }
 
+/* The next line of the descriptor, as rec and mrec; not 0 at the end */
+#define NEXTREC (garecnext(&line,descr) ? 1 : (rec=line.rec, mrec=line.mrec, 0))
+
 gaint gadxdf(struct gafile *pfi, GASDFPARMS *parms) 
 {
 struct gaens *ens;
@@ -3536,9 +3652,10 @@ struct gachsub *pchsub;
 struct sdfnames *varnames=NULL;
 struct dt tdef,tdefi,tdefe,dt1,dt2;
 gadouble *tvals,*evals,v1,v2,temp;
-gaint rc,len,ichar,tim1,tim2;
-gaint flgs[1],i,j,ii,jj,t,e,reclen,err,flag;
-char rec[512], mrec[512], *ch, *pos, *sname; 
+gaint rc,len,tim1,tim2;
+gaint flgs[1],i,j,jj,t,e,err,flag;
+struct garec line={NULL,NULL,0,0};
+char *rec, *mrec, *ch, *pos, *sname; 
 size_t sz;
   
   /* Initialize variables */
@@ -3569,7 +3686,7 @@ size_t sz;
   
   /* Copy modified descriptor file name into gafile structure */
   if (sname != NULL) {
-    getwrd (pfi->dnam,sname,255);
+    getwrd (pfi->dnam,sname,sizeof(pfi->dnam)-1);
     if (sname) gree(sname,"f46");
   } 
   
@@ -3578,25 +3695,7 @@ size_t sz;
   
   /* Parse the descriptor file */
   pfi->vnum = 0 ;
-  while (fgets(rec,512,descr)!=NULL) {
-    
-    /* Remove any leading blanks from rec */
-    reclen = strlen(rec);
-    jj = 0;
-    while (jj<reclen && rec[0]==' ') {
-      for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-      jj++;
-    }
-    /* replace newline with null at end of record */
-    for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-      if (rec[ichar] == '\n') {
-	rec[ichar] = '\0' ;
-	break ; 
-      }
-    }
-    /* Keep mixed case and lower case versions of rec handy */
-    strcpy (mrec,rec);
-    lowcas(rec);
+  while (!NEXTREC) {
     
     /* Parse comment -- check for attribute metadata */
     if (!isalnum(*(mrec))) {
@@ -3654,9 +3753,9 @@ size_t sz;
         goto err9;
       }
       if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (pfi->name,ch,pfi->dnam);
+        fnmexp (pfi->name,sizeof(pfi->name),ch,pfi->dnam);
       } else {
-        getwrd (pfi->name,ch,511);
+        getwrd (pfi->name,ch,sizeof(pfi->name)-1);
       }
       flgs[0] = 0;
     } 
@@ -3791,7 +3890,7 @@ size_t sz;
 	  if (fabs(temp-v1)<0.01) pfi->wrap = 1;
         } 
 	else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 0);
+	  rc = deflev (ch, &line, pfi, 0);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else goto err2;
@@ -3830,7 +3929,7 @@ size_t sz;
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 1);
+	  rc = deflev (ch, &line, pfi, 1);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("gausr40",ch)) {
@@ -3913,7 +4012,7 @@ size_t sz;
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else if (cmpwrd("levels",ch)) {
-	  rc = deflev (ch, rec, pfi, 2);
+	  rc = deflev (ch, &line, pfi, 2);
 	  if (rc==-1) goto err8;
 	  if (rc) goto err9;
         } else goto err2;
@@ -4094,29 +4193,12 @@ size_t sz;
       parms->dvcount = pfi->vnum ;
       i = 0;
       while (i<pfi->vnum) {
-        if (fgets(rec,512,descr)==NULL) {
+        if (NEXTREC) {
           gaprnt (0,"gadxdf error: Unexpected EOF reading variables\n");
           snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           gaprnt (2,pout);
           goto retrn;
         }
-	/* Remove any leading blanks from rec */
-	reclen = strlen(rec);
-	jj = 0;
-	while (jj<reclen && rec[0]==' ') {
-	  for (ii=0; ii<reclen; ii++) rec[ii] = rec[ii+1];
-	  jj++;
-	}
-	/* replace newline with null at end of record */
-        for (ichar = strlen(rec) - 1 ;  ichar >= 0 ;  --ichar) {
-	  if (rec[ichar] == '\n') {
-	    rec[ichar] = '\0' ;
-	    break ; 
-	  }
-        }
-	/* Keep mixed case and lower case versions of rec handy */
-        strcpy (mrec,rec);
-        lowcas(rec);
 	/* Allow comments between VARS and ENDVARS */
         if (!isalnum(*(mrec))) {
 	  /* Parse comment if it contains attribute metadata  */
@@ -4139,14 +4221,12 @@ size_t sz;
       }
 
       /* Check for final record */
-      if (fgets(rec,512,descr)==NULL) {
+      if (NEXTREC) {
         gaprnt (0,"gadxdf error: Missing ENDVARS statement.\n");
         goto retrn;
       }
 
       /* See if final record is an attribute comment or 'endvars'. If not, send error message */
-      strcpy (mrec,rec);
-      lowcas(rec);
       while (!cmpwrd("endvars",rec)) {
 	if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
 	  if ((ddfattr(mrec,pfi)) == -1) goto retrn;
@@ -4156,7 +4236,7 @@ size_t sz;
 	  gaprnt (0,pout);
 	  goto err9;
 	}
-  	if (fgets(rec,256,descr)==NULL) {
+  	if (NEXTREC) {
 	  gaprnt (0,"gadxdf error: Missing ENDVARS statement.\n");
 	  goto retrn;
 	}
@@ -4320,6 +4400,7 @@ size_t sz;
     pfi->fnume = 0;
   }
 
+  garecfree (&line);
   fclose (descr);
   return Success;
   
@@ -4374,12 +4455,11 @@ size_t sz;
   
  err9:
   gaprnt (0,"  --> The invalid description file record is: \n");
-  gaprnt (0,"  --> ");
-  gaprnt (0,rec);
-  gaprnt (0,"\n");
+  garecshow (&line);
   
  retrn:
   gaprnt (0,"  The data file was not opened. \n");
+  garecfree (&line);
   fclose (descr);
   return Failure;
   
@@ -4412,6 +4492,7 @@ gaint ib,i,j,k,len,flag;
   }
 
   if (flag) {
+    if (len>(gaint)sizeof(var->longnm)-1) return (1);
     for (j=ib; j<i; j++) {
       k = j-ib;
       var->longnm[k] = *(mrec+j); 

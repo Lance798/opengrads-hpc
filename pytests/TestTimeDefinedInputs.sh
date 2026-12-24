@@ -203,7 +203,7 @@ saved.rename(piece)
 images=[]
 for off in (False,True):
     png=root/f'profile-{off}.png';images.append(png)
-    run(ctls[0],init+zt+'define answer=qvsat((150+f/200)*pi,pp)\nset gxout shaded\nd answer\nprintim '+str(png)+' x640 y480\n',1 if off else 4,off)
+    run(ctls[0],init+zt+'define answer=qvsat((150+f/200)*pi,pp)\nset timelab off\nset gxout shaded\nd answer\nprintim '+str(png)+' x640 y480\n',1 if off else 4,off)
 assert images[0].read_bytes()==images[1].read_bytes(),'snapshot graphics differ'
 
 def transfer_interruption(fail):

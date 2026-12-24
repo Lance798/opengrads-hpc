@@ -90,7 +90,7 @@ gaint ga_time_is_worker(void) { return time_child; }
 /* Linux's free-page count excludes reclaimable file cache. Use the kernel's
    available-memory estimate so warm input files do not artificially shrink
    worker pools. Keep the conservative free-page fallback on other hosts. */
-static double time_available_memory(void) {
+double ga_available_memory(void) {
 #ifdef __linux__
   FILE *file=fopen("/proc/meminfo","r");char line[256];unsigned long long kib;
   if(file) {
@@ -109,6 +109,14 @@ static double time_available_memory(void) {
   }
 #endif
   return 32.0*1024*1024*1024;
+}
+
+/* The most that a process which reads for another one keeps of the chunks of a
+   NetCDF-4 or HDF5 variable, unless CACHESIZE or "set cachesf" ask for more:
+   a small part of the memory, as there may be a hundred of them. */
+double ga_worker_chunk_cache(void) {
+  double bytes=ga_available_memory()/128;
+  return bytes<32.0*1024*1024 ? bytes : 32.0*1024*1024;
 }
 
 static size_t time_definition_count(const int *size) {
@@ -245,7 +253,14 @@ static int time_expression(char *expr, struct gastat *pst,struct time_inputs *in
           if(i<file->vnum)field=1;
           else if(qualified) {
             if(strcmp(name,"lon") && strcmp(name,"lat") && strcmp(name,"lev"))return 0;
-          } else { for(i=0;words[i] && strcmp(name,words[i]);i++); if(!words[i])return 0; }
+          } else {
+            for(i=0;words[i] && strcmp(name,words[i]);i++);
+            /* the area functions take any beginning of "global", as in aave(ts,g),
+               and t=last or t=nt is the number of grid points */
+            if(!words[i] && (*p!=')' || strncmp(name,"global",strlen(name))) &&
+               !(start-expr>1 && start[-1]=='=' && (!strcmp(name,"last") ||
+                 (name[0]=='n' && name[1]==start[-2] && !name[2]))))return 0;
+          }
         }
       }
     } else {
@@ -532,6 +547,50 @@ void ga_time_shutdown(void) {
   pool_active=0;
 }
 
+/* Start this program once more, silent, with arguments of the caller's (a batch
+   mode one among them): q commands tries the commands of a picture that way.
+   Returns the process id, which is the caller's to wait for, or 0. */
+int ga_spawn_self(char *const extra[],int threads) {
+  posix_spawn_file_actions_t actions;posix_spawnattr_t attr;
+  static const char *mine[]={"OMP_PROC_BIND=","OMP_NUM_THREADS=","GA_NUM_THREADS=","GOMP_CPU_AFFINITY=","GA_PROGRESS=",NULL};
+  char number[16],omp[40],ga[40],*argv[32],**env;
+  DIR *dir;struct dirent *entry;sigset_t empty;pid_t pid=0;int i,j,n=0,fd,total,rc=1;
+  if(!time_executable[0])return 0;
+  if(threads<1)threads=1;
+  snprintf(number,sizeof(number),"%d",threads);
+  snprintf(omp,sizeof(omp),"OMP_NUM_THREADS=%d",threads);
+  snprintf(ga,sizeof(ga),"GA_NUM_THREADS=%d",threads);
+  if(time_loader[0]) { argv[n++]=time_loader;argv[n++]="--library-path";argv[n++]=time_library_path; }
+  argv[n++]=time_executable;argv[n++]="-j";argv[n++]=number;
+  for(i=0;extra[i] && n<31;i++)argv[n++]=extra[i];
+  argv[n]=NULL;
+  for(total=0;environ[total];total++);
+  env=calloc((size_t)total+5,sizeof(*env));if(!env)return 0;
+  for(i=0,j=0;i<total;i++) {
+    int p;
+    for(p=0;mine[p] && strncmp(environ[i],mine[p],strlen(mine[p]));p++);
+    if(!mine[p])env[j++]=environ[i];
+  }
+  env[j++]="OMP_PROC_BIND=false";env[j++]=omp;env[j++]=ga;env[j++]="GA_PROGRESS=off";
+  posix_spawn_file_actions_init(&actions);
+  posix_spawnattr_init(&attr);
+  posix_spawn_file_actions_addopen(&actions,0,"/dev/null",O_RDONLY,0);
+  posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0);
+  posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
+  dir=opendir("/proc/self/fd");if(!dir)dir=opendir("/dev/fd");
+  if(dir) {
+    while((entry=readdir(dir))) { fd=atoi(entry->d_name);if(fd>2 && fd!=dirfd(dir))posix_spawn_file_actions_addclose(&actions,fd); }
+    closedir(dir);
+    sigemptyset(&empty);posix_spawnattr_setsigmask(&attr,&empty);
+    posix_spawnattr_setpgroup(&attr,0);
+    posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGMASK);
+    rc=posix_spawn(&pid,time_loader[0] ? time_loader : time_executable,&actions,&attr,argv,env);
+  }
+  posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
+  free(env);
+  return rc ? 0 : (int)pid;
+}
+
 static int time_spawn(int n) {
   posix_spawn_file_actions_t actions;posix_spawnattr_t attr;
   char *argv[]={time_executable,"-bl","-d","gxdummy","-h","gxdummy","-j","1","--time-worker",NULL};
@@ -617,8 +676,14 @@ void ga_time_prepare_worker(void) {
 #endif
 }
 
+/* What a worker may keep of the chunks of one variable in this file */
+static double time_chunk_cache(struct gafile *file,long cachesf) {
+  double bytes=(double)cachesf*file->cachesize,most=ga_worker_chunk_cache();
+  return (file->ncflg==1 || file->ncflg==3) && bytes<most ? most : bytes;
+}
+
 static int time_workers(struct time_config *c,int nt,double *workspace,double *budget) {
-  double available=8.0*1024*1024*1024,memory=time_available_memory()/4,per;
+  double available=8.0*1024*1024*1024,memory=ga_available_memory()/4,per;
   int n=ga_omp_get_threads();const char *v=getenv("GA_TIME_WORKERS");
   if(time_child)return 0;
   if(!time_executable[0]) { ga_perf_note("worker executable unavailable");return 0; }
@@ -657,7 +722,7 @@ static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *va
     }
     for(j=1;j<sources.count;j++) {
       if(!time_source_path(paths+j-1,sources.files[j]))return -1;
-      c->cache_bytes+=(double)c->cachesf*sources.files[j]->cachesize;
+      c->cache_bytes+=time_chunk_cache(sources.files[j],c->cachesf);
       if(sources.files[j]->adios2flg)c->cache_bytes+=64.0*1024*1024;
     }
     c->sources=sources.count-1;
@@ -732,7 +797,7 @@ static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *va
         }
       }
     }
-    if(c->reads)gaprogpulse();
+    if(c->reads)gaprogahead(done);
     else gaprogstep(done*(c->z2-c->z1+1));
   }
   pool_active=0;return 0;
@@ -829,6 +894,7 @@ gaint ga_time_worker(struct gacmn *pcm,int fd) {
 void ga_time_init(const char *executable) { (void)executable; }
 void ga_time_prepare_worker(void) {}
 void ga_time_shutdown(void) {}
+int ga_spawn_self(char *const extra[],int threads) { (void)extra;(void)threads;return 0; }
 gaint ga_time_active_workers(void) { return 0; }
 gaint ga_time_worker(struct gacmn *pcm,int fd) { (void)pcm;(void)fd;return 1; }
 static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *v,char *m,
@@ -854,7 +920,7 @@ gaint ga_time_can_read(struct gafile *file) {
 gadouble ga_time_batch_bytes(struct gafile *file) {
   double bytes=64.0*1024*1024;
   if(ga_time_can_read(file)) {
-    double memory=time_available_memory()/4;
+    double memory=ga_available_memory()/4;
     bytes=8.0*1024*1024*ga_omp_get_threads();
     if(bytes<64.0*1024*1024)bytes=64.0*1024*1024;
     if(bytes>1024.0*1024*1024)bytes=1024.0*1024*1024;
@@ -879,7 +945,7 @@ gaint ga_time_readsteps(struct gagrid *grid,gaint t0,gaint n,gaint incr,
   c.idim=c.ri=grid->idim;c.jdim=c.rj=grid->jdim;
   c.nx=grid->isiz;c.ny=grid->jsiz;c.undef=grid->undef;
   c.z1=c.z2=grid->pvar->levels ? grid->dimmin[2] : 1;
-  c.e=grid->dimmin[4];c.cachesf=(int)cachesf;c.cache_bytes=(double)cachesf*file->cachesize;
+  c.e=grid->dimmin[4];c.cachesf=(int)cachesf;c.cache_bytes=time_chunk_cache(file,cachesf);
   if(c.z1<1 || c.z1>file->dnum[2])return -1;
   for(d=0;d<5;d++) {
     c.lo[d]=grid->dimmin[d];c.hi[d]=grid->dimmax[d];
@@ -922,7 +988,7 @@ gaint ga_time_evaluatesteps(char *expr,struct gastat *pst,struct gagrid *shape,
   c.opener=f->sdfopener;
   c.idim=pst->idim;c.jdim=pst->jdim;c.ri=shape->idim;c.rj=shape->jdim;
   c.nx=shape->isiz;c.ny=shape->jsiz;c.undef=shape->undef;
-  c.z1=c.z2=1;c.e=1;c.cachesf=(int)cachesf;c.cache_bytes=(double)cachesf*f->cachesize;
+  c.z1=c.z2=1;c.e=1;c.cachesf=(int)cachesf;c.cache_bytes=time_chunk_cache(f,cachesf);
   for(d=0;d<5;d++) {
     c.lo[d]=shape->dimmin[d];c.hi[d]=shape->dimmax[d];
     c.dmin[d]=pst->dmin[d];c.dmax[d]=pst->dmax[d];
@@ -941,7 +1007,7 @@ static int time_configure(struct time_config *c,char *expr,struct gacmn *pcm,
   c->jdim=pcm->vdim[0] && pcm->vdim[1] ? 1 : -1;
   c->ri=shape->idim;c->rj=shape->jdim;c->nx=shape->isiz;c->ny=shape->jsiz;c->undef=pcm->undef;
   c->cachesf=pcm->cachesf;
-  c->cache_bytes=(double)pcm->cachesf*pst->pfid->cachesize;
+  c->cache_bytes=time_chunk_cache(pst->pfid,pcm->cachesf);
   if(!time_supported(expr,pst) || z1<1 || z2>pst->pfid->dnum[2] ||
      (double)c->nx*c->ny*(z2-z1+1)>128.0*1024*1024/9)return 0;
   if(!time_open_path(c,pst->pfid))return 0;
@@ -964,12 +1030,9 @@ gaint ga_time_define(char *expr,struct gacmn *pcm,gaint z1,gaint z2,gaint t1,gai
   gree(pst,"timepst");return rc;
 }
 
-/* Fixing an axis before evaluating a reduction over that varying axis can
-   change its result shape or make an invalid relative bound look valid.
-   Keep those DISPLAY expressions in the ordinary evaluator. DEFINE already
-   fixes Z/T for each evaluation by its established command semantics. */
-static int time_display_reduces_axis(const char *expr,int z,int t) {
-  const char *p=expr;
+/* Functions that need fixed Z/T, in an expression that is not one of the
+   established profiles below. */
+static int time_display_fixed_axis(const char *expr,int z,int t) {
   /* These native functions require fixed Z/T. Only the established outer
      profile paths explicitly supply their per-level/per-time environment. */
   if((z || t) && (strstr(expr,"aave(") || strstr(expr,"amean(") ||
@@ -979,12 +1042,23 @@ static int time_display_reduces_axis(const char *expr,int z,int t) {
      strstr(expr,"amaxlocx(") || strstr(expr,"amaxlocy(") ||
      strstr(expr,"hdivg(") || strstr(expr,"hcurl(") ||
      strstr(expr,"vint(") || strstr(expr,"zslice(")))return 1;
+  return 0;
+}
+
+/* Fixing an axis before evaluating a reduction over that varying axis can
+   change its result shape or make an invalid relative bound look valid.
+   Keep those DISPLAY expressions in the ordinary evaluator. DEFINE already
+   fixes Z/T for each evaluation by its established command semantics.
+   The established profiles take relative bounds, as in a running mean, which
+   leave the axis in the result. */
+static int time_display_reduces_axis(const char *expr,int z,int t,int relative) {
+  const char *p=expr;
   while((p=strchr(p,','))) {
     const char *name=++p;size_t length;
     while(isalpha((unsigned char)*p))p++;
     length=(size_t)(p-name);
-    if(!strchr("=+-",*p) || !*p)continue;
-    if((t && length==1 && *name=='t') ||
+    if(!strchr(relative ? "=" : "=+-",*p) || !*p)continue;
+    if((t && ((length==1 && *name=='t') || (length==4 && !strncmp(name,"time",4)))) ||
        (z && ((length==1 && *name=='z') || (length==3 && !strncmp(name,"lev",3)))))return 1;
   }
   return 0;
@@ -1010,11 +1084,11 @@ gaint ga_time_display(char *expr,struct gastat *pst,struct gacmn *pcm) {
   if(strstr(expr,"smth9(") || strstr(expr,"cdiff("))return -1;
   if(!time_supported(expr,pst) || pcm->vdim[0] || pcm->vdim[1] || pcm->vdim[4] ||
      (pst->idim!=2 && pst->idim!=3) || (pst->jdim!=-1 && pst->jdim!=3))return -1;
-  /* Preserve the established profile path. New compound expressions that
-     reduce a displayed axis need a separate shape plan, not Z/T expansion. */
+  /* Expressions that reduce a displayed axis need a separate shape plan,
+     not Z/T expansion: the result has no such axis. */
   generic=!time_profile_expression(expr);
-  if(generic &&
-     time_display_reduces_axis(expr,pcm->vdim[2],pcm->vdim[3]))return -1;
+  if(time_display_reduces_axis(expr,pcm->vdim[2],pcm->vdim[3],!generic) ||
+     (generic && time_display_fixed_axis(expr,pcm->vdim[2],pcm->vdim[3])))return -1;
   if(pst->idim==2 && pst->jdim<0 && strncmp(expr,"aave(",5) &&
      strncmp(expr,"amean(",6) && strncmp(expr,"asum(",5))return -1;
   z1=(int)floor(f->ab2gr[2](f->abvals[2],pst->dmin[2])+0.001);

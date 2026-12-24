@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <poll.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xos.h>
@@ -280,6 +281,21 @@ struct gevent *geve,*geve2;
   if (iact==7) gxdXflush();
 }
 
+/* As XMaskEvent, except that Ctrl-C ends the wait. Returns whether there is an
+   event in report. */
+
+static gaint gxdwait (long mask) {
+struct pollfd conn;
+
+  while (!XCheckMaskEvent(display, mask, &report)) {
+    if (gaqsig()) return (0);
+    conn.fd = ConnectionNumber(display);
+    conn.events = POLLIN;
+    poll (&conn, 1, 200);                     /* a signal ends it as well */
+  }
+  return (1);
+}
+
 /* Examine X event queue.  Flag tells us if we should wait for an
    event.  Any GrADS events (mouse-button presses) are queued.
    If flag is 2, wait for any event, not just a mouse event.  */
@@ -294,9 +310,8 @@ gaint i,j,rc,wflg,button,eflg,rdrflg;
   rdrflg = 0;
   while (1) {
     if (wflg && !rdrflg) {
-      XMaskEvent(display, ButtonReleaseMask | ButtonPressMask |
-          ExposureMask | StructureNotifyMask, &report);
-      rc = 1;
+      rc = gxdwait(ButtonReleaseMask | ButtonPressMask |
+          ExposureMask | StructureNotifyMask);
     } else {
       rc = XCheckMaskEvent(display, ButtonReleaseMask | ButtonPressMask |
           ExposureMask | StructureNotifyMask, &report);

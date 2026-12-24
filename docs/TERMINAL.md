@@ -234,6 +234,9 @@ ga-> set t 1 24
 ga-> d t
 ```
 
+This is for one variable. For a picture made of several, draw it for one time
+and type [`animate`](PICTURE_COMMANDS.md#animating-a-picture).
+
 Use `set loopincr 6` to draw every sixth grid step of the looping dimension.
 For example, `set t 1 last` then `set loopincr 6` visits T=1,7,13,... without
 exceeding the endpoint. `c` resets the step to 1; `cc` and `swap` keep it.
@@ -258,7 +261,8 @@ would for a forwarded X window, instead of piling pictures up in tmux.
 dropped, and nothing more is sent for that command. The picture already on
 its way finishes, so at most one more arrives. On a slow link, data already
 inside ssh (up to its 2 MB window) still has to drain, about 1.6 s at
-10 Mbit/s.
+10 Mbit/s. The last frame that was complete is the page from then on, and
+double buffering that the script turned on is off again.
 
 `GA_TERM_ANIM` changes this:
 
@@ -293,13 +297,32 @@ picture, and `off` never; `off` also sends each picture in one piece when
 it fits, the oldest and most widely understood form of the protocol, which
 is worth trying if pictures do not appear.
 
-## Ctrl-C at the prompt
+## Ctrl-C
 
 Ctrl-C while typing a command throws the line away and starts a fresh one,
 as a shell does. It never ends GrADS, however often it is pressed; use
-`quit`, or Ctrl-\\ to force GrADS to stop. While a command or script runs,
-Ctrl-C interrupts it, as before. This holds with any display, not only the
-terminal one.
+`quit`, or Ctrl-\\ to force GrADS to stop.
+
+While a command or script runs, Ctrl-C stops it at once, whatever it is doing:
+
+| It was | What is left |
+|---|---|
+| calculating or reading | Nothing. The settings for the plot still hold, as if the command had not been given. |
+| drawing | What was drawn so far. `undo` takes it back, `c` clears it. |
+| running a script, also while that waits for a click or for input | What the script had drawn so far, again until `undo` or `c`. |
+| showing an animation | The last frame that was complete. |
+| writing with `gxprint`, `printim`, `sdfwrite`, `set gxout shp` or `kml` | No file. If there was one of that name before, an image is still there; other files are not. |
+
+GrADS says so in one line. A few things can't be stopped halfway: plug-in
+functions, commands of the shell (they get the Ctrl-C themselves), one request
+to an OPeNDAP server, and the last step of a `gxprint` to PostScript or SVG.
+For a PDF, that is only the short time in which the page is laid out; it
+matters with millions of boxes.
+
+A command given when GrADS starts, as in `opengrads -lbc "run plot.gs"`, is an
+exception: until it is through, Ctrl-C ends GrADS.
+
+This holds with any display, not only the terminal one.
 
 ## Speed over ssh
 
@@ -340,12 +363,18 @@ protocol. Pictures in parts need iTerm2 3.5 or newer.
 
 ## Limits
 
-- **No mouse.** `q pos` shows the picture and waits for Enter instead of a
-  click, so scripts that use it to pause still pause. It reports position
-  `-999.9 -999.9`.
-- **No widgets.** Buttons, drop menus, rubber bands, dialog boxes, and the
-  `screen` command need a window. They print a warning and do nothing, as
-  they do with the Cairo X display.
+- **The mouse, in the tmux pane only.** When a script waits on `q pos`,
+  click in the picture: GrADS reads the click in the picture pane and gives
+  the point on the page, to the nearest character cell. A press inside a
+  rubber band (`set rband`) gives both corners of the drag, though the band
+  is not drawn while dragging. So `zoom`, `zoomin`, `zoomout` and the like
+  work as with a window. Enter at the prompt answers too (position
+  `-999.9 -999.9`), and is the only answer inline and in file mode, where
+  there is no pane. With tmux's `mouse on` the click makes the picture pane
+  active; GrADS gives the keyboard back to its own pane.
+- **No other widgets.** Buttons, drop menus, dialog boxes, and the `screen`
+  command need a window. They print a warning and do nothing, as they do
+  with the Cairo X display.
 - `gxout imap` is not supported, as with the Cairo X display.
 - tmux redraws a pane from what it knows, and it does not know about an
   iTerm2 picture, or a sixel one it did not draw itself. After switching

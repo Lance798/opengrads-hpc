@@ -15,6 +15,8 @@
 #endif /* HAVE_CONFIG_H */
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "grads.h"
 #define LISTSIZE  100000 
 #define LISTSIZEB 900000 
@@ -44,12 +46,20 @@
    (this so that gsee can be called at various points in the 
    code to determine where an overlay is happening).   gree also
    is called with a "tag" so that if it prints out an error
-   you know where the error is coming from.  */
+   you know where the error is coming from.
+
+   The tracking is off, and galloc and gree are then just malloc and free,
+   unless GA_MEMTRACK is set in the environment when GrADS starts.  It is
+   a tool for finding errors in GrADS itself: the list is searched from its
+   start for each piece of memory, which took more than half of the time
+   for a plot with a million grid boxes.  With GA_MEMTRACK=1, "q mem" lists
+   the memory in use; with GA_MEMTRACK=2, gree also reports the errors.   */
 
 static char *ptrs[LISTSIZE];
 static size_t lens[LISTSIZE];
 static char cbuf[LISTSIZEB];
 static int first = 1;
+static int track = 0;   /* keep the list? */
 static char msg[501];
 
 void *galloc (size_t, char *);
@@ -62,13 +72,15 @@ int buferr=0;   /* flag error on buffer exceeded */
 
 void *galloc (size_t len,char *ch) {
 char *mem=NULL,*mmm;
+const char *setting;
 int i,j;
 size_t llen;
 
-  /* initialize ptrs to null */
   if (first) {
     first = 0;
-    for (i=0; i<LISTSIZE; i++) ptrs[i] = NULL;
+    setting = getenv("GA_MEMTRACK");
+    if (setting!=NULL) track = atoi(setting);
+    if (track>1) verbo = 1;
   }
   /* allocate the memory */
   llen = len + 8;
@@ -76,7 +88,7 @@ size_t llen;
   if (mem==NULL) {
     return (NULL);
   }
-  if (buferr) return(mem);
+  if (!track || buferr) return(mem);
   /* add 8 characters 'A' to the tail of the allocated memory */
   mmm = mem + len;
   for (i=0; i<8; i++) *(mmm+i) = 'A';
@@ -111,7 +123,7 @@ size_t len;
 char *mmm;
   
   /* if we have stopped tracking memory, just free it and return */
-  if (buferr) {
+  if (!track || buferr) {
     free (mem);
     return;
   }
@@ -172,6 +184,10 @@ int i,j,flag;
 size_t len;
 char *mmm;
 
+  if (!track) {
+    gaprnt(2,"Memory tracking is off. To turn it on, set GA_MEMTRACK=1 before starting GrADS.\n");
+    return;
+  }
   if (buferr) {
     gaprnt(2,"Mem tracking buffer was exceeded. \n");
   }
@@ -199,6 +215,7 @@ char *mmm;
 void gsee (char *mem) {
 int i,j,flag,len;
 char *mmm;
+  if (!track) return;
   if (buferr) {
     gaprnt(2,"Mem tracking buffer was exceeded. \n");
   }

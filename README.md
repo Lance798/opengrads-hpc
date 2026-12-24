@@ -45,8 +45,8 @@ libraries are available.
 - **OpenMP calculation engine.** Common grid arithmetic, functions, and
   reductions can use multiple CPU cores. The default is four calculation
   threads; control it with `set threads N`, `./opengrads -j N`, or
-  `GA_NUM_THREADS=N`. A long `ave`, `sum`, `tloop`, `define` and the like
-  shows a progress line with the time left. See
+  `GA_NUM_THREADS=N`. A `display` or `define` that takes more than a second
+  shows a progress line, with the time left where that is known. See
   [performance notes](docs/PERFORMANCE.md).
 
 - **Last-command performance report.** `q performance` shows the last DISPLAY
@@ -110,12 +110,19 @@ libraries are available.
   shading levels); settings and open files stay. See
   [undo documentation](docs/UNDO.md).
 
+- **From a picture back to its commands.** `q commands` lists the fewest
+  commands that draw the picture on the screen, and `gxprint fig.gs` writes
+  them as a script. `animate` repeats the picture, however many variables it
+  shows, for every time. See
+  [the commands behind a picture](docs/PICTURE_COMMANDS.md).
+
 - **Modern interactive and release experience.** Optional GNU Readline adds
   command history and Tab completion. Ctrl-C clears a half-typed command, as
-  in a shell, and interrupts a running one, but never ends GrADS. The release builders produce three
-  self-contained archives — Linux x86_64 and aarch64, and macOS arm64 —
-  carrying BP5, OpenMP, the graphics plug-ins available on that platform, and
-  every required runtime library.
+  in a shell, and stops a running one at once, also while it draws or prints,
+  but never ends GrADS. The release builders produce three self-contained
+  archives — Linux x86_64 and aarch64, and macOS arm64 — carrying BP5, OpenMP,
+  the graphics plug-ins available on that platform, and every required runtime
+  library.
 
 ## Quick start
 
@@ -139,6 +146,12 @@ Use `q config` to see whether this build includes `adios2-bp5`, `openmp`,
 `netcdf`, graphics devices, and other optional components.
 
 ## Documentation
+
+**[lance798.github.io/opengrads-hpc](https://lance798.github.io/opengrads-hpc/)** shows how to
+plot and calculate, with examples to paste: plot types, wind vectors, colors,
+averages, liquid water path, scripts, and what is different from OpenGrADS. In
+English and [Traditional Chinese](https://lance798.github.io/opengrads-hpc/zh/).
+It is made from [website/](website/README.md). In detail:
 
 - [Installation guide](docs/INSTALL.md)
 - [Licensing and usage rules](docs/LICENSING.md)

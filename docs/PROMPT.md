@@ -20,7 +20,9 @@ and selects that history file instead.
 Piped input/output, `-E`, `-u`, and one-shot `-x` execution do not enable
 history automatically. Explicit `-H` remains available when desired.
 Writing history preserves earlier commands when a startup command exits
-before entering the interactive prompt.
+before entering the interactive prompt. Each session adds its own commands
+at the end of the file, so sessions that run at the same time do not remove
+each other's.
 
 ## History matching the input prefix
 

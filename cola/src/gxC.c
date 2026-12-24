@@ -336,20 +336,47 @@ void gxCgrid(gaint begin) {
   }
 }
 
-/* Cairo normally crops EPS BoundingBox to the ink. Keep the real canvas,
-   including a transparent background, without inserting a visible shape. */
+/* The output file. Cairo hands over what goes into it, which is where Ctrl-C
+   can end the writing; stop makes it end whatever is written from then on. An
+   image is kept in memory until all of it is there: an older file of its name
+   survives until then. Cairo normally crops EPS BoundingBox to the ink. Keep
+   the real canvas, including a transparent background, without inserting a
+   visible shape. */
 static struct {
   FILE *file;
+  gaint stop;
+  unsigned char *image;
+  size_t size,room;
   char line[256];
   size_t length;
   gaint header;
   gadouble width,height;
 } psoutput;
 
+static cairo_status_t gxCwrite(void *closure, const unsigned char *data, unsigned int length) {
+unsigned char *more;
+  (void)closure;
+  if (gaqsig()) psoutput.stop=1;
+  if (psoutput.stop) return CAIRO_STATUS_WRITE_ERROR;
+  if (psoutput.file)
+    return fwrite(data,1,length,psoutput.file)==length ? CAIRO_STATUS_SUCCESS : CAIRO_STATUS_WRITE_ERROR;
+  if (psoutput.size+length>psoutput.room) {
+    psoutput.room=2*(psoutput.size+length)+65536;
+    more=realloc(psoutput.image,psoutput.room);
+    if (!more) return CAIRO_STATUS_NO_MEMORY;
+    psoutput.image=more;
+  }
+  memcpy(psoutput.image+psoutput.size,data,length);
+  psoutput.size+=length;
+  return CAIRO_STATUS_SUCCESS;
+}
+
 static cairo_status_t gxCpswrite(void *closure, const unsigned char *data, unsigned int length) {
 unsigned int i=0;
 int written;
   (void)closure;
+  if (gaqsig()) psoutput.stop=1;
+  if (psoutput.stop) return CAIRO_STATUS_WRITE_ERROR;
   while (psoutput.header && i<length) {
     if (psoutput.length==sizeof(psoutput.line)-1) return CAIRO_STATUS_WRITE_ERROR;
     psoutput.line[psoutput.length++]=(char)data[i++];
@@ -649,6 +676,7 @@ gaint bgwidth,bgheight,len;
   surface=NULL;
   Hsurface=NULL;
   Hcr=NULL;
+  psoutput.stop=0;
   if (!(borderscale>0.0)) {
     printf("Error in gxChinit: edge width leaves no drawable page\n");
     status=1;
@@ -656,10 +684,16 @@ gaint bgwidth,bgheight,len;
   }
 
   /* Create the hardcopy surface */
+  if (fmtflg<=4) {
+    psoutput.file=fopen(fname,"wb");
+    if (!psoutput.file) {
+      printf("Error in gxChinit: unable to open %s\n",fname);
+      status=1;
+      goto failure;
+    }
+  }
   if (fmtflg==1 || fmtflg==2) {            /* PS or EPS */
     surftype = 3;
-    psoutput.file=fopen(fname,"wb");
-    if (!psoutput.file) { status=1; goto failure; }
     psoutput.length=0;
     psoutput.header=1;
     psoutput.width=psx;
@@ -669,11 +703,11 @@ gaint bgwidth,bgheight,len;
   }
   else if (fmtflg==3) {                    /* PDF */
     surftype = 4;
-    surface = cairo_pdf_surface_create(fname,psx,psy);
+    surface = cairo_pdf_surface_create_for_stream(gxCwrite,NULL,psx,psy);
   }
   else if (fmtflg==4) {                    /* SVG */
     surftype = 5;
-    surface = cairo_svg_surface_create(fname,psx,psy);
+    surface = cairo_svg_surface_create_for_stream(gxCwrite,NULL,psx,psy);
   }
   else if (fmtflg==5) {                    /* PNG */
     surftype = 2;
@@ -769,12 +803,32 @@ failure:
 }
 
 
-/* End the hardcopy drawing and reset drawing to the interactive/batch surface */
+/* Ctrl-C while the output was drawn. Cairo has only noted it down so far, and
+   would now begin to work it out. An empty page is done at once. */
+
+static void gxCdiscard (void) {
+  psoutput.stop=1;
+  gridfill.count=0;
+  shadefill.pending=character.pending=gridline.pending=drawing=0;
+  gxCflush(0);
+  cairo_new_path(cr);
+  cairo_reset_clip(cr);
+  cairo_set_operator(cr,CAIRO_OPERATOR_CLEAR);
+  cairo_paint(cr);
+}
+
+/* End the hardcopy drawing and reset drawing to the interactive/batch surface.
+   When Ctrl-C ends it instead, the result is 13, or 14 if there is a file
+   with a part of the output. */
 
 gaint gxChend (char *fname, gaint fmtflg, char *fgImage) {
 gaint fgwidth,fgheight,len,status,result=0;
 cairo_surface_t *sfc2=NULL;     /* Surface for fgImage */   
 
+  if (gaqsig()) {
+    gxCdiscard();
+    goto cleanup;
+  }
   gxCflush(1);         /* finish drawing */
   
   /* bgImage and fgImage only work when output format is PNG */
@@ -833,7 +887,11 @@ cairo_surface_t *sfc2=NULL;     /* Surface for fgImage */
   /* dump everything to hardcopy output, finish and destroy the surface */
   cairo_surface_show_page (surface);
   if (fmtflg==5) {
-    if (cairo_surface_write_to_png(surface,fname)!=CAIRO_STATUS_SUCCESS) result=1;
+    if (cairo_surface_write_to_png_stream(surface,gxCwrite,NULL)==CAIRO_STATUS_SUCCESS) psoutput.file=fopen(fname,"wb");
+    if (!psoutput.file || fwrite(psoutput.image,1,psoutput.size,psoutput.file)!=psoutput.size) result=1;
+    free(psoutput.image);
+    psoutput.image=NULL;
+    psoutput.size=psoutput.room=0;
   }
 cleanup:
   if (sfc2) {
@@ -845,6 +903,7 @@ cleanup:
   status=cairo_surface_status(surface);
   if (result==0 && status!=CAIRO_STATUS_SUCCESS) result=1;
   cairo_surface_destroy(surface);
+  if (psoutput.stop) result=psoutput.file ? 14 : 13;
   if (psoutput.file) {
     if (fclose(psoutput.file) && !result) result=1;
     psoutput.file=NULL;

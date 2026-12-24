@@ -99,7 +99,7 @@ char hdr[3],rec[1530];
   /* Read and process each record */
 
   rnum = 0;
-  while (1) {
+  while (!gaqsig()) {
     if (cflag) rc = gxwread(hdr,3);
     else  rc = fread(hdr,1,3,mfile);
     if (rc!=3) break;

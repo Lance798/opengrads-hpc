@@ -38,6 +38,13 @@ with tempfile.TemporaryDirectory(prefix='opengrads-version-') as tmp:
   out=run(['-bl','-d','gxdummy','-h','gxdummy'],settings)
   assert out.count(f'opengrads-hpc 73.21.9 (GrADS {base})')==1 and 'GRADS_STARTED' in out,(kind,out)
   assert run(['--update','--check'])=='UPDATE_ONLY\n'
+  # Through links to it, one of them relative and in a folder with a blank
+  links=Path(tmp)/(kind+' links');(links/'bin').mkdir(parents=True)
+  (links/'first').symlink_to(root/'opengrads');(links/'bin/grads-hpc').symlink_to('../first')
+  for command,folder in ([str(links/'bin/grads-hpc')],tmp),(['./grads-hpc'],links/'bin'):
+   for args,expected in (['--version'],'opengrads-hpc 73.21.9'),(['-bl','-d','gxdummy','-h','gxdummy'],'GRADS_STARTED'):
+    p=subprocess.run(command+args,env=settings,cwd=str(folder),universal_newlines=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=20)
+    assert p.returncode==0 and expected in p.stdout,(kind,command,args,p.stdout)
   print('Version identity passed:',kind,flush=True)
-print('Version regression passed: automatic metadata updates, no-build CLI, startup banner and update forwarding')
+print('Version regression passed: automatic metadata updates, no-build CLI, startup banner, update forwarding, and links to the launcher')
 PY

@@ -50,6 +50,8 @@ LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 mkdir -p "$test_root/long"
 LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   "$test_root/bp5_writer" "$test_root/long/bp5_six.bp" --steps 6
+LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$test_root/bp5_writer" "$test_root/long/bp5_text.bp" --long-text 20000
 ln -s "$test_root/bp5_fixture.bp" "$test_root/multiple/first.bp"
 ln -s "$test_root/bp5_fixture.bp" "$test_root/multiple/second.bp"
 
@@ -360,4 +362,110 @@ fi
 check_count '2011.5 2111.5' 2
 check_count '2000 2100' 2
 
-printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, errors, and repeated lifecycle.\n'
+# Texts of any length: ADIOS2 hands them over whole, and has no call that tells
+# how long they are. And a height-time section of an expression: its extreme
+# over x is the same drawn directly and through a defined variable, whatever
+# the number of threads.
+for threads in 1 4; do
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+set threads $threads
+bpopen $test_root/long/bp5_text.bp
+q file
+q attr
+set gxout stat
+d temperature
+close 1
+bpopen $test_root/long/bp5_six.bp
+set gxout print
+set prnopts %g 12 1
+set x 2
+set y 2
+set z 1 2
+set t 1 6
+d max(temperature*2,x=1,x=4)
+define extreme=max(temperature*2,x=1,x=4)
+d extreme
+d temperature/terrain
+define ratio=temperature/terrain
+d ratio
+quit
+GRADS_COMMANDS
+  )" || { printf 'BP5 regression test: GrADS ended early.\n%s\n' "${output: -2000}" >&2; exit 1; }
+  check_text 'tttttttttttttttttttttttttttttttttttttttt'
+  check_text 'Valid count = '
+  if grep -Eq 'Error from|not in the build' <<< "$output"; then
+    printf 'BP5 regression test: a height-time section failed.\n%s\n' "$output" >&2
+    exit 1
+  fi
+  pairs="$(awk '/^Printing Grid/ {n++; next} n && /^[-+0-9.e ]+$/ {row[n]=row[n] " " $0}
+                END {print (n==4 && row[1]!="" && row[1]==row[2] && row[3]!="" && row[3]==row[4] &&
+                            row[3] !~ /e[+]08/) ? "same" : "different"}' <<< "$output")"
+  if [[ "$pairs" != same ]]; then
+    printf 'BP5 regression test: height-time sections differ at %s thread(s).\n%s\n' "$threads" "$output" >&2
+    exit 1
+  fi
+done
+
+# A copy of a run that has not ended: the index promises more steps than the
+# data file holds, and says that the writer is still at work. ADIOS2 would wait
+# for them for good. GrADS says so, gives an error for what is missing, and
+# still reads what is there. An index without any step used to be a crash.
+cp -R "$test_root/long/bp5_six.bp" "$test_root/long/bp5_short.bp"
+data_size="$(wc -c < "$test_root/long/bp5_six.bp/data.0")"
+head -c "$((data_size / 2))" "$test_root/long/bp5_six.bp/data.0" > "$test_root/long/bp5_short.bp/data.0"
+printf '\001' | dd of="$test_root/long/bp5_short.bp/md.idx" bs=1 seek=39 conv=notrunc 2> /dev/null
+cp -R "$test_root/long/bp5_six.bp" "$test_root/long/bp5_new.bp"
+: > "$test_root/long/bp5_new.bp/md.idx"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+  "$launcher" -bl -d gxdummy -h gxdummy > "$test_root/short.txt" 2>&1 <<GRADS_COMMANDS &
+bpopen $test_root/long/bp5_new.bp
+bpopen $test_root/long/bp5_short.bp
+set gxout print
+set prnopts %g 4 1
+set z 1
+set t 1
+d temperature
+set t 6
+d temperature
+set t 2
+d temperature
+set t 1
+d ave(temperature,t=1,t=6)
+d ave(temperature,t=1,t=2)
+quit
+GRADS_COMMANDS
+waiting=$!
+for ((second = 0; second < 90; second++)); do
+  kill -0 "$waiting" 2> /dev/null || break
+  sleep 1
+done
+if kill -0 "$waiting" 2> /dev/null; then
+  kill -9 "$waiting"
+  printf 'BP5 regression test: GrADS waits for data that are not there.\n' >&2
+  cat "$test_root/short.txt" >&2
+  exit 1
+fi
+wait "$waiting" || { printf 'BP5 regression test: GrADS ended early.\n' >&2; cat "$test_root/short.txt" >&2; exit 1; }
+output="$(cat "$test_root/short.txt")"
+check_text 'bp5_new.bp has no time steps yet'
+check_text 'Warning: the data files hold 2 of the 6 time steps in the index of'
+check_text '20 21 22 23'
+check_text '1000 1001 1002 1003'
+check_text "BP5 I/O Error: Grid read failed for variable 'temperature'"
+check_text '500 501 502 503'
+
+# Folders on clusters can be deep: a path of more than 512 characters.
+deep="$test_root/$(printf 'd%.0s' {1..200})/$(printf 'e%.0s' {1..200})/$(printf 'f%.0s' {1..200})"
+mkdir -p "$deep"
+ln -s "$test_root/bp5_fixture.bp" "$deep/run.bp"
+output="$(OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" OPENGRADS_COLOR=0 \
+  "$launcher" -bl -d gxdummy -h gxdummy <<GRADS_COMMANDS
+bpopen $deep/run.bp
+quit
+GRADS_COMMANDS
+)"
+check_text "$deep/run.bp is open as file 1"
+
+printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, long texts, height-time sections, unfinished datasets, errors, and repeated lifecycle.\n'

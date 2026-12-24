@@ -20,6 +20,10 @@
 #define GX_CHARACTER_END 71
 #define GX_GRIDLINE_BEGIN 72
 #define GX_GRIDLINE_END 73
+/* The GrADS label and the time of day in a corner of the page: marked so that
+   comparing two pictures can leave the time out (gxhwalk) */
+#define GX_LABEL_BEGIN 74
+#define GX_LABEL_END 75
 
 /* HBUFSZ is the size of the metafile output buffer in
    number of short integers.  The metafile buffer should be as
@@ -273,6 +277,7 @@ struct gxdsubs {
   gaint (*win_data) (struct xinfo*);
   void (*gxdidle) (void);   /* optional; NULL when the plug-in has none */
   void (*gxdintr) (void);   /* optional; called from the SIGINT handler */
+  void (*gxdpart) (void);   /* optional; the page has a picture that was cut short */
 };
 
 /* Function prototypes for GX library routines  */
@@ -423,6 +428,11 @@ gadouble gxqchl (char, gaint, gadouble);
 void gxsignal (gaint);
 void gxidle (void);
 void gxintr (void);
+void gxpartial (void);
+void gxfrmdrop (void);
+void gxfrmkeep (void);
+gaint gaqsig (void);                 /* in grads.c: Ctrl-C was pressed, so stop */
+gaint gawaitin (void);               /* in grads.c: wait for a typed line; 0 for Ctrl-C */
 gaint gxload(char *, char *);
 struct gxpsubs *getpsubs(void);
 struct gxdsubs *getdsubs(void);
@@ -452,6 +462,12 @@ struct gxdsubs *getdsubs(void);
    gxhundokeep: Keep the step if the command added to the plot or cleared it
    gxhundo:     Rewind the plot one step
    gxhundoq:    Report undo settings and meta buffer usage
+   gxhmark:     Note where the plot ends, for gxhdrawn
+   gxhdrawn:    Tell whether anything was drawn since, and in which frame
+   gxhplace:    Report the frame being drawn and how much is in it
+   gxhpicture:  Report which frame the picture on the screen is
+   gxhframelive: Tell whether a frame can still be seen, or come back by undo
+   gxhwalk:     Go through what the picture is made of
                                            */
 
 void gxhopt (int);
@@ -466,6 +482,8 @@ void hout5i (int, int, int, int, int, int);
 void hfull (void);
 gaint gxhwri (void *, int);
 void gxhfrm (int);
+gaint gxhfrmdrop (void);
+void gxhfrmkeep (void);
 void gxhdrw (gaint,gaint);
 #define UNDODEFAULT 10                  /* Undo steps kept from start-up, and by set undo on */
 gaint gxhundoset (gaint);
@@ -476,6 +494,12 @@ void gxhundoframe (void);
 gaint gxhundokeep (void *);
 gaint gxhundo (void **);
 void gxhundoq (gaint *, gaint *, gaint *);
+void gxhmark (void);
+gaint gxhdrawn (gaint *);
+gaint gxhplace (gadouble *);
+gaint gxhpicture (void);
+gaint gxhframelive (gaint);
+gaint gxhwalk (gaint (*) (void *, const float *, gaint), void *);
 void gxddbl (void);
 gaint mbufget (void);
 void mbufrel (gaint);
@@ -522,6 +546,7 @@ gaint gxchrd (gaint);
    gxqclab: When masked labels, test for label overlap
    pathln: Find shortest col path through grid box
    gxcrel: Release storage used by the contouring system
+   gxclfree: Release the contour lines that are buffered
                                                         */
 void gxclmn (gadouble);
 void gxclev (gadouble *, gaint, gaint, gaint, gaint, gaint, gaint,
@@ -534,6 +559,7 @@ int gxqclab (gadouble, gadouble, gadouble);
 gaint pathln (gadouble, gadouble, gadouble, gadouble);
 void gxcrel (void);
 void gxpclin (void);
+void gxclfree (void);
 gaint gxclvert(FILE *);
 
 /* Routines in gxshad -- color filled contour routine:

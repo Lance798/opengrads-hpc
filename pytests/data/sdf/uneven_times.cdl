@@ -1,0 +1,21 @@
+netcdf uneven_times {
+// Hours 0, 1, 5, 6, and 20: GrADS counts 0, 1, 2, 3, and 4, and has to say so.
+dimensions:
+	time = 5 ;
+	lat = 2 ;
+	lon = 2 ;
+variables:
+	double time(time) ;
+		time:units = "hours since 2020-01-01 00:00" ;
+	float lat(lat) ;
+		lat:units = "degrees_north" ;
+	float lon(lon) ;
+		lon:units = "degrees_east" ;
+	float u(time, lat, lon) ;
+
+data:
+ time = 0, 1, 5, 6, 20 ;
+ lat = 10, 20 ;
+ lon = 100, 110 ;
+ u = 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5 ;
+}

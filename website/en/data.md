@@ -1,0 +1,122 @@
+# Open your data
+
+Which command opens a file depends on how much the file says about itself.
+
+| Data | Open it with |
+| --- | --- |
+| NetCDF with longitude, latitude, time | `sdfopen file.nc` |
+| Other NetCDF or HDF5 | `open file.ctl`, a descriptor that you write |
+| Plain binary | `open file.ctl` |
+| ADIOS2 BP5 <span class="since" title="Only in opengrads-hpc, since this version">1.0.0+</span> | `bpopen run.bp`, or `open file.ctl` |
+| GRIB1 | `open file.ctl`, with an index file from `gribmap` |
+| Stations | `open file.ctl`, see [Station data](stations.md) |
+| OPeNDAP | `sdfopen http://...` |
+
+After opening, `q file` lists the variables and `q ctlinfo` shows the whole
+description, also of a file opened with `sdfopen`.
+
+```grads
+sdfopen cloud.nc
+q file
+```
+
+```text title="Output"
+File 1 : Made-up cumulus clouds for the documentation of opengrads-hpc
+  Descriptor: cloud.nc
+  Binary: cloud.nc
+  Type = Gridded
+  Xsize = 48  Ysize = 48  Zsize = 40  Tsize = 7  Esize = 1
+  Number of Variables = 8
+     w  40  t,z,y,x  vertical wind
+     th  40  t,z,y,x  potential temperature
+     qv  40  t,z,y,x  water vapor mixing ratio
+     qc  40  t,z,y,x  cloud water mixing ratio
+     u  40  z  mean eastward wind
+     v  40  z  mean northward wind
+     rho  40  z  air density
+     p  40  z  pressure
+```
+
+## Write a descriptor
+
+A descriptor is a small text file that says where the data are and what the axes
+mean. This one belongs to a plain binary file:
+
+```text title="monthly.ctl"
+dset ^monthly.dat
+title ten years of monthly surface temperature
+options little_endian
+undef -9.99e8
+xdef 72 linear 0 5
+ydef 37 linear -90 5
+zdef 1 levels 1000
+tdef 120 linear jan2011 1mo
+vars 1
+sst 0 99 surface temperature [K]
+endvars
+```
+
+| Line | What it says |
+| --- | --- |
+| `dset ^file.dat` | The data file. `^` means: in the folder of the descriptor |
+| `undef -9.99e8` | The value that stands for missing data |
+| `xdef 72 linear 0 5` | 72 columns, the first at 0, 5 degrees apart |
+| `ydef 37 levels -90 -85 ...` | Uneven rows: every value listed |
+| `zdef 40 linear 25 50` | Levels, in hPa from large to small, or in metres |
+| `tdef 24 linear 00z01jul2024 1hr` | First time and step: `mn`, `hr`, `dy`, `mo`, `yr` |
+| `options little_endian` | Also `big_endian`, `yrev` (first row in the north), `zrev`, `sequential` (Fortran records) |
+| `sst 0 99 text` | Name, number of levels (0: a surface field), 99, description |
+
+## NetCDF and HDF5 with a descriptor
+
+Add `dtype netcdf` and tell for each variable its name in the file and the order of
+its dimensions. A reference profile has only `z`.
+
+```text title="cloud.ctl"
+dset ^cloud.nc
+title small cumulus clouds
+dtype netcdf
+undef -9.99e8
+xdef 48 linear 0.0625 0.125
+ydef 48 linear 0.0625 0.125
+zdef 40 linear 25 50
+tdef 7 linear 04:00z01jul2024 10mn
+vars 4
+w=>w     40 t,z,y,x vertical wind [m/s]
+th=>th   40 t,z,y,x potential temperature [K]
+qc=>qc   40 t,z,y,x cloud water [kg/kg]
+rho=>rho 40 z       air density [kg/m^3]
+endvars
+```
+
+Left of `=>` is the name in the file, right of it the one to use in GrADS. For HDF5
+the first lines are `dtype hdf5_grid`, and names can have a path: `/group/qc=>qc`.
+
+## Many files as one
+
+When every file holds a part of the time, put the date into the name and add
+`options template`. GrADS then opens the right one.
+
+```text
+dset ^run.%y4%m2%d2_%h2.nc
+options template
+tdef 72 linear 00z01jul2024 1hr
+```
+
+| Code | Stands for |
+| --- | --- |
+| `%y4` `%m2` `%d2` `%h2` `%n2` | Year, month, day, hour, minute |
+| `%t6` | Number of the time, six digits: 000001 |
+| `%tm1` | The same, beginning with 0 |
+| `%e` | Name of the ensemble member |
+
+For NetCDF files that `sdfopen` can read, `sdfopen run.%y4%m2%d2.nc 72` does it
+without a descriptor; the number is that of all times together.
+
+## Model grids
+
+| Model | How |
+| --- | --- |
+| VVM, other models with x and y in metres | `sdfopen` <span class="since" title="Only in opengrads-hpc, since this version">1.0.9+</span> turns metres into degrees, so that areas and gradients are right. The middle of the domain is at 0 degrees |
+| WRF | `sdfopen` <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> for a quick look at `wrfout`, with grid numbers as axes and without the staggered winds. For maps convert the files first, for example with ARWpost |
+| BP5 | `bpopen` finds variables, axes, and times itself. See [BP5.md](https://github.com/Lance798/opengrads-hpc/blob/main/docs/BP5.md) |

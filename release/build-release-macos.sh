@@ -112,6 +112,11 @@ GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestPerformance.sh"
 "$repo_root/pytests/TestProgress.sh"
 "$repo_root/pytests/TestAxisScale.sh"
 "$repo_root/pytests/TestExtremeValues.sh"
+"$repo_root/pytests/TestScriptLanguage.sh"
+"$repo_root/pytests/TestFunctionResults.sh"
+"$repo_root/pytests/TestPlotDetails.sh"
+"$repo_root/pytests/TestPictureCommands.sh"
+"$repo_root/pytests/TestInterrupt.sh"
 # Its tmux checks run when tmux is installed (the release workflow installs it).
 "$repo_root/pytests/TestTermDisplay.sh"
 

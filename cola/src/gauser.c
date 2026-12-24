@@ -39,7 +39,10 @@
 #include <limits.h>
 #include <stdint.h>
 #include <math.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #include "grads.h"
+#include "gapict.h"
 #include "gahelp.h"
 #include "gaomp.h"
 #include "gatime.h"
@@ -479,10 +482,59 @@ unsigned int ccchanged;
 #undef UNDO1
 #undef UNDOSTR
 
-/* A command the user issued has finished: keep an undo step for it if it
-   drew or cleared, with the state from before it and after it. */
+/* Ctrl-C cut the user's command short. What was left undone is said once,
+   when that command ends: what goes wrong on the way out only follows from
+   it, and inside a script nobody would see it. */
 
-static void gaundokeep (struct gacmn *pcm) {
+static gaint cutdbuff;             /* was it in double buffering before? */
+static gaint cutpict=0;            /* a picture was left half drawn */
+static gaint cutnone=0;            /* the command was a display, and had not begun to draw */
+static char cutfile[600];          /* a file that is not there because of it */
+
+/* A file that is not made, or a part of it is there: that is worse than none */
+
+void gacutfile (char *name, gaint begun) {
+char *real;
+struct stat st;
+
+  snprintf(cutfile,sizeof(cutfile),"%s",name);
+  if (!begun) return;
+#if defined(_WIN32)
+  real = _fullpath(NULL,name,0);
+#else
+  real = realpath(name,NULL);                /* the file, not a link to it */
+#endif
+  if (real==NULL) return;
+  if (stat(real,&st)==0 && S_ISREG(st.st_mode)) remove(real);   /* and not a device */
+  free(real);
+}
+
+static void gacutend (struct gacmn *pcm, gaint kept) {      /* kept: there is an undo step for it */
+
+  /* A script turned double buffering on. What is drawn would not be seen from
+     here on. Its last complete frame, the one on display, is the page now. */
+  if (pcm->dbflg && !cutdbuff) {
+    gxfrmkeep();
+    pcm->dbflg = 0;
+    gacln(pcm,1);
+  }
+
+  if (kept || cutpict) gxpartial();
+  pcm->sig = 1;                              /* so that gaprnt prints this */
+  if (isatty(fileno(stdout))) printf("\r");  /* over the ^C the terminal shows */
+  if (cutfile[0]) snprintf(pout,1255,"Interrupted: %.600s was not made\n",cutfile);
+  else snprintf(pout,1255,"Interrupted%s\n",
+                cutpict && kept ? ": the picture is not complete; undo takes it back, c clears it" :
+                cutpict ? ": the picture is not complete; c clears it" :
+                kept ? "; undo takes back what was drawn, c clears it" : "");
+  gaprnt(1,pout);
+}
+
+/* A command the user issued has finished: keep an undo step for it if it
+   drew or cleared, with the state from before it and after it. Returns whether
+   there is one. */
+
+static gaint gaundokeep (struct gacmn *pcm) {
 struct gaundostep *step=NULL;
 
   if (undobefore) {
@@ -499,7 +551,10 @@ struct gaundostep *step=NULL;
     undobefore = NULL;
   }
   gxhundofn (gaundofree);
-  if (!gxhundokeep(step)) gaundofree(step);
+  if (gxhundokeep(step)) return (1);
+  if (cutnone && step) gaundorest(pcm,step);  /* As if it had not been given */
+  gaundofree(step);
+  return (0);
 }
 
 /* Handle all user commands */
@@ -568,7 +623,7 @@ size_t sz,len;
 
 gaint gacmd (char *com, struct gacmn *pcm, gaint exflg) {
 gaint keepcanvas,canvasaa;
-gaint performance=0;
+gaint performance=0,progress=0;
 gadouble performance_start=ga_perf_clock();
 struct gafile *pfi,*pfi2;
 struct gadefn *pdf,*pdf2;
@@ -576,7 +631,7 @@ struct gaclct *clct,*clct2;
 gaint rc,reinit,fnum,i,j,len,retcod,flag,xin,yin,bwin,fmtflg,tcolor,pos,size,*ioff,rem;
 gadouble border,*dx,*dy;
 gafloat *rvals=NULL,*ivals=NULL,*jvals=NULL,*ival,*jval;
-char cc[260], bgImage[256], fgImage[256], pdefname[256];
+char cc[4096], bgImage[4096], fgImage[4096], pdefname[4096];
 char *cmd,*rslt,*ccc,*ch,ext[10];
 size_t sz;
 void *ustep;
@@ -625,6 +680,11 @@ FILE *pdefid=NULL;
     gxhundoq (&i,NULL,NULL);
     if (i>0) undobefore = gaundosave(pcm);
   }
+  if (gacmdlvl==1) cutdbuff = pcm->dbflg;                  /* For Ctrl-C */
+  if (gapicbegin(com,pcm)) {               /* For q commands */
+    retcod = 1;
+    goto retrn;
+  }
 
   /* Check for implied define */
   flag = 0;
@@ -648,6 +708,8 @@ FILE *pdefid=NULL;
     }
     if (flag) {
       performance=ga_perf_begin(com,performance_start);
+      gaprogcommand("define");
+      progress=1;
       if (pcm->pfid==NULL) {
         gaprnt (0,"DEFINE error:  no file open yet\n");
         retcod = 1;
@@ -689,6 +751,7 @@ FILE *pdefid=NULL;
 	   cmpwrd("his",     cmd) ||
 	   cmpwrd("repeat",  cmd) ||
 	   cmpwrd("r",       cmd)    ) {
+    gapicscript(PIC_OPENUP);
     retcod = gahistory(cmd, com, pcm);
     goto retrn;
 #endif
@@ -1102,6 +1165,7 @@ FILE *pdefid=NULL;
     goto retrn;
   }
   else if (cmpwrd("exec",cmd)) {
+    gapicscript(PIC_OPENUP);
     retcod = gaexec (com, pcm);
     goto retrn;
   }
@@ -1112,6 +1176,7 @@ FILE *pdefid=NULL;
       goto retrn;
     }
     savpcm = pcm;
+    gapicscript(0);
     rslt = gsfile(cmd,&rc,0);
     if (rc==0 && rslt!=NULL) gaprnt(2,rslt);
     if (rslt!=NULL) gree(rslt,"f193");
@@ -1156,6 +1221,7 @@ FILE *pdefid=NULL;
   }
   else if (cmpwrd("draw",cmd)) {
     gadraw (com,pcm);
+    if (gacut() && gxhdrawn(&i)) cutpict = 1;    /* a map, or a shapefile */
     gxsignal (1);        /* tell rendering layer and metabuffer draw is done */
     gxfrme (9);          /* flush X request buffer */
     goto retrn;
@@ -1171,7 +1237,7 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
-    getwrd (cc,ch,256);                   /* copy output file name into cc */
+    getwrd (cc,ch,sizeof(cc)-1);                 /* copy output file name into cc */
 
     /* advance past the output file name in mixed and lower case versions of the command */
     com=nxtwrd(com);
@@ -1208,9 +1274,12 @@ FILE *pdefid=NULL;
         com=nxtwrd(com);
         if((cmd=nxtwrd(cmd)) != NULL) {
 	  /* use mixed case version for bgImage */
-          if (strlen(com) < 256){
-            getwrd(bgImage,com,255);
+          if (wrdlen(com) >= (gaint)sizeof(bgImage)) {
+            gaprnt (0,"GXPRINT error: Background image file name is too long\n");
+            retcod = 1;
+            goto retrn;
           }
+          getwrd(bgImage,com,sizeof(bgImage)-1);
         } else {
           gaprnt(1,"GXPRINT warning: Background image file name not provided\n");
 	  if (cmd == NULL) break;
@@ -1221,9 +1290,12 @@ FILE *pdefid=NULL;
         com=nxtwrd(com);
         if((cmd=nxtwrd(cmd)) != NULL) {
 	  /* use mixed case version for fgImage */
-          if (strlen(com) < 256){
-            getwrd(fgImage,com, 255);
+          if (wrdlen(com) >= (gaint)sizeof(fgImage)) {
+            gaprnt (0,"GXPRINT error: Foreground image file name is too long\n");
+            retcod = 1;
+            goto retrn;
           }
+          getwrd(fgImage,com,sizeof(fgImage)-1);
 	} else {
           gaprnt(1,"GXPRINT warning: Foreground image file name not provided\n");
 	  if (cmd == NULL) break;
@@ -1282,7 +1354,8 @@ FILE *pdefid=NULL;
       for (pos=len; pos>=0; pos--) if (*(cc+pos)=='.') break;
       len = len-pos;
       if (pos>0) {
-	for (i=0;i<len;i++) ext[i] = *(cc+pos+i); 
+	for (i=0;i<len && i<(gaint)sizeof(ext)-1;i++) ext[i] = *(cc+pos+i);
+	ext[i] = '\0';
 	lowcas (ext);
 	if (!strncmp(ext, ".eps",4)) fmtflg = 1;
 	if (!strncmp(ext, ".ps" ,3)) fmtflg = 2;
@@ -1291,6 +1364,11 @@ FILE *pdefid=NULL;
 	if (!strncmp(ext, ".png",4)) fmtflg = 5;
 	if (!strncmp(ext, ".gif",4)) fmtflg = 6;
 	if (!strncmp(ext, ".jpg",4)) fmtflg = 7;
+	if (!strncmp(ext, ".jpeg",5)) fmtflg = 7;
+	if (!strcmp(ext, ".gs")) {              /* not an image: the commands behind it */
+	  retcod = gapicwrite(cc,pcm);
+	  goto retrn;
+	}
       }
     }
     if (fmtflg == 0) {
@@ -1322,13 +1400,14 @@ FILE *pdefid=NULL;
     }
 
     /* vector formats ps, eps, and pdf get a 5/32" edge by default, all others have no edge */
-    if (border < 1.0) { 
+    if (border < 0.0) {
       border = 0.0;  
       if (fmtflg==1 || fmtflg==2 || fmtflg==3) border = 0.15625;
     }
 
     /* Create the hardcopy output */
     rc = psubs->gxprint (cc,xin,yin,bwin,fmtflg,bgImage,fgImage,tcolor,border);
+    if (rc==13 || rc==14) gacutfile(cc,rc==14);    /* Ctrl-C, before or while it was written */
     if (rc==1)  gaprnt (0,"GXPRINT error: something went wrong during rendering of the output file\n");
     if (rc==2)  gaprnt (0,"GXPRINT error: output error\n");
     if (rc==3)  gaprnt (0,"GXPRINT error: background image open error\n");
@@ -1362,7 +1441,7 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
-    getwrd (cc,cmd,256);
+    getwrd (cc,cmd,sizeof(cc)-1);
     gacalfree(pcm);
     retcod = gaopen (cc, pcm);
     if (!retcod) mygreta(cc);   /* (for IGES only) keep track of user's opened files */
@@ -1415,6 +1494,8 @@ FILE *pdefid=NULL;
     goto retrn ;
   } else if (cmpwrd("d",cmd) || cmpwrd("display",cmd)) {
     performance=ga_perf_begin(com,performance_start);
+    gaprogcommand("display");
+    progress=1;
     if (pcm->pfid==NULL) {
       gaprnt (0,"DISPLAY error:  no file open yet\n");
       retcod = 1;
@@ -1431,11 +1512,15 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     }
+    gaprogcommand("collect");
+    progress=1;
     retcod = gacoll(cmd, pcm);
     goto retrn;
   }
   else if (cmpwrd("define",cmd)) {
     performance=ga_perf_begin(com,performance_start);
+    gaprogcommand("define");
+    progress=1;
     if (pcm->pfid==NULL) {
       gaprnt (0,"DEFINE error:  no file open yet\n");
       retcod = 1;
@@ -1468,6 +1553,8 @@ FILE *pdefid=NULL;
       retcod = 1;
       goto retrn;
     } 
+    gaprogcommand("sdfwrite");
+    progress=1;
     retcod = ncwrite(cmd, pcm);
     goto retrn;
   }
@@ -1480,12 +1567,11 @@ FILE *pdefid=NULL;
       gaprnt (0,"PDEFWRITE error: default file already has an external PDEF file\n"); retcod=1; goto retrn;} 
 
     /* Get the name of the output file and open it */
-    if ((cmd=nxtwrd(cmd)) != NULL) {
-      if (strlen(cmd) < 256) {
-        getwrd(pdefname,cmd, 255);
-      } else {
-        gaprnt (0,"PDEFWRITE error: name of output file is missing \n"); retcod=1; goto retrn;}
-    }
+    if ((com=nxtwrd(com)) == NULL) {
+      gaprnt (0,"PDEFWRITE error: name of output file is missing \n"); retcod=1; goto retrn;}
+    if (wrdlen(com) >= (gaint)sizeof(pdefname)) {
+      gaprnt (0,"PDEFWRITE error: name of output file is too long \n"); retcod=1; goto retrn;}
+    getwrd(pdefname,com,sizeof(pdefname)-1);
     if ((pdefid = fopen (pdefname, "w"))==NULL) { 
       gaprnt(0,"PDEFWRITE error: failed to open output file \n"); retcod=1; goto retrn;}
 
@@ -1545,6 +1631,7 @@ FILE *pdefid=NULL;
   else {
     if (pcm->impcmd) {
       savpcm = pcm;
+      gapicscript(0);
       rslt = gsfile(com,&rc,1);
       if (rc==0 && rslt!=NULL) gaprnt(2,rslt);
       if (rslt!=NULL) gree(rslt,"f195");
@@ -1559,18 +1646,25 @@ FILE *pdefid=NULL;
   }
 
 retrn:
+  if (progress) gaprogcommand(NULL);
+  gapicend(retcod,pcm);
   if (hintcom) {
-    if (retcod>0 || gahelpfailed()) gahelpafter(hintcom,pcm);   /* quit is -1 */
+    if ((retcod>0 || gahelpfailed()) && !gacut()) gahelpafter(hintcom,pcm);   /* quit is -1 */
     gree(hintcom,"hintcom");
   }
   gacmdlvl--;
-  if (gacmdlvl==0) gaundokeep(pcm);  /* Keep an undo step if we drew or cleared */
-  if (gacmdlvl==0) gaprogreset();    /* and take any progress line away */
+  if (gacmdlvl==0) {
+    i = gaundokeep(pcm);             /* Keep an undo step if we drew or cleared */
+    gaprogreset();                   /* and take any progress line away */
+    if (gacut()) gacutend(pcm,i);
+    cutpict = cutnone = 0;
+    cutfile[0] = '\0';
+  }
   if (ccc) {
     gree(ccc,"f196");
   }
   if (comhome) gree(comhome,"cmdhome");
-  if (performance) ga_perf_end(retcod,gaqsig());
+  if (performance) ga_perf_end(retcod,pcm->sig!=0);
   return (retcod);
 }
 
@@ -1606,7 +1700,7 @@ struct dbfld *fld,*nextfld;
   /* The 'basic' clean */
   pcm->pass = 0;
   for (i=0; i<10; i++) pcm->gpass[i] = 0;
-  if (!pcm->ylpflg) pcm->yllow = 0.0;
+  if (!pcm->ylpflg) pcm->ylpos = pcm->yllow = 0.0;   /* where overlays had moved the axis to */
   pcm->xexflg = 0; 
   pcm->yexflg = 0;
   pcm->shdcnt = 0;
@@ -1834,7 +1928,7 @@ struct gdmu dmu;
 gadouble *xy, *newxy, llinc;
 gadouble x,y,xlo,xhi,ylo,yhi,cs,swide,shite,ang;
  gaint i,cnt,newcnt,cflg,ipos,len,mk,wx,thk,col;
-char oper[12],chars[250];
+char oper[12],*chars;
 char *c1,*c2,*ccmd;
 size_t sz;
 #if USESHP==1
@@ -2092,7 +2186,7 @@ char shparg[4096];
     /* set the clipping region */
     gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
     /* loop over requested shapes */
-    for (i=begshp; i<=endshp; i++) {
+    for (i=begshp; i<=endshp && !gaqsig(); i++) {
       if ((shp = SHPReadObject (shpid,i))==NULL) { 
 	gaprnt(0,"SHPReadObject failed\n"); 
 	SHPClose (shpid);
@@ -2261,7 +2355,7 @@ char shparg[4096];
     /* reset the clipping area */
     gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
 
-    return(0);
+    return(gacut());
 #else
     gaprnt(0,"This build does not support drawing shapefiles\n");
     return(1);
@@ -2431,6 +2525,11 @@ char shparg[4096];
       return (1);
     }
 
+    chars = (char *)galloc(strlen(cmd)+2,"drawchars");
+    if (chars==NULL) {
+      gaprnt (0,"DRAW error: Memory allocation error\n");
+      return (1);
+    }
     cnt = 1;
     c1 = cmd;
     c2 = chars;
@@ -2505,6 +2604,7 @@ char shparg[4096];
         ipos++;
       }
     }
+    gree(chars,"drawchars");
     return (0);
   }
   gaprnt (0,"DRAW error:  Invalid operand\n");
@@ -2518,8 +2618,8 @@ gaint gaenab (char *cmd, struct gacmn *pcm) {
 gaint rc;
 char cc[256], *ch;
 
-  for (rc=0; rc<190; rc++) cc[rc] = *(cmd+rc);
-  cc[40]='\0';
+  for (rc=0; rc<40 && *(cmd+rc); rc++) cc[rc] = *(cmd+rc);
+  cc[rc]='\0';
   lowcas (cc);
   if ((ch=nxtwrd(cc)) == NULL) {
     gaprnt (0,"ENABLE error: Missing operand\n");
@@ -2539,7 +2639,7 @@ char cc[256], *ch;
   }
   cmd = nxtwrd(cmd);
   cmd = nxtwrd(cmd);
-  getwrd (cc,cmd,256);
+  getwrd (cc,cmd,255);
   /* if we ever re-use the enable command, this is where the function call will go */
   return (rc);
 }
@@ -2554,6 +2654,11 @@ void gapysavpcm(struct gacmn *pcm) {
 gaint gagsdimsize (const char *axis, const char *file, gaint *size) {
   return gadimsize(savpcm ? savpcm->pfi1 : NULL,
                    savpcm ? savpcm->pfid : NULL,axis,file,size);
+}
+
+/* Does the output of the command running go to a script's result? */
+gaint gamsgbuffered (void) {
+  return (msgflg);
 }
 
 /* Execute command on behalf of the scripting language.
@@ -2617,93 +2722,81 @@ char *mbuf, *ch;
    call gacmd.  */
 
 gaint gaexec (char *cmd, struct gacmn *pcm) {
-FILE *efile;
-gaint i,j,n,flag,iarg;
-char ename[50];
-char ccc[500],cout[500];
-char *args[10],*ptr;
-gaint rc, savflg, ret;
+FILE *efile=NULL;
+char *ename=NULL,*line=NULL,*out=NULL,*args[10],*ch,*ptr,*more;
+size_t size=0,outsize=0,need;
+gaint i,j,len,rc,savflg,ret=1;
 
-  efile = NULL;
   savflg = msgflg;
   msgflg = 0;         /* Don't buffer messages */
 
   if ((cmd=nxtwrd(cmd)) == NULL) {
     gaprnt (0,"EXEC error:  missing file name \n");
-    ret = 1;
     goto retrn;
   }
 
   /* Get file name and open file.  If we cannot open file, exit */
 
-  getwrd (ename,cmd,49);
+  len = wrdlen(cmd);
+  ename = (char *)galloc(len+4097,"execname");
+  if (ename==NULL) goto err;
+  if (!gahome(cmd,ename,len+4097)) getwrd (ename,cmd,len);
   efile = fopen(ename,"r");
   if (efile==NULL) {
     gaprnt (0,"EXEC error:  Can't open file\n");
     snprintf(pout,1255,"  File name is: %s\n",ename);
     gaprnt (0,pout);
-    ret = 1;
     goto retrn;
   }
 
   /* Locate any arguments, save pointers to them, and terminate them
-     with a null.  We modify the cmd line at this point.  */
+     with a null.  We modify the cmd line at this point.  An argument
+     with blanks in it is between two ~ */
 
-  for (i=0;i<10;i++) args[i]=NULL;
+  for (i=0; i<10; i++) args[i] = NULL;
   i = 0;
   cmd = nxtwrd(cmd);
-  while (cmd != NULL && i<10) {
+  while (cmd!=NULL && i<10) {
     args[i] = cmd;
-    ptr = cmd;
-    if (*ptr == '~') {
-      ptr++;
-      args[i] = ptr;
-      while (*ptr != '~') ptr++;
+    if (*cmd=='~' && (ptr=strchr(cmd+1,'~'))!=NULL) {
+      args[i] = cmd+1;
       cmd = nxtwrd(ptr);
-      *ptr = '\0';
     } else {
+      ptr = cmd+wrdlen(cmd);
       cmd = nxtwrd(cmd);
-      while (*ptr!=' ' && *ptr!='\0' && *ptr!='\n') ptr++;
-      *ptr = '\0';
     }
+    *ptr = '\0';
     i++;
   }
-
 
   /* Read and execute the commands in the file.  Scan each command for
      any arg tokens and replace them with the arg strings */
 
-  while ( (fgets(ccc,300,efile))!=NULL) {
-    if (*ccc=='*') continue;
-    /* Remove cr for PC/cygwin version */
-    n=strlen(ccc);
-    if ( n > 1 ) {
-      if ((gaint)ccc[n-2] == 13) ccc[n-2] = ' ';
+  while (!gaqsig() && (len=gagetline(efile,&line,&size))>=0) {
+    if (*line=='*') continue;
+    if (len>0 && line[len-1]=='\r') line[len-1] = '\0';
+    need = 2;
+    for (ch=line; *ch; ch++) {
+      if (*ch=='&' && *(ch+1)>='0' && *(ch+1)<='9' && args[*(ch+1)-'0']) need += strlen(args[*(++ch)-'0']);
+      else need++;
     }
-    i = 0; j = 0;
-    while (ccc[i]!='\n') {
-      flag = 1;
-      if (ccc[i] == '&' && ccc[i+1]>='0' && ccc[i+1]<='9') {
-        iarg = (gaint)(ccc[i+1]) - 48;
-        ptr = args[iarg];
-        if (ptr!=NULL) {
-          while (*ptr!='\0') {
-            cout[j] = *ptr;
-            j++; ptr++;
-          }
-          i+=2;
-          flag = 0;
-        }
-      }
-      if (flag) {
-        cout[j] = ccc[i];
-        i++; j++;
-      }
+    if (need>outsize) {
+      more = (char *)realloc(out,need+200);
+      if (more==NULL) goto err;
+      out = more;
+      outsize = need+200;
     }
-    cout[j] = ccc[i];
-    cout[j+1] = '\0';
-    gaprnt (0,cout);
-    rc = gacmd(cout,pcm,1);
+    j = 0;
+    for (ch=line; *ch; ch++) {
+      if (*ch=='&' && *(ch+1)>='0' && *(ch+1)<='9' && args[*(ch+1)-'0']) {
+        for (ptr=args[*(++ch)-'0']; *ptr; ptr++) out[j++] = *ptr;
+      }
+      else out[j++] = *ch;
+    }
+    out[j++] = '\n';
+    out[j] = '\0';
+    gaprnt (0,out);
+    rc = gacmd(out,pcm,1);
     if (rc) {
       snprintf(pout,1255,"EXEC error:  error in %s.  EXEC stopped.\n",ename);
       gaprnt (0,pout);
@@ -2714,9 +2807,16 @@ gaint rc, savflg, ret;
   snprintf(pout,1255,"EOF EXECuting %s \n",ename);
   gaprnt (0,pout);
   ret = 0;
+  goto retrn;
+
+err:
+  gaprnt (0,"EXEC error:  Memory allocation error\n");
 
 retrn:
   if (efile) fclose(efile);
+  if (ename) gree(ename,"execname");
+  free(line);
+  free(out);
   msgflg = savflg;
   return (ret);
 }
@@ -2964,10 +3064,13 @@ static gaint gadef_run (char *, struct gacmn *, gaint);
 
 /* define, with its progress shown while it runs */
 gaint gadef (char *cmd, struct gacmn *pcm, gaint impf) {
-gaint lv, rc;
+gaint lv, rc, lf;
   ga_perf_start(GA_PERF_EVAL);
   lv = gaprogbeg("define", 0);
+  lf = pcm->loopflg;            /* DEFINE does its own looping */
+  pcm->loopflg = 0;
   rc = gadef_run(cmd, pcm, impf);
+  pcm->loopflg = lf;
   gaprogend(lv);
   ga_perf_stop(GA_PERF_EVAL);
   return (rc);
@@ -3538,7 +3641,7 @@ gaint ncid=0, rc, error, n_atts, n_gatts;
 gaint sdid=0;
 //ams #endif
 #if USEHDF5 == 1
-gaint h5id=-999;
+gah5id h5id=-999;
 hid_t fid=0;
 #endif
 #if USESHP==1
@@ -3557,6 +3660,7 @@ gadouble minvals[4], maxvals[4],dval;
     gaprnt (2,"  q attr     Returns global and variable attributes for an open file\n");
     gaprnt (2,"  q cache    Returns netcdf4/hdf5 cache size for a particular file \n");
     gaprnt (2,"  q cachesf  Returns global cache scale factor\n");
+    gaprnt (2,"  q commands Returns the fewest commands that draw the picture on the screen\n");
     gaprnt (2,"  q config   Returns GrADS configuration information\n");
     gaprnt (2,"  q ctlinfo  Returns contents of data descriptor file\n");
     gaprnt (2,"  q contours Returns colors and levels of line contours\n");
@@ -3623,6 +3727,9 @@ gadouble minvals[4], maxvals[4],dval;
                "Undo is on: %i step%s can be undone (up to %i kept), %i meta buffer words used by the current plot\n",
                j,j==1?"":"s",i,cnt);
     gaprnt(2,pout);
+  }
+  else if (cmpwrd(arg,"commands")) {
+    return (gapicquery(nxtwrd(arg),pcm));
   }
   else if (cmpwrd(arg,"performance")) {
     if (nxtwrd(arg)) {
@@ -4837,7 +4944,7 @@ gadouble minvals[4], maxvals[4],dval;
   }
 
   else if (cmpwrd(arg,"gxout")) {
-    snprintf(pout,1255,"General = %s\n",gxout0D[pcm->gout1]);
+    snprintf(pout,1255,"General = %s\n",gxout0D[pcm->gout0>=0 && pcm->gout0<3 ? pcm->gout0 : 0]);
     gaprnt(2,pout);
     snprintf(pout,1255,"1D Graphic, 1 expr = %s\n",gxout1D[pcm->gout1]);
     gaprnt(2,pout);
@@ -4950,7 +5057,14 @@ gadouble minvals[4], maxvals[4],dval;
     if ((arg = nxtwrd (arg)) != NULL) {
       if (cmpwrd(arg,"nowait")) i = 0;
     }
-    dsubs->gxdbtn (i, &x, &y, &i, &etype, info, rinfo);
+    /* what a display without a mouse, or in batch mode, leaves alone */
+    j = i;
+    x = y = -999.9;
+    i = etype = -1;
+    memset (info,0,sizeof(info));
+    memset (rinfo,0,sizeof(rinfo));
+    dsubs->gxdbtn (j, &x, &y, &i, &etype, info, rinfo);
+    if (j && gaqsig()) return (1);           /* Ctrl-C instead of a click */
     if (etype<1) {
       snprintf(pout,1255,"Position = %g %g %i %i\n",
 	       x,y,i,etype);
@@ -5288,7 +5402,7 @@ gadouble minvals[4], maxvals[4],dval;
 	tfile = gafndt(pfi->name, &tdefi, &tdefi, pfi->abvals[3], pfi->pchsub1, pfi->ens1,1,1,&flag);
 	fid = H5Fopen(tfile,H5F_ACC_RDONLY, H5P_DEFAULT);
 	if (fid>0) {
-	  h5id = (gaint)fid;
+	  h5id = (gah5id)fid;
 	  closethisfilelater=1;
 	} else {
 	  for (i=2; i<=pfi->dnum[3]; i++) {
@@ -5300,7 +5414,7 @@ gadouble minvals[4], maxvals[4],dval;
 	      tfile = tfile2;
 	      fid = H5Fopen(tfile2,H5F_ACC_RDONLY, H5P_DEFAULT); 
 	      if (fid>0) {
-		h5id = (gaint)fid;
+		h5id = (gah5id)fid;
 		closethisfilelater=1;
 		break;
 	      }
@@ -5529,8 +5643,8 @@ struct gafile *pfi;
 gadouble (*conv) (gadouble *, gadouble) = NULL;
 gadouble *vals,v;
 gadouble xl,yl,s1,s2;
-gaint llen, rcode, labsv;
-gaint l,l1,l2,vcnt,i,lflg,ldim,rc;
+gaint llen, rcode, labsv, aflgsv, aflg2sv;
+gaint l,l1,l2,vcnt,i,lflg,ldim,rc,gen;
 char lab[30];
 static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
 
@@ -5624,6 +5738,8 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
     gxfrme (2);
     pcm->pass = 0;
     labsv = pcm->clab;
+    aflgsv = pcm->aflag;
+    aflg2sv = pcm->aflag2;
     /* The last sampled frame may precede the requested upper endpoint.
        Use it for labels too, and avoid an overflowing final increment. */
     if (l1<=l2) l2=(gaint)((int64_t)l1+((int64_t)l2-l1)/pcm->loopincr*pcm->loopincr);
@@ -5637,12 +5753,24 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
         pst->dmax[ldim] = pst->dmin[ldim];
       }
       rc = gapars(cmd, pst, pcm);
-      if (rc) goto retrn;
-      pcm->clab = 0;
-      if (l==l2) pcm->clab = labsv;
-      ga_perf_start(GA_PERF_PLOT);
-      gaplot (pcm);
-      ga_perf_stop(GA_PERF_PLOT);
+      if (rc && (l==l1 || !gacut())) {  /* What the frames before it changed goes back */
+        pcm->clab = labsv;
+        pcm->aflag = aflgsv;
+        pcm->aflag2 = aflg2sv;
+        goto retrn;
+      }
+      if (rc==0) {
+        pcm->clab = 0;
+        if (l==l2) pcm->clab = labsv;
+        ga_perf_start(GA_PERF_PLOT);
+        gaplot (pcm);
+        ga_perf_stop(GA_PERF_PLOT);
+      }
+      if (gacut()) {                    /* Ctrl-C: the last complete frame stays */
+        gxfrmdrop ();
+        gagrel (pcm);
+        break;
+      }
       if (ldim==3) {
 	snprintf(lab,29,"%i:%i:%i:%i",pst->tmin.yr,pst->tmin.mo,pst->tmin.dy,pst->tmin.hr);
       }
@@ -5664,6 +5792,7 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
       if (l==l2) break;
       l+=pcm->loopincr;
     }
+    pcm->clab = labsv;
     pcm->dbflg = 0;
     pcm->pass = 0;
     pcm->ccolor = -9;
@@ -5691,9 +5820,19 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
   }
   canvas.changed = 0;
   gree(pst,"f103");
+  if (gacut()) {
+    if (!lflg && !pcm->dbflg) {
+      if (gxhdrawn(&gen)) cutpict = 1;
+      else if (gacmdlvl==1) cutnone = 1;
+    }
+    return (1);
+  }
   return (0);
 
 retrn:
+  /* The automatic colour and mark were not used; the next one gets its own */
+  pcm->ccolor = canvasstyle.ccolor;
+  pcm->cmark = canvasstyle.cmark;
   gree(pst,"f104");
   return(1);
 
@@ -5881,6 +6020,21 @@ static gaint gasetdimvalue (char *cmd, struct gafile *pfi, gaint axis,
   /* Match existing single-index SET rounding, including halfway cases. */
   *value=floor(result+0.5);
   return 0;
+}
+
+/* The number format in a SET command, checked (ganumfmt): to the end of the
+   command, or of its first word */
+
+static char *numset (const char *fmt, gaint word) {
+char *copy;
+size_t len;
+  len = strcspn(fmt,word ? " \n" : "\n");
+  copy = ganumfmt (fmt,len,0);
+  if (copy==NULL) {
+    snprintf (pout,1255,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)len,fmt);
+    gaprnt (0,pout);
+  }
+  return (copy);
 }
 
 gaint gaset (char *cmd, char *com, struct gacmn *pcm) {
@@ -6663,7 +6817,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     i2 = cmd - cmd1;
     for (i1=0; i1<itt; i1++) *(ch+i1) = *(com+i1+i2);
     /* check if user already put ".kml" onto the filename */
-    if (*(ch+itt-4)=='.' &&  *(ch+itt-3)=='k' &&  *(ch+itt-2)=='m' &&  *(ch+itt-1)=='l') {
+    if (itt>=4 && *(ch+itt-4)=='.' &&  *(ch+itt-3)=='k' &&  *(ch+itt-2)=='m' &&  *(ch+itt-1)=='l') {
       *(ch+itt)='\0';      /* make sure it is null-terminated */
       itt = itt-4;         /* shorten the length in case we need the file root for TIFF image */
     }
@@ -6736,7 +6890,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     i2 = cmd - cmd1;
     for (i1=0; i1<itt; i1++) *(ch+i1) = *(com+i1+i2);
     /* check if user already put ".tif" onto the filename */
-    if (*(ch+itt-4)=='.' &&  *(ch+itt-3)=='t' &&  *(ch+itt-2)=='i' &&  *(ch+itt-1)=='f') {
+    if (itt>=4 && *(ch+itt-4)=='.' &&  *(ch+itt-3)=='t' &&  *(ch+itt-2)=='i' &&  *(ch+itt-1)=='f') {
       *(ch+itt)='\0';      /* make sure it is null-terminated */
     }
     else {
@@ -7257,24 +7411,12 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     else {
       com = nxtwrd(com);
       com = nxtwrd(com);
-      num = 0;
-      while(*(com+num)!='\0' && *(com+num)!='\n') num++;
+      ch = numset(com,0);
+      if (ch==NULL) goto err;
       if (strng) gree(strng,"f232");
-      sz = num+2;
-      strng = (char *)galloc(sz,"clab1");
-      if (strng==NULL) {
-        gaprnt(0,"Memory Allocation Error: Set ?LAB\n");
-        goto err;
-      }
-      num = 0;
-      while(*(com+num)!='\0' && *(com+num)!='\n') {
-        *(strng+num) = *(com+num);
-        num++;
-      }
-      *(strng+num) = '\0';
-      gaprnt (2,"Substitution string is: ");
-      gaprnt (2,strng);
-      gaprnt (2,"\n");
+      strng = ch;
+      snprintf (pout,1255,"Substitution string is: %.*s\n",(gaint)strcspn(com,"\n"),com);
+      gaprnt (2,pout);
     }
     if (kwrd==32) {pcm->clstr=strng; pcm->clab=i1;}
     if (kwrd==73) {pcm->xlstr=strng; pcm->xlab=i1;}
@@ -7285,21 +7427,9 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     com = nxtwrd(com);
     com = nxtwrd(com);
-    num = 0;
-    while(*(com+num)!='\0' && *(com+num)!='\n' && *(com+num)!=' ') num++;
+    strng = numset(com,1);
+    if (strng==NULL) goto err;
     if (pcm->prstr) gree(pcm->prstr,"f233");
-    sz = num+2;
-    strng = (char *)galloc(sz,"prnopts");
-    if (strng==NULL) {
-      gaprnt(0,"Memory Allocation Error: Set PRNOPTS\n");
-      goto err;
-    }
-    num = 0;
-    while(*(com+num)!='\0' && *(com+num)!='\n' && *(com+num)!=' ') {
-      *(strng+num) = *(com+num);
-      num++;
-    }
-    *(strng+num) = '\0';
     pcm->prstr = strng;
     if ((cmd = nxtwrd (cmd)) != NULL) {
       if (intprs(cmd,&itt) == NULL ) goto err;
@@ -8085,11 +8215,11 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     /* get the first ensemble name */
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     num = 1;
-    getwrd(ename1,cmd,16);
+    getwrd(ename1,cmd,15);
     /* get the second ensemble name */
     if ((cmd = nxtwrd (cmd)) != NULL) {
       num = 2;
-      getwrd(ename2,cmd,16);
+      getwrd(ename2,cmd,15);
       if (strcmp(ename1,ename2) == 0) num=1;
     }
     ens = pfi->ens1;
@@ -8457,6 +8587,7 @@ gaint  gaopen (char *name, struct gacmn *pcm) {
 struct gafile *pfi, *pfio;
 gaint rc;
 
+  gaopnotes (NULL);
   pfi = getpfi();
   if (pfi==NULL) {
     gaprnt (0,"Memory Allocation Error: On File Open\n");
@@ -8597,7 +8728,8 @@ gaint rc;
       gaprnt (1," Updated documentation is at http://cola.gmu.edu/grads/gadoc/pdef.html\n");
     }
   }
-  
+  gaopnotes (pfi);
+
   return (0);
 }
 
@@ -8713,9 +8845,49 @@ err:
 }
 
 
+/* Remarks about a file while it is being opened. Scripts take the number of
+   the file from the second line that OPEN or SDFOPEN prints, and the ranges
+   from the lines after it, so that these come last. */
+
+static char opnotes[2048];
+
+void gaopnote (const char *text) {
+size_t len=strlen(opnotes);
+  if (len+strlen(text)<sizeof(opnotes)) strcpy(opnotes+len,text);
+}
+
+/* Print the remarks for a file that is open now, or drop them (NULL). */
+
+void gaopnotes (struct gafile *pfi) {
+char *line,*end;
+gadouble lo,hi,step;
+
+  if (pfi!=NULL && pfi->type==1 && pfi->dnum[1]>1) {
+    lo = pfi->gr2ab[1](pfi->grvals[1],1.0);
+    hi = pfi->gr2ab[1](pfi->grvals[1],(gadouble)pfi->dnum[1]);
+    step = hi-pfi->gr2ab[1](pfi->grvals[1],pfi->dnum[1]-1.0);
+    if (lo<-90.0-step || hi>90.0+step) {
+      snprintf(pout,1255,"Warning: latitude goes from %g to %g in this file. Averages and sums over Y (ave, mean,\n",lo,hi);
+      gaopnote (pout);
+      gaopnote ("  sum, aave, amean, asum, atot) leave out what lies beyond 90 degrees. Coordinates in metres\n"
+                "  can be written as degrees of GrADS's sphere: 1000 m are 0.00899463 degrees.\n");
+    }
+  }
+  if (pfi!=NULL) {
+    for (line=opnotes; *line; line=end) {
+      end = strchr(line,'\n');
+      end = end==NULL ? line+strlen(line) : end+1;
+      snprintf(pout,1255,"%.*s",(int)(end-line),line);
+      gaprnt (strncmp(line,"Warning",7)==0 || line[0]==' ' ? 1 : 2,pout);
+    }
+  }
+  opnotes[0] = '\0';
+}
+
 void gaprnt (gaint level, char *msg) {
 gaint len;
 
+  if (level<2 && gacut()) return;      /* not an error: Ctrl-C stopped it (gacutend) */
   if (msgflg) {
     len = 0;
     while (*(msg+len)) len++;
@@ -8836,7 +9008,10 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   gaint retcod=0;     /* return code */
   gaint verbose=1;    /* Give feetback */
   gaint readhis=0;    /* Read history */
+  gaint again;        /* repeat, not history */
+  char *line;         /* a command to repeat */
 
+  again = !(cmpwrd("history",cmd) || cmpwrd("his",cmd));
   is=1;
   ie=history_length;
   com=nxtwrd(com);
@@ -8889,12 +9064,31 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   }
   if(is>ie) {i=is;is=ie;ie=i;}
   if (ie>history_length) ie=history_length;
-  for (i=1;i<=in;i++) com=nxtwrd(com);
+  if (again && ie==history_length) ie--;        /* not the command that says repeat */
+  if (is<1) is=1;
+  if (in>0 && is>ie) {                          /* such as repeat 12 as the third command */
+    i = again ? history_length-1 : history_length;
+    if (i<1) snprintf(pout,1255,"%s Error: There are no commands yet \n",again ? "Repeat" : "History");
+    else snprintf(pout,1255,"%s Error: No such command; they are numbered from 1 to %i \n",
+                  again ? "Repeat" : "History",i);
+    gaprnt (0,pout);
+    return (1);
+  }
+  for (i=1;i<=in && com;i++) com=nxtwrd(com);
+  if (com && again) {
+    gaprnt (0,"Repeat Error: Expected the numbers of commands, as history lists them \n");
+    return (1);
+  }
   if(com){
    if(verbose) printf("Writing command history to file '%s'.\n",com);
     fileout=1;
     logfile=strtok(com," ");
     logid=fopen(logfile,"a");
+    if (logid==NULL) {
+      snprintf(pout,1255,"History Error: Unable to write to file %s \n",logfile);
+      gaprnt (0,pout);
+      return (1);
+    }
     /* write only commands from current session to file */
     if(in==0) is=history_search_pos("quit # (End of session: ", -1,history_length)+2;
     if(in<2) ie=history_length-1;
@@ -8910,7 +9104,8 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   } else
     logid=stdout;
   his_cmd=history_list();
-  if (cmpwrd("history",cmd) || cmpwrd("his",cmd) ) {
+  if (his_cmd==NULL) ie=0;
+  if (!again) {
     /* print history */
     if (pformat==1) 
       for(i=is;i<=ie;i++) 
@@ -8927,23 +9122,25 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
     if (fileout) fclose(logid);
   } else {
     /* repeat history commands */
-    if(ie==history_length) ie--;
     if(is==ie) {
       printf("  %s\n",his_cmd[is-1]->line);
     }
-    else {
+    else if (is<ie) {
       printf("  Repeating commands\n    [%d] \"%s\" ...\n    [%d] \"%s\"\n",
 	   is, his_cmd[is-1]->line, ie,his_cmd[ie-1]->line);
     }
-    for(i=is;i<=ie;i++) {
+    for(i=is;i<=ie && !gaqsig();i++) {
       if (cmpwrdl(his_cmd[i-1]->line, "his") || 
            cmpwrdl(his_cmd[i-1]->line, "history") || 
            cmpwrdl(his_cmd[i-1]->line, "r") || 
            cmpwrdl(his_cmd[i-1]->line,"repeat" ) ) {
-	printf(" [%d] \"%s\" not repeated.\n",i,his_cmd[is-1]->line);
+	printf(" [%d] \"%s\" not repeated.\n",i,his_cmd[i-1]->line);
 	continue; /* skip repeat commands */
       }
-      retcod = gacmd(his_cmd[i-1]->line,pcm,1);
+      line = strdup(his_cmd[i-1]->line);     /* the history keeps its own, unchanged */
+      if (line==NULL) return (1);
+      retcod = gacmd(line,pcm,1);
+      free (line);
       if (retcod) {
 	++nerror;
 	snprintf(pout,1255,"  Repeat:  Error in command [%d] \"%s\".\n",i,his_cmd[i-1]->line);
@@ -9447,7 +9644,7 @@ char *filename={"grads.sdfwrite.nc"};
     /* copy undef values into rbuf array where mask is 0 */
     for (pos=0; pos<nelems; pos++) if (*(pfi->ubuf+pos)==0) *(pfi->rbuf+pos) = pcm->undef;
     /* write the grid of doubles */
-    rc = nc_put_vara_double(pcm->ncwid, varid, start, count, pfi->rbuf);
+    rc = gancsect(pcm->ncwid, varid, nvdims, start, count, pfi->rbuf, 'w');
     if (rc) {
       gaprnt(0,"ncwrite error from nc_put_vara_double: \n ");
       handle_error(rc);
@@ -9469,7 +9666,7 @@ char *filename={"grads.sdfwrite.nc"};
 	*(flbuf+pos) = flundef;
     }
     /* write out the grid of floats */
-    rc = nc_put_vara_float(pcm->ncwid, varid, start, count, flbuf);
+    rc = gancsect(pcm->ncwid, varid, nvdims, start, count, flbuf, 'f');
     if (rc) {
       gaprnt(0,"ncwrite error from nc_put_vara_float: \n ");
       handle_error(rc);
@@ -9482,6 +9679,7 @@ char *filename={"grads.sdfwrite.nc"};
   /* Close the file. */
   if (chunksize) gree(chunksize,"f335");
   rc = nc_close(pcm->ncwid);
+  pcm->ncwid = -999;
   if (pcm->sdfwname) 
     snprintf(pout,1255,"Wrote variable %s to %s\n",name,pcm->sdfwname);
   else 
@@ -9493,7 +9691,10 @@ char *filename={"grads.sdfwrite.nc"};
 
  err:
   if (chunksize) gree(chunksize,"f335");
-  if (pcm->ncwid != -999) nc_close(pcm->ncwid);
+  if (pcm->ncwid != -999) {
+    nc_close(pcm->ncwid);
+    if (gacut()) gacutfile(filename,1);
+  }
   pcm->ncwid = -999; 
   return 1;
 #endif
@@ -9654,7 +9855,7 @@ struct dbfld *parsedbfld (char *ch) {
     goto err;
   } 
   len = 0;
-  while (*(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t' && *(ch+len)!='\0') len++;
+  while (*(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t' && *(ch+len)!='\0' && len<511) len++;
   for (jj=0; jj<len; jj++) fldtype[jj] = *(ch+jj);
   fldtype[len] = '\0';
   
@@ -9676,7 +9877,7 @@ struct dbfld *parsedbfld (char *ch) {
     gaprnt (2,"Warning: Missing attribute value \n"); 
     goto err;
   } 
-  getstr (fldvalue, ch, 512);
+  getstr (fldvalue, ch, 511);
   /* Get length of field value */  
   len=strlen(fldvalue);
 

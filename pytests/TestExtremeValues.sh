@@ -117,6 +117,30 @@ grep -q '^Cmin, cmax, cint = 2.3e-13 2.65e-13 5e-15$' <<< "$output" ||
 levels="$(grep '^Result value' <<< "$output" | awk '{print $4}' | sort -u | wc -l)"
 (( levels == 1 )) || fail 'fndlvl found another level for the field at 1e-10' "$output"
 
+# A field that is one value throughout keeps the range GrADS always gave it,
+# 5 to either side in steps of 1, while a label can show it (below 1e6); one
+# without values (1e20 in this file) keeps it at any size. A missing value at
+# a single point is printed as missing.
+output="$(run_grads gxdummy <<GRADS_COMMANDS
+open $model_ctl
+set gxout stat
+d const(ta,2800)
+d const(ta,1e20)
+d maskout(ta,-1)
+set x 10
+set y 30
+d maskout(ta,-1)
+quit
+GRADS_COMMANDS
+)"
+expected='Cmin, cmax, cint = 2795 2805 1
+Cmin, cmax, cint = 9.9e+19 1.01e+20 2e+17
+Cmin, cmax, cint = 1e+20 1e+20 1'
+[[ "$(grep '^Cmin' <<< "$output")" == "$expected" ]] ||
+  fail 'the range of a constant field changed' "$output"
+[[ "$(grep '^Min, Max' <<< "$output" | tail -1)" == 'Min, Max = -9.99e+08 -9.99e+08' ]] ||
+  fail 'gxout stat gave a missing value a number' "$output"
+
 if ! have_plugin libgxpCairo || ! command -v python3 > /dev/null 2>&1; then
   printf 'SKIP: the rendered checks need the Cairo printing plug-in and python3\n'
   printf 'Extreme value checks passed (no rendering)\n'

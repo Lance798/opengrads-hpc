@@ -119,6 +119,11 @@ OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestNetCDFTimeWorker
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestProgress.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestAxisScale.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestExtremeValues.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestScriptLanguage.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestFunctionResults.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPlotDetails.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPictureCommands.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestInterrupt.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTermDisplay.sh"
 
 "$repo_root/release/package-linux.sh" \

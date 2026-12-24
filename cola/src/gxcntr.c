@@ -188,7 +188,7 @@ for (i=ib;i<ie;i++) {                  /* Loop through the last row  */
    The X,Y coord pairs will be put in the floating point buffer,
    starting from the middle of the buffer.                           */
 
-for (j=jb;j<je;j++){                   /* Loop through the rows      */
+for (j=jb;j<je && !gaqsig();j++){      /* Loop through the rows      */
   l1=lwk+iw*j+ib; l2=l1+iw*jw;         /* Pointers to flags          */
   for (i=ib;i<ie;i++){                 /* Loop through a row         */
     if (*l1) {                         /* Do we got one?             */
@@ -211,7 +211,7 @@ for (j=jb;j<je;j++){                   /* Loop through the rows      */
 
 l1 = lwk+iw*je+ie-1;                   /* Upper right corner flags   */
 l2 = lwk+iw*jw+iw*(je-1)+ie;
-if (*l1 && *l2) {
+if (*l1 && *l2 && !gaqsig()) {
   gxcflw (ie,je-1,4,2);                /* Follow it one way */
   xystrt = fwk + fwkmid;               /* Terminate other direction */
   rc = gxcspl(0,pcntr);                /* Output it */
@@ -785,13 +785,29 @@ gaint i,lablen,colr,bcol,fcol;
  gxlabn=0;
 }
 
+/* Release the contour lines that are buffered */
+
+void gxclfree (void) {
+struct gxclbuf *pclbuf,*p2;
+
+ pclbuf = clbufanch;
+ while (pclbuf) {
+   p2 = pclbuf->fpclbuf;
+   if (pclbuf->lxy) gree (pclbuf->lxy,"c5");
+   gree (pclbuf,"c6");
+   pclbuf = p2;
+ }
+ clbufanch = NULL;
+ clbuflast = NULL;
+}
+
 /* When label masking is in use, this routine is called to plot all the 
    contour lines after the contour labels have been plotted and their masking
    regions set.  Thus the contour lines drawn will not overlay the labels.  */
 
 void gxpclin (void) {
 gaint i,rc;
-struct gxclbuf *pclbuf, *p2;
+struct gxclbuf *pclbuf;
 struct gxcntr lcntr;
 
  /* Set up gxcntr struct appropriately -- most values are dummy */
@@ -809,7 +825,7 @@ struct gxcntr lcntr;
  
  pclbuf = clbufanch;
  while (pclbuf) { 
-   if (pclbuf->lxy) {
+   if (pclbuf->lxy && !gaqsig()) {
      xystrt = fwk+2;  
      xyend = xystrt + 2*(pclbuf->len-1);
      for (i=0; i<2*pclbuf->len; i++) *(xystrt+i) = *(pclbuf->lxy+i); 
@@ -821,15 +837,7 @@ struct gxcntr lcntr;
    }
    pclbuf = pclbuf->fpclbuf;
  }
- pclbuf = clbufanch;
- while (pclbuf) {
-   p2 = pclbuf->fpclbuf;
-   if (pclbuf->lxy) gree (pclbuf->lxy,"c5");
-   gree (pclbuf,"c6");
-   pclbuf = p2;
- }
- clbufanch = NULL;
- clbuflast = NULL;
+ gxclfree();
  return;
 }
 
@@ -846,7 +854,7 @@ struct gxcntr lcntr;
 gaint gxshplin (SHPHandle sfid, DBFHandle dbfid, struct dbfld *dbanch) {
 gaint i,rc,ival;
 struct dbfld *fld;
-struct gxclbuf *pclbuf=NULL, *p2;
+struct gxclbuf *pclbuf=NULL;
 gaint shpid,*pstart=NULL,nParts,nFields;
 SHPObject *shp;
 gadouble x,y,*lons=NULL,*lats=NULL,*vals=NULL,lon,lat,val,dval;
@@ -862,7 +870,7 @@ gadouble x,y,*lons=NULL,*lats=NULL,*vals=NULL,lon,lat,val,dval;
    rc = -1; 
    goto cleanup;
  }
- while (pclbuf) { 
+ while (pclbuf && !gaqsig()) { 
    if (pclbuf->lxy) {
      /* allocate memory for lons and lats of the vertices in contour line */
      if ((lons = (gadouble*)galloc (pclbuf->len*sizeof(gadouble),"shplons"))==NULL) {
@@ -935,16 +943,7 @@ gadouble x,y,*lons=NULL,*lats=NULL,*vals=NULL,lon,lat,val,dval;
  if (lats) gree (lats,"c8");
  if (vals) gree (vals,"c8");
  if (pstart) gree (pstart,"c9");
- /* release the memory in the contour buffer */
- pclbuf = clbufanch;
- while (pclbuf) {
-   p2 = pclbuf->fpclbuf;
-   if (pclbuf->lxy) gree (pclbuf->lxy,"c5");
-   gree (pclbuf,"c6");
-   pclbuf = p2;
- }
- clbufanch = NULL;
- clbuflast = NULL;
+ gxclfree();     /* release the memory in the contour buffer */
  return (rc);
 }
 #endif
@@ -958,13 +957,13 @@ gadouble x,y,*lons=NULL,*lats=NULL,*vals=NULL,lon,lat,val,dval;
    Returns -1 on error, otherwise the number of contours written. 
 */
 gaint gxclvert (FILE *kmlfp)  {
-struct gxclbuf *pclbuf,*p2;
+struct gxclbuf *pclbuf;
  gadouble lon,lat,x,y;  
  gaint i,j,c,err;
  err=0;
  c=0;
  pclbuf = clbufanch;
- while (pclbuf) { 
+ while (pclbuf && !gaqsig()) { 
    if (pclbuf->lxy) {
      /* write out headers for each contour */
      snprintf(pout,511,"    <Placemark>\n");
@@ -1007,16 +1006,7 @@ struct gxclbuf *pclbuf,*p2;
    pclbuf = pclbuf->fpclbuf;
  }
  cleanup:
- /* release the memory in the contour buffer */
- pclbuf = clbufanch;
- while (pclbuf) {
-   p2 = pclbuf->fpclbuf;
-   if (pclbuf->lxy) gree (pclbuf->lxy,"c5");
-   gree (pclbuf,"c6");
-   pclbuf = p2;
- }
- clbufanch = NULL;
- clbuflast = NULL;
+ gxclfree();     /* release the memory in the contour buffer */
  if (err) return (-1);
  else return (c);
 }

@@ -23,7 +23,7 @@ void gxdend () {}
 void gxdfil (gadouble *a, gaint b) {}
 void gxdfrm (int a) {}
 void gxdgeo (char *a) {}
-void gxdgcoord (gadouble a, gadouble b, gaint *c, gaint *d) {}
+void gxdgcoord (gadouble a, gadouble b, gaint *c, gaint *d) { *c = -999; *d = -999; }
 void gxdimg (gaint *a, gaint b, gaint c, gaint d, gaint e) {}
 char* gxdlg (struct gdlg *a) {return NULL;}
 void gxdmov (gadouble a, gadouble b) {}

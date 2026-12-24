@@ -148,7 +148,7 @@ gaint k;
   /* Loop through the shade levels and set the color.  Skip the level
      if the color is less than zero.  */
 
-  for (k=0; k<lvs; k++) {
+  for (k=0; k<lvs && !gaqsig(); k++) {
     if (*(clrs+k) < 0) continue;
     gindex = k;
     clev1 = *(vs+k);
@@ -161,6 +161,7 @@ gaint k;
     blev = clev1; alev = clev2;
     if (bug) printf ("clevs %g %g\n",clev1,clev2);
     s2flags (r, u, is, js, clev1, clev2);
+    if (gaqsig()) break;                 /* Ctrl-C: they may not all be set */
     s2poly (r, is, js, clev1, clev2); 
     if (bug) s2debug(); 
   }
@@ -198,7 +199,7 @@ gaint i,k,ig,jg,ijg;
 
     /*  Loop through all the grid boxes.  Skip box if any missing values */ 
 
-    for (jg=0; jg<js-1; jg++) {
+    for (jg=0; jg<js-1 && !gaqsig(); jg++) {
       for (ig=0; ig<is-1; ig++) {
         ijg = jg*is+ig;
         if ( *(u+ijg)==0 || *(u+ijg+1)==0 ||
@@ -349,7 +350,7 @@ void s2flags (gadouble *r, char *u, gaint is, gaint js, gadouble c1, gadouble c2
 gaint ig,jg,ijg,flag,jj;
 gadouble v1,v2,v3,v4;
 
-  for (jg=0; jg<js; jg++) {
+  for (jg=0; jg<js && !gaqsig(); jg++) {
     ijg=jg*is;
     for (ig=0; ig<is; ig++) {
       *(pflg+ijg) = 0;
@@ -359,7 +360,7 @@ gadouble v1,v2,v3,v4;
       ijg++;
     }
   }
-  for (jg=0; jg<js-1; jg++) {
+  for (jg=0; jg<js-1 && !gaqsig(); jg++) {
     ijg=jg*is;
     for (ig=0; ig<is-1; ig++) {
 
@@ -445,7 +446,7 @@ gadouble v1,v2,v3,v4;
      side flag "next" to it does not, then the intersect is also a 
      boundary.  Indicate this with a +10.  */
 
-  for (jg=0; jg<js-1; jg++) { 
+  for (jg=0; jg<js-1 && !gaqsig(); jg++) { 
     ijg=jg*is;      
     for (ig=0; ig<is-1; ig++) {
       if ( *(s1flg+ijg)>0 && *(s1flg+ijg)<7 ) { 
@@ -471,7 +472,7 @@ gadouble v1,v2,v3,v4;
   /* Determine some needed internal boundaries.  Set flag to +10 for these.
      Be careful not to change existing boundary values. */
 
-  for (jg=0; jg<js-1; jg++) { 
+  for (jg=0; jg<js-1 && !gaqsig(); jg++) { 
     flag = 0;
     ijg=jg*is+1;      
     for (ig=1; ig<is-1; ig++) {
@@ -497,7 +498,7 @@ gadouble v1,v2,v3,v4;
 
   /* Handle any holes resulting from missing data */
 
-  for (jg=1; jg<js-1; jg++) { 
+  for (jg=1; jg<js-1 && !gaqsig(); jg++) { 
     ijg=jg*is+1;      
     for (ig=1; ig<is-1; ig++) {
       if ( ( *(pflg+ijg) && *(s4flg+ijg-1)>9 && *(s4flg+ijg)<10
@@ -541,7 +542,7 @@ gaint ig,jg,ijg,rc;
 
   /* Loop thru grid boxes to find unused polygon edges.  */
 
-  for (jg=0; jg<js-1; jg++) {
+  for (jg=0; jg<js-1 && !gaqsig(); jg++) {
     ijg=jg*is;
     for (ig=0; ig<is-1; ig++) {
       rc = 0;
@@ -1539,7 +1540,7 @@ gadouble x,y,*lons=NULL,*lats=NULL,*vals=NULL,lon,lat,val,dval;
    rc = -1; 
    goto cleanup;
  }
- while (pbuf) { 
+ while (pbuf && !gaqsig()) { 
    if (pbuf->xy) {
      /* allocate memory for lons and lats of the vertices in polygon */
      if ((lons = (gadouble*)galloc (pbuf->len*sizeof(gadouble),"shplons"))==NULL) {
@@ -1647,7 +1648,7 @@ gaint i,j,c,err;
    err = 1; 
    goto cleanup;
  }
- while (pbuf) { 
+ while (pbuf && !gaqsig()) { 
    if (pbuf->xy) {
      /* write out headers for each polygon */
      snprintf(pout,511,"    <Placemark>\n");

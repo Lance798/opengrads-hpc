@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <math.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
@@ -278,6 +279,10 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
           gahelpnote(2,name);
           goto err;                        /*    And return           */
         }                                  /*   Is ok                 */
+        if (pos-pfc->buff>=GAFBUFF-2 || pfc->argnum>=GAFARGS-1) {
+          gaprnt (0,"Syntax Error:  Too many or too long function arguments\n");
+          goto err;
+        }
         *pos = *ch;                        /*   Move to output buffer */
         if (*ch=='(') pdeep++;             /*   Track paren nesting   */
         else if (*ch==')') pdeep--;        /*   ditto                 */
@@ -299,6 +304,10 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
 
   if (upb) rc = ffudpi(pfc,pst2,upb);      /* Call the plug-in        */
   else rc = (*fpntr)(pfc, pst2);           /* Call the function       */
+  if (rc==0 && gaqsig()) {                 /* Ctrl-C came meanwhile   */
+    gafree (pst2);
+    rc = 1;
+  }
 
   if (rc==-1) {
     snprintf(pout,1255,"Error in %s : Arg was stn data type\n",name);
@@ -1025,7 +1034,7 @@ gadouble *x1=NULL,*x2=NULL,*y1=NULL,*y2=NULL;
 gadouble *x1b=NULL,*x2b=NULL,*y1b=NULL,*y2b=NULL;
 gadouble *gr1,*gr2,*gxout=NULL,*gyout=NULL,*area1=NULL,*area2=NULL;
 gadouble rad,w1,w2=0,alo,ahi,pct,minpct,tscl;
-gaint rc,i,ii,j,jj,i2,ij,ij1,ij2,j2,error=0,opt;
+gaint rc,i,ii,j,jj,i2,ij,ij1,ij2,j2,error=0,opt=-1;
 gaint pxgbflg,pygbflg;
 gaint ib,ie,jb,je,maxgrid,icnt,indx,flag;
 gadouble *area_box=NULL,*fld_box=NULL,tot_fld,tot_area;
@@ -1050,6 +1059,10 @@ gadouble tval;
     if (strcmp("bessel",pfc->argpnt[2])==0) {opt = 0; bessel=1;}  /* bilinear interpolation with bessel */
     if (strcmp("aave" ,pfc->argpnt[2])==0)   opt = 1;             /* area average */
     if (strcmp("amean",pfc->argpnt[2])==0)   opt = 2;             /* area mean */
+    if (opt<0) {
+      gaprnt (0,"Error from LTERP:  3rd argument must be bilin, bessel, aave, or amean \n");
+      return(1);
+    }
 
     if (pfc->argnum==4) {
       if (getdbl(pfc->argpnt[3],&minpct)==NULL) {
@@ -1109,7 +1122,9 @@ gadouble tval;
   }
 
   /* Verify that the varying dimensions are equivalent */
-  if (pst->idim!=pst2.idim || pst->jdim!=pst2.jdim) {
+  if (pst->idim!=pst2.idim || pst->jdim!=pst2.jdim ||
+      pst->result.pgr->idim!=pst2.result.pgr->idim || pst->result.pgr->jdim!=pst2.result.pgr->jdim ||
+      pst->result.pgr->idim!=pst->idim || pst->result.pgr->jdim!=pst->jdim) {
     gaprnt (0,"Error from LTERP: Grids have different varying dimensions \n");
     error=1; goto err;
   }
@@ -1687,10 +1702,10 @@ gadouble tval;
 	      /* interpolate 4 columns (i-1,i,i+1,i+2) to j+s and store in fr[0] through fr[3]*/
 	      r1 = r - 0.5;
 	      r2 = r * (r-1) * 0.5;
-	      r3 = r1 * r2 * (1/3);
+	      r3 = r1 * r2 / 3.0;
 	      s1 = s - 0.5;
 	      s2 = s * (s-1) * 0.5;
-	      s3 = s1 * s2 * (1/3);
+	      s3 = s1 * s2 / 3.0;
 	      k = 0;
 	      flag=1;
 	      for (ii=ic-1; ii<=ic+2; ii++) {
@@ -1887,6 +1902,17 @@ struct gastn *stn;
   return (0);
 }
 
+/* The averaging functions work on the grid of the default file. Station data
+   have none, and their conversion pointers are not set. */
+static gaint station_default (struct gastat *pst, const char *name) {
+  if (pst->pfid && (pst->pfid->type==2 || pst->pfid->type==3)) {
+    snprintf(pout,1255,"Error from %s:  The default file holds station data; this function needs a grid\n",name);
+    gaprnt (0,pout);
+    return (1);
+  }
+  return (0);
+}
+
 char *aavenam[5] = {"AAVE","AMEAN","ASUM","ASUMG","ATOT"};
 
 gaint ffaav (struct gafunc *pfc, struct gastat *pst) {
@@ -1937,6 +1963,214 @@ static char doaave_stride(struct gagrid *, gadouble, gadouble, gadouble, gadoubl
                            gaint, size_t, gadouble *);
 static gaint aave_defined(char *,struct gastat *,gaint,gadouble *,char *);
 
+/* "g" in the area functions. On grids that go around the globe it is
+   longitude 0 to 360 and latitude -90 to 90. A grid of a limited area is on
+   the globe as a whole, so there it is every grid box that the grid has:
+   its longitudes may be negative, and with a point every 35 m it takes
+   6x10^11 points to fill the globe. The grids are those of the files and
+   defined variables that the expression reads; outside of them all data is
+   missing. For the plain sum and the extremes (edge 0) it is each grid point
+   once: longitude 360 is 0 again, and a grid from 2.5 to 357.5 has no points
+   at -2.5 and 362.5, which the request for 0 to 360 would add. */
+
+struct globe {
+  gadouble lo[2],hi[2];         /* longitude and latitude of the limited grids */
+  gaint limited,round;          /* grids of a limited area in longitude, and others */
+  gaint pole[2];                /* a grid reaches the South Pole, the North Pole */
+  struct gafile *turn;          /* the first of the others */
+};
+
+/* Add the grid of one file, or its longitudes (axis 0) or latitudes (axis 1)
+   only. edge is 0.5 for the edges of the outer boxes, or 0 for the outer
+   points. */
+
+static void globe_add (struct globe *g, struct gafile *pfi, gadouble edge, gaint axis) {
+gadouble (*ab2gr) (gadouble *, gadouble);
+gadouble (*gr2ab) (gadouble *, gadouble);
+gadouble first,last,lo,hi,a,b;
+gaint i,again;
+
+  if (pfi==NULL || pfi->type==2 || pfi->type==3) return;     /* stations have no grid */
+  for (i=0; i<2; i++) {
+    if (axis>=0 && i!=axis) continue;
+    if (pfi->type==4 && pfi->dnum[i]==1) continue;           /* fixed in a defined variable */
+    ab2gr = pfi->ab2gr[i];
+    gr2ab = pfi->gr2ab[i];
+    first = pfi->dimoff[i]+1.0;
+    last  = pfi->dimoff[i]+pfi->dnum[i];
+    lo = gr2ab(pfi->grvals[i],first-edge);
+    hi = gr2ab(pfi->grvals[i],last+edge);
+    if (i==0) {
+      a = gr2ab(pfi->grvals[0],first);                       /* is the first column there again? */
+      b = ab2gr(pfi->abvals[0],a+360.0);
+      again = fabs(b-floor(b+0.5))<0.01 && b<last+0.01 && b>last-1.01;
+      if ((pfi->type!=4 && pfi->wrap) ||                     /* DEFINE does not set wrap */
+          (again && ab2gr(pfi->abvals[0],0.0)>first-0.51 && ab2gr(pfi->abvals[0],360.0)<last+0.51)) {
+        g->round++;                                          /* its boxes hold 0 to 360 */
+        if (g->turn==NULL) g->turn = pfi;
+        continue;
+      }
+      if (again) {                                           /* the same from -180 to 180 */
+        lo = a;
+        hi = edge==0.0 ? gr2ab(pfi->grvals[0],floor(b+0.5)-1.0) : a+360.0;
+      }
+      g->limited++;
+    } else {                                                 /* metres go beyond 90 */
+      if (fabs(ab2gr(pfi->abvals[1],-90.0)-first)<=1.0) g->pole[0] = 1;
+      if (fabs(ab2gr(pfi->abvals[1], 90.0)-last)<=1.0)  g->pole[1] = 1;
+    }
+    if (lo<g->lo[i]) g->lo[i] = lo;
+    if (hi>g->hi[i]) g->hi[i] = hi;
+  }
+}
+
+/* Add the grids that an expression reads, by the names in it: th, th.2,
+   qv.3*rhobar.4, or a defined variable. */
+
+static void globe_scan (struct globe *g, const char *ch, struct gastat *pst, gadouble edge) {
+struct gafile *pfi;
+struct gavar *pvar;
+char name[20];
+gaint i,num;
+
+  while (*ch) {
+    if ((*ch>='0' && *ch<='9') || *ch=='.') {                /* a number, 1.5e-3 */
+      while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
+      if (*ch=='e') ch++;
+      continue;
+    }
+    if (*ch<'a' || *ch>'z') { ch++; continue; }
+    for (i=0; (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_'; ch++) {
+      if (i<(gaint)sizeof(name)-1) name[i++] = *ch;
+    }
+    name[i] = '\0';
+    if (*ch=='.') {
+      num = 0;
+      for (ch++; *ch>='0' && *ch<='9'; ch++) if (num<100000) num = num*10+(*ch-'0');
+      pfi = pst->pfi1;
+      for (i=1; i<num && pfi!=NULL; i++) pfi = pfi->pforw;
+    } else {
+      pfi = getdfn(name,pst);
+      if (pfi==NULL && pst->pfid!=NULL) {
+        pvar = pst->pfid->pvar1;
+        for (i=0; i<pst->pfid->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
+        if (i<pst->pfid->vnum) pfi = pst->pfid;
+      }
+    }
+    globe_add (g,pfi,edge,-1);
+  }
+}
+
+/* Set the limits of pst to the region that "g" is for one or two expressions. */
+
+static void globe_limits (const char *exp1, const char *exp2, struct gastat *pst, gadouble edge) {
+struct gafile *pfi=pst->pfid;
+struct globe g = {{1e30,1e30},{-1e30,-1e30},0,0,{0,0},NULL};
+gadouble lo=0.0,hi=360.0,a,b;
+
+  globe_scan (&g,exp1,pst,edge);
+  if (exp2!=NULL) globe_scan (&g,exp2,pst,edge);
+  /* Constants, lon, lat, and what was defined at one longitude or latitude */
+  if (!g.limited && !g.round) globe_add (&g,pfi,edge,0);
+  if (g.lo[1]>1e29) globe_add (&g,pfi,edge,1);
+
+  if (g.limited && (!g.round || g.lo[0]<0.0 || g.hi[0]>360.0)) {
+    pst->dmin[0] = g.lo[0];                                  /* with a grid around the globe: one turn */
+    pst->dmax[0] = g.round ? g.lo[0]+360.0 : g.hi[0];
+  } else {
+    pst->dmin[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],lo));
+    pst->dmax[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],hi));
+  }
+  if (edge==0.0) {                                           /* each point once */
+    if (g.turn!=NULL) {
+      a = g.turn->ab2gr[0](g.turn->abvals[0],pst->dmin[0]);
+      b = g.turn->ab2gr[0](g.turn->abvals[0],pst->dmin[0]+360.0);
+      if (b-a>1.5) {
+        b = floor(b-a+0.5);                                  /* columns in one turn */
+        a = ceil(a-0.0001);
+        pst->dmin[0] = g.turn->gr2ab[0](g.turn->grvals[0],a);
+        pst->dmax[0] = g.turn->gr2ab[0](g.turn->grvals[0],a+b-1.0);
+      }
+    }
+    pst->dmin[1] = g.lo[1];
+    pst->dmax[1] = g.hi[1];
+    return;
+  }
+  lo = -90.0; hi = 90.0;
+  if (g.pole[0]) lo = pfi->gr2ab[1](pfi->grvals[1],pfi->ab2gr[1](pfi->abvals[1],lo));
+  else lo = g.lo[1];
+  if (g.pole[1]) hi = pfi->gr2ab[1](pfi->grvals[1],pfi->ab2gr[1](pfi->abvals[1],hi));
+  else hi = g.hi[1];
+  pst->dmin[1] = lo;
+  pst->dmax[1] = hi;
+}
+
+/* The area functions give one number for their region. Where Z, T, or E vary,
+   that is one for each value: a profile, a time series, or a section. The
+   result varies in these dimensions only, so that it can be combined with a
+   grid that varies in X or Y as well, as in th-aave(th,g) from west to east
+   and with height. */
+
+static gaint area_each (struct gafunc *pfc, struct gastat *pst, gaint sel, const char *name,
+                        gaint (*area)(struct gafunc *, struct gastat *, gaint)) {
+struct gastat model,one;
+struct gafile *pfi=pst->pfid;
+struct gagrid *res;
+char shown[16];
+gaint n,i,g,dim,rc=0,lv;
+
+  /* A grid of that shape */
+  model = *pst;
+  if (model.idim<2) {
+    model.idim = model.jdim;
+    model.jdim = -1;
+  } else if (model.jdim<2) model.jdim = -1;
+  rc = gaexpr("lev",&model);
+  if (rc) return (rc);
+  if (model.type!=1) {
+    gafree (&model);
+    return (1);
+  }
+  res = model.result.pgr;
+
+  n = res->isiz*res->jsiz;
+  for (i=0; i<15 && *(name+i); i++) shown[i] = tolower(*(name+i));
+  shown[i] = '\0';
+  lv = gaprogbeg(shown,0);
+  gaprogtotal(n);
+  for (i=0; i<n && rc==0; i++) {
+    one = *pst;
+    if (one.idim>1) {                    /* X or Y, if it varies, still does */
+      one.idim = one.jdim>1 ? -1 : one.jdim;
+      one.jdim = -1;
+    } else one.jdim = -1;
+    for (dim=2; dim<5; dim++) {
+      if (dim==res->idim) g = res->dimmin[dim] + i%res->isiz;
+      else if (dim==res->jdim) g = res->dimmin[dim] + i/res->isiz;
+      else continue;
+      if (dim==3) {
+        gr2t(pfi->grvals[3],(gadouble)g,&one.tmin);
+        one.tmax = one.tmin;
+      } else one.dmin[dim] = one.dmax[dim] = pfi->gr2ab[dim](pfi->grvals[dim],(gadouble)g);
+    }
+    if (gaqsig()) rc = 1;
+    else rc = area(pfc,&one,sel);
+    if (rc) break;
+    *(res->grid+i) = one.result.pgr->rmin;
+    *(res->umask+i) = one.result.pgr->umin;
+    gafree (&one);
+    gaprogstep(i+1);
+  }
+  gaprogend(lv);
+  if (rc) {
+    gagfre (res);
+    return (rc);
+  }
+  pst->type = 1;
+  pst->result.pgr = res;
+  return (0);
+}
+
 gaint aave (struct gafunc *pfc, struct gastat *pst, int sel) {
 gadouble (*iconv) (gadouble *, gadouble);
 gadouble (*jconv) (gadouble *, gadouble);
@@ -1948,6 +2182,8 @@ char *ch,*fnam,resu;
 
   fnam = aavenam[sel-1];
 
+  if (station_default(pst,fnam)) return (1);
+
   /* Check for valid number of args       */
   if (pfc->argnum==2 && !strncmp(pfc->argpnt[1],"global",1)) gflag=1;
   if (pfc->argnum!=5 && !gflag) {
@@ -1957,29 +2193,12 @@ char *ch,*fnam,resu;
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    snprintf(pout,1255,"Error from %s  Invalid environment.  ",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"Z, T, or E can't vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,aave));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x1 = x1 - 0.5;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x2 = x2 + 0.5;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y1 = y1 - 0.5;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y2 = y2 + 0.5;
+    globe_limits (pfc->argpnt[0],NULL,pst, sel==4 ? 0.0 : 0.5);
   } else {
     pfi = pst->pfid;
     ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
@@ -1994,16 +2213,15 @@ char *ch,*fnam,resu;
     ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
     if (!wflag && sel!=4) y2 = y2 + 0.5;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grid */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
-
   pst->idim = 0;
   pst->jdim = 1;
 
@@ -2018,6 +2236,34 @@ char *ch,*fnam,resu;
     return (-1);
   }
   pgr = pst->result.pgr;
+  if (pgr->idim!=0 || pgr->jdim!=1) {
+    /* A constant, or a field that lacks X or Y: spread it over the region,
+       in a grid of the region's shape */
+    struct gastat pst2 = *pst;
+    struct gagrid *full;
+    gaint i,j,k;
+    rc = gaexpr("lon",&pst2);
+    if (rc || pst2.type!=1 || pst2.result.pgr->idim!=0 || pst2.result.pgr->jdim!=1 ||
+        pgr->idim>1 || pgr->jdim>1 ||
+        (pgr->idim==0 && pgr->isiz!=pst2.result.pgr->isiz) ||
+        (pgr->idim==1 && pgr->isiz!=pst2.result.pgr->jsiz)) {
+      if (!rc) gafree (&pst2);
+      snprintf(pout,1255,"Error from %s:  The expression does not fit the region\n",fnam);
+      gaprnt (0,pout);
+      gafree (pst);
+      return (1);
+    }
+    full = pst2.result.pgr;
+    for (j=0; j<full->jsiz; j++) for (i=0; i<full->isiz; i++) {
+      k = pgr->idim==0 ? i : (pgr->idim==1 ? j : 0);
+      full->grid[(size_t)j*full->isiz+i] = pgr->grid[k];
+      full->umask[(size_t)j*full->isiz+i] = pgr->umask[k];
+    }
+    gafree (pst);
+    pst->type = 1;
+    pst->result.pgr = full;
+    pgr = full;
+  }
 
   /* Average over the grid  */
   resu = doaave(pgr,pst->dmin[0],pst->dmax[0],pst->dmin[1],pst->dmax[1],sel,&res);
@@ -2086,6 +2332,8 @@ gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
 
   fnam = mnmxnam[sel-1];
 
+  if (station_default(pst,fnam)) return (1);
+
   /* Check for valid number of args       */
   if (pfc->argnum==2 && !strncmp(pfc->argpnt[1],"global",1)) gflag=1;
   if (pfc->argnum!=5 && !gflag) {
@@ -2095,53 +2343,31 @@ gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    snprintf(pout,1255,"Error from %s  Invalid environment.  ",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"Z, T, or E can't vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,mnmx));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x1 = x1 - 0.5;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x2 = x2 + 0.5;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y1 = y1 - 0.5;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y2 = y2 + 0.5;
+    globe_limits (pfc->argpnt[0],NULL,pst,0.0);
   } else {
     pfi = pst->pfid;
     ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
     if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x1 = x1 - 0.5;
     ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x2, 1, &wflag);
     if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x2 = x2 + 0.5;
     ch = dimprs (pfc->argpnt[3], pst, pfi, &dim, &y1, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y1 = y1 - 0.5;
     ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y2 = y2 + 0.5;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grid */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
-
   pst->idim = 0;
   pst->jdim = 1;
 
@@ -2228,6 +2454,8 @@ size_t sz;
 
    mn1=mn2=s1=s2=cov=ss=res=0;
 
+  if (station_default(pst,sel==1 ? "SCORR" : "SREGR")) return (1);
+
   /* Check for valid number of args       */
   if (pfc->argnum==3 && !strncmp(pfc->argpnt[2],"global",1)) gflag=1;
   if (pfc->argnum!=6 && !gflag) {
@@ -2236,28 +2464,12 @@ size_t sz;
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    gaprnt (0,"Error from SCORR:  Invalid environment.  ");
-    gaprnt (0,"Z, T, or E cannot vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,sel==1 ? "scorr" : "sregr",scorr));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
   if (gflag) {
-    ch = dimprs ("lon=0", pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x1 = x1 - 0.5;
-    ch = dimprs ("lon=360", pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x2 = x2 + 0.5;
-    ch = dimprs ("lat=-90", pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y1 = y1 - 0.5;
-    ch = dimprs ("lat=90", pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y2 = y2 + 0.5;
+    globe_limits (pfc->argpnt[0],pfc->argpnt[1],pst,0.5);
   } else {
     ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x1, 1, &wflag);
     if (ch==NULL || dim!=0) goto err1;
@@ -2271,15 +2483,15 @@ size_t sz;
     ch = dimprs (pfc->argpnt[5], pst, pfi, &dim, &y2, 1, &wflag);
     if (ch==NULL || dim!=1) goto err1;
     if (!wflag) y2 = y2 + 0.5;
+    iconv = pfi->gr2ab[0];
+    pst->dmin[0] = iconv(pfi->grvals[0],x1);
+    pst->dmax[0] = iconv(pfi->grvals[0],x2);
+    jconv = pfi->gr2ab[1];
+    pst->dmin[1] = jconv(pfi->grvals[1],y1);
+    pst->dmax[1] = jconv(pfi->grvals[1],y2);
   }
 
   /* Set up pst block properly to get the grids */
-  iconv = pfi->gr2ab[0];
-  pst->dmin[0] = iconv(pfi->grvals[0],x1);
-  pst->dmax[0] = iconv(pfi->grvals[0],x2);
-  jconv = pfi->gr2ab[1];
-  pst->dmin[1] = jconv(pfi->grvals[1],y1);
-  pst->dmax[1] = jconv(pfi->grvals[1],y2);
   pst->idim = 0;
   pst->jdim = 1;
   pst2 = *pst;
@@ -3278,10 +3490,12 @@ static gaint spatial_enabled(void) {
 /* Small full-plane reductions already amortize their reads. NetCDF uses the
    established per-level reader, so staging a volume adds copies there too.
    FORCE exercises these paths in numerical tests without enabling them by
-   default. Strip reductions still benefit from sections at small sizes. */
+   default. Strip reductions still benefit from sections at small sizes.
+   strips is 2 for a result with two dimensions, a level and X or Y: with one
+   position after the other, compressed NetCDF levels are unpacked for each. */
 static gaint spatial_bulk_worthwhile(struct gafile *file, size_t plane, gaint strips) {
   const char *value=getenv("GA_SPATIAL_BATCH");
-  return (value && !strcmp(value,"force")) ||
+  return (value && !strcmp(value,"force")) || (file->ncflg==1 && strips==2) ||
          ((file->adios2flg || file->ncflg==3) && (strips || plane>=262144));
 }
 #define SPATIAL_FIELDS 8
@@ -3499,6 +3713,30 @@ static gaint spatial_cross_section(struct gafunc *,struct gastat *,gaint,gaint);
 
 #define AVE_SECTION_MAX 33554432.0     /* values in one read, 256 MiB */
 
+/* An average inside of an average, over the other horizontal axis. One
+   position of the outer one after the other, it reads each level once for
+   every row, and unpacks compressed data as often; for all of them together
+   a single pass will do. Returns the inner call, its function (1 to 6), and
+   its axis. */
+static gaint reduction_call(char *,char *,struct gafunc *);
+static gaint ave_nested(char *expr, struct gastat *pst, gaint dim, gaint r,
+                        struct gafunc *call, gaint *which, gaint *axis) {
+  static const char *names[]={"ave","mean","sum","sumg","min","max",NULL};
+  static const char *axes[]={"x=","lon=","y=","lat=",NULL};
+  struct spatial_plan plan;
+  char name[9];
+  gaint i;
+  if (!reduction_call(expr,name,call) || call->argnum<3 || call->argnum>4) return 0;
+  for (i=0;names[i] && strcmp(names[i],name);i++);
+  if (!names[i]) return 0;
+  *which=i+1;
+  for (i=0;axes[i] && strncmp(axes[i],call->argpnt[1],strlen(axes[i]));i++);
+  if (!axes[i]) return 0;
+  *axis=i/2;
+  return *axis!=dim && *axis!=r && spatial_plan(call->argpnt[0],pst,&plan) && plan.count &&
+         !(plan.fixed_axes&(1<<dim)) && (r<0 || !(plan.fixed_axes&(1<<r)));
+}
+
 /* Plan a complete section before evaluating its first positions. The
    section supplies the result's metadata too: no duplicate native reads
    are needed just to discover its shape. */
@@ -3507,8 +3745,9 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   struct gastat sample=*pst;
   struct gagrid *sec;
   struct gafile *source=file;
-  gaint r=pst->idim,rc,k;
+  gaint r=pst->idim,rc,k,nested=0,which=0,axis=0;
   struct spatial_plan plan;
+  struct gafunc inner;
   gadouble length=1,lo,hi;
   /* Time and ensemble axes do not use spatial ab2gr/gr2ab callbacks.
      Keep those output axes on the position-at-a-time evaluator. */
@@ -3516,7 +3755,8 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   if (!ave_plain_var(pfc->argpnt[0],pst,NULL)) {
     source=reduction_defined(pfc->argpnt[0],pst);
     if (!source) {
-      if (!spatial_plan(pfc->argpnt[0],pst,&plan) || (plan.fixed_axes&(1<<dim))) return NULL;
+      nested=ave_nested(pfc->argpnt[0],pst,dim,r,&inner,&which,&axis);
+      if (!nested && (!spatial_plan(pfc->argpnt[0],pst,&plan) || (plan.fixed_axes&(1<<dim)))) return NULL;
       source=file;
     }
     if (source->climo || source->dnum[dim]<=1 || (r>=0 && source->dnum[r]<=1)) return NULL;
@@ -3535,7 +3775,7 @@ static struct gagrid *ave_section(struct gafunc *pfc, struct gastat *pst,
   sample.dmax[dim]=file->gr2ab[dim](file->grvals[dim],last);
   if (r<0) { sample.idim=dim; sample.jdim=-1; }
   else { sample.idim=r<dim ? r : dim; sample.jdim=r<dim ? dim : r; }
-  rc=gaexpr(pfc->argpnt[0],&sample);
+  rc=nested && r>=0 ? spatial_cross_section(&inner,&sample,which,axis) : gaexpr(pfc->argpnt[0],&sample);
   if (rc) return NULL;
   if (sample.type!=1) { gafree(&sample); return NULL; }
   sec=sample.result.pgr;
@@ -3747,6 +3987,8 @@ struct gagrid *sect=NULL;
   d2r = M_PI/180;
   fnam=avenam[sel-1];
 
+  if (station_default(pst,fnam)) return (1);
+
   /* Check for valid number of args */
   if (pfc->argnum<3 || pfc->argnum>5) {
     snprintf(pout,1255,"Error from %s:  Too many or too few args \n",fnam);
@@ -3773,8 +4015,8 @@ struct gagrid *sect=NULL;
   if (ch==NULL || dim2!=dim || gr2<gr1 || wflag==2) {
     snprintf(pout,1255,"Error from %s:  2nd dimension expression invalid\n",fnam);
     gaprnt(0,pout);
-    if (dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
-    if (gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
+    if (ch!=NULL && dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
+    if (ch!=NULL && gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
     if (wflag==2) {
       snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
       gaprnt (0,pout);
@@ -3812,7 +4054,7 @@ struct gagrid *sect=NULL;
         ch = rdtprs(pfc->argpnt[3],&tinc);
         if (ch==NULL) goto err3;
         mos = tinc.yr*12 + tinc.mo;
-        mns = tinc.dy*1140 + tinc.hr*60 + tinc.mn;
+        mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
         val = pfi->grvals[3];
         if (mos>0 && *(val+5)>0) {
           incr = mos / (*(val+5));
@@ -4105,10 +4347,10 @@ struct gagrid *sect=NULL;
           }
 	}
       }
-      else if (cntu[i]==0 && (sel<=3) ) {              /* ave, mean sum */
+      else if (cntu[i]==0) {                           /* 2nd missing: keep the 1st */
 	cnt[i] = wt1;
 	cntu[i] = 1;
-	sum[i] = sum[i]*wt1;
+	if (sel<=3) sum[i] = sum[i]*wt1;
       } else {
         if (sel<=3) {
           sum[i] = sum[i]*wt1 + cnt[i]*wt;                       /* ave, mean sum */
@@ -4427,7 +4669,7 @@ static gaint reduction_call(char *expression, char *name, struct gafunc *call) {
     if (*q=='(') depth++;
     if (*q==')') depth--;
     if (*q==',' && !depth) {
-      if (call->argnum>=20) return 0;
+      if (call->argnum>=GAFARGS) return 0;
       *out++=0; call->argpnt[call->argnum++]=out;
     } else *out++=*q;
   }
@@ -4452,7 +4694,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
   gaint d,i,k,z,count,chunk,dim,wflag=0,bounded=0,rc=-1,started=0;
   if (last<=first || first<1 || last>file->dnum[2] || shape->idim>1 || shape->jdim>=0 ||
       file->type!=1 || file->ppflag || file->idxflg || file->climo ||
-      !spatial_bulk_worthwhile(file,0,1) ||
+      !spatial_bulk_worthwhile(file,0,shape->idim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
   for (i=0;i<plan.count;i++) if (plan.fields[i].var->levels<last) return -1;
   memset(&box,0,sizeof(box)); box.pfile=file; box.undef=file->undef;
@@ -4497,7 +4739,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
       box.dimmin[4]<1 || box.dimmax[4]>file->dnum[4]) return -1;
   box.isiz=box.dimmax[0]-box.dimmin[0]+1; box.jsiz=box.dimmax[1]-box.dimmin[1]+1;
   plane=(size_t)box.isiz*box.jsiz;
-  if (!spatial_bulk_worthwhile(file,plane,family==0)) return -1;
+  if (!spatial_bulk_worthwhile(file,plane,family==0 ? (shape->idim>=0 ? 2 : 1) : 0)) return -1;
   chunk=SPATIAL_BYTES/((sizeof(*values)+1)*(plan.count+1))/plane;
   if (chunk<1) return -1;
   if (chunk>32) chunk=32;
@@ -4556,8 +4798,8 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   gadouble gr;
   gaint first,last,r,rc=-1;
   size_t n;
-  if (dim>1 || (pst->idim!=2 && pst->jdim!=2) ||
-      !spatial_bulk_worthwhile(file,0,1) ||
+  if (dim>1 || (pst->idim!=2 && pst->jdim!=2) || pst->idim>2 || pst->jdim>2 ||
+      !spatial_bulk_worthwhile(file,0,pst->idim>=0 && pst->jdim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
   gr=file->ab2gr[2](file->abvals[2],pst->dmin[2]);
   if (!isfinite(gr) || gr<1 || gr>file->dnum[2]) return -1;
@@ -4848,6 +5090,8 @@ char *ch,*sumu,*valu;
 
   d2r = M_PI/180;
 
+  if (station_default(pst,"GINT")) return (1);
+
   /* Check for valid number of args       */
   if (pfc->argnum<3 || pfc->argnum>4) {
     gaprnt (0,"Error from GINT:  Too many or too few args \n");
@@ -4868,8 +5112,8 @@ char *ch,*sumu,*valu;
   ch = dimprs (pfc->argpnt[2], pst, pfi, &dim2, &gr2, 1, &wflag);
   if (ch==NULL || dim2!=dim || gr2<gr1 || wflag==2) {
     gaprnt(0,"Error from GINT:  2nd dimension expression invalid\n");
-    if (dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
-    if (gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
+    if (ch!=NULL && dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
+    if (ch!=NULL && gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
     if (wflag==2)  gaprnt (0,"  offt expression not supported as an arg to GINT\n");
     return (1);
   }
@@ -5121,8 +5365,8 @@ size_t sz;
   p4 = p2 + (2 * pgr1->isiz);
 
   pu = resultu + (pgr1->isiz + 1);
-  p1u = pgr2->umask + pgr2->isiz;
-  p2u = pgr1->umask + 1;
+  p1u = pgr1->umask + pgr1->isiz;
+  p2u = pgr2->umask + 1;
   p3u = p1u + 2;
   p4u = p2u + (2 * pgr1->isiz);
 
@@ -6191,6 +6435,7 @@ char *psu, *varu, *resu;
   /* Check that the two grids are equivalent.  */
   if (pgrb->isiz!=pgr->isiz || pgrb->jsiz!=pgr->jsiz) {
     gaprnt (0,"Error from VINT:  Incompatible grids. \n");
+    rc = 1;
     goto erret;
   }
 
@@ -6303,8 +6548,8 @@ char *psu, *varu, *resu;
 	}
       }
     }
+    gafree (pst);
   }
-  gafree (pst);
 
   /* Release storage and return */
 
@@ -6916,23 +7161,23 @@ char *p1u, *p2u, *p3u, *p4u;
         wm = 999.0;
         if (w1<wm) {
           wm = w1;
-          if (*p1u==0) rpt->umask = 0;
-          else rpt->val = *p1;
+          rpt->umask = *p1u!=0;
+          if (rpt->umask) rpt->val = *p1;
         }
         if (w2<wm) {
           wm = w2;
-          if (*p2u==0) rpt->umask = 0;
-          else rpt->val = *p2;
+          rpt->umask = *p2u!=0;
+          if (rpt->umask) rpt->val = *p2;
         }
         if (w3<wm) {
           wm = w3;
-          if (*p3u==0) rpt->umask = 0;
-          else rpt->val = *p3;
+          rpt->umask = *p3u!=0;
+          if (rpt->umask) rpt->val = *p3;
         }
         if (w4<wm) {
           wm = w4;
-          if (*p4u==0) rpt->umask = 0;
-          else rpt->val = *p4;
+          rpt->umask = *p4u!=0;
+          if (rpt->umask) rpt->val = *p4;
         }
       } else {                        /* bilinear */
         if (*p1u==0 || *p2u==0 || *p3u==0 || *p4u==0) {
@@ -7519,6 +7764,89 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
 
 }
 
+/* A station report as OACRES uses it.  The reports are in the order of the
+   grid cells that hold them, so that a grid point looks at the ones that its
+   radius can reach, and not at all of them. */
+
+struct oarpt {
+  gadouble x,y;          /* place on the grid, counted from zero */
+  gadouble dx,dy;        /* place within the cell */
+  gadouble val;          /* the value reported */
+  gadouble diff;         /* how far that is from the analysis so far */
+  gaint cell;            /* the grid point below and to the left */
+};
+
+/* Sort the usable reports by cell.  The reports of cell c are the ones from
+   (*pfirst)[c] up to, but not including, (*pfirst)[c+1].  Returns NULL if
+   there is no memory for them. */
+
+static struct oarpt *oasort (struct gastn *stn, gaint icnt, gaint siz, gaint **pfirst) {
+struct oarpt *reps,*o;
+struct garpt *rpt;
+gaint *first,c;
+
+  reps = (struct oarpt *)galloc(sizeof(struct oarpt)*((size_t)icnt+1),"oacrrpt");
+  first = (gaint *)galloc(sizeof(gaint)*((size_t)siz+2),"oacrcell");
+  if (reps==NULL || first==NULL) {
+    if (reps) gree(reps,"f434a");
+    if (first) gree(first,"f434b");
+    return (NULL);
+  }
+  /* count them two places up, so that filling the cells leaves the starts */
+  for (c=0; c<siz+2; c++) first[c] = 0;
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) if (rpt->work!=-999) first[rpt->work+2]++;
+  for (c=2; c<siz+2; c++) first[c] += first[c-1];
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) {
+    if (rpt->work==-999) continue;
+    o = reps + first[rpt->work+1]++;
+    o->x = rpt->lon;  o->dx = rpt->lev;
+    o->y = rpt->lat;  o->dy = rpt->tim;
+    o->val = rpt->val;
+    o->cell = rpt->work;
+  }
+  *pfirst = first;
+  return (reps);
+}
+
+/* One pass of OACRES over row j of the grid: move each point by the weighted
+   mean difference of the reports within the radius.  Points that have no such
+   report are marked in far, if it is given. */
+
+static void oarow (struct oarpt *reps, gaint *first, gaint ni, gaint nj, gaint j,
+                   gadouble rad, gadouble *gr, gadouble *nw, gaint *far) {
+gadouble rad2,d,w,sum,wsum;
+gaint i,jj,i0,i1,j0,j1,k,kend;
+
+  rad2 = rad*rad;
+  j0 = (gaint)ceil(j-rad-1.0);         /* a report is up to one box beyond its cell */
+  if (j0<0) j0 = 0;
+  j1 = (gaint)floor(j+rad);
+  if (j1>nj-1) j1 = nj-1;
+  for (i=0; i<ni; i++) {
+    i0 = (gaint)ceil(i-rad-1.0);
+    if (i0<0) i0 = 0;
+    i1 = (gaint)floor(i+rad);
+    if (i1>ni-1) i1 = ni-1;
+    sum = 0.0;
+    wsum = 0.0;
+    for (jj=j0; jj<=j1; jj++) {
+      kend = first[jj*ni+i1+1];
+      for (k=first[jj*ni+i0]; k<kend; k++) {
+        d = hypot(i-reps[k].x,j-reps[k].y);
+        if (d>rad) continue;
+        w = (rad2-d*d)/(rad2+d*d);
+        sum += reps[k].diff*w;
+        wsum += w;
+      }
+    }
+    if (wsum>1e-6) nw[i] = gr[i] + sum/wsum;
+    else {
+      nw[i] = gr[i];
+      if (far) far[i] = 1;
+    }
+  }
+}
+
 /* Given a grid and a set of stations, interpolate to the
    grid using cressman technique and return the grid.             */
 
@@ -7529,17 +7857,18 @@ struct gastat pst2;
 struct gagrid *pgr;
 struct gastn *stn;
 struct garpt *rpt;
+struct oarpt *reps=NULL, *o;
 gadouble (*iconv) (gadouble *, gadouble);
 gadouble (*jconv) (gadouble *, gadouble);
-gadouble *ivars, *jvars, *gr, *nw, *newbuf, *p1, *p2, *p3, *p4;
+gadouble *ivars, *jvars, *gr, *newbuf=NULL, *p1, *p2;
 gadouble lon,lat,lnmin,lnmax,lnscl,ltmin,ltmax,ltscl;
 gadouble sum;
-gadouble e1,e2,e,wsum,x,y,xmin,xmax,ymin,ymax,d,d2,rad,rad2,w;
-gaint *flgbuf, *ii;
-gaint rc,i,j,p,siz,icnt,irad,radflg;
+gadouble e1,e2,rad;
+gaint *flgbuf=NULL, *first=NULL;
+gaint rc,i,j,k,p,siz,icnt,irad,radflg,ni,nj,up;
 gadouble fgsum=-1e20;
 gadouble radii[30];
-char sumu,*gru,*nwu,*newbufu;
+char sumu,*gru;
 size_t sz;
 
   if (pfc->argnum<2) {
@@ -7630,6 +7959,8 @@ size_t sz;
     }
   }
 
+  if (!radflg) irad = 5;                 /* the default radii are five */
+
   /* Set up scaling for converting lon-lat to grid units */
 
   iconv = pgr->igrab;
@@ -7681,135 +8012,80 @@ size_t sz;
     sumu = 1;
   }
 
-  /* Need some buffer space */
-  siz = pgr->isiz * pgr->jsiz;
-  sz = sizeof(gadouble)*siz;
-  newbuf = (gadouble *)galloc(sz,"oacrbuf");
-  if (newbuf==NULL) {
-    goto err;
-  }
-  sz = sizeof(char)*siz;
-  newbufu = (char *)galloc(sz,"oacrbufu");
-  if (newbufu==NULL) {
-    gree(newbuf,"f434");
-    goto err;
-  }
-  sz = sizeof(gaint)*siz;
-  flgbuf = (gaint *)galloc(sz,"oacrbuff");
-  if (flgbuf==NULL) {
-    gree(newbuf,"f435");
-    gree(newbufu,"f436");
-    goto err;
-  }
-
   /* Initial grid values are average of station reports */
   if (fabs(fgsum) < 1e20 ) {
     sum=fgsum;
     sumu=1;
   }
+  ni = pgr->isiz;
+  nj = pgr->jsiz;
+  siz = ni * nj;
   gr = pgr->grid;
   gru = pgr->umask;
-  nw = newbuf;
-  nwu = newbufu;
-  ii = flgbuf;
   for (i=0; i<siz; i++) {
-    if (sumu==1) {
-      *gr = sum; *gru = 1;
-      *nw = sum; *nwu = 1;
-    }
-    else {
-      *gru = 0;
-      *nwu = 0;
-    }
-    *ii = 0;
-    ii++;
-    gr++; gru++;
-    nw++; nwu++;
+    gru[i] = sumu;
+    if (sumu) gr[i] = sum;
   }
-  if (sumu==0) goto retrn;
+  if (sumu==0) {
+    gafree (&pst2);
+    return (0);
+  }
+
+  /* Need some buffer space */
+  sz = sizeof(gadouble)*siz;
+  newbuf = (gadouble *)galloc(sz,"oacrbuf");
+  sz = sizeof(gaint)*siz;
+  flgbuf = (gaint *)galloc(sz,"oacrbuff");
+  reps = oasort(stn,icnt,siz,&first);
+  if (newbuf==NULL || flgbuf==NULL || reps==NULL) goto err;
+  for (i=0; i<siz; i++) flgbuf[i] = 0;
 
   /* Perform the objective analysis */
   for (p=0; p<irad; p++) {
     if (radflg) rad = radii[p];
     else rad = rads[p];
-    rad2 = rad*rad;
-    gr = pgr->grid;
-    nw = newbuf;
-    nwu = newbufu;
-    ii = flgbuf;
-    for (j=0; j<pgr->jsiz; j++) {
-      y = (gadouble)j;
-      ymin = y - rad;
-      ymax = y + rad;
-      for (i=0; i<pgr->isiz; i++) {
-        x = (gadouble)i;
-        xmin = x - rad;
-        xmax = x + rad;
-        sum = 0.0; wsum = 0.0;
-        rpt = stn->rpt;
-        while (rpt) {
-          if (rpt->work==-999 ||
-	      rpt->lon < xmin || rpt->lon > xmax ||
-              rpt->lat < ymin || rpt->lat > ymax ||
-              (d = hypot(x-rpt->lon,y-rpt->lat)) > rad ) rpt = rpt->rpt;
-          else {
-            d2 = d*d;
-            p1 = pgr->grid + rpt->work;
-            p2 = p1+1;
-            p4 = p1 + pgr->isiz;
-            p3 = p4 + 1;
-            e1 = *p1 + ( (*p2 - *p1)*rpt->lev );
-            e2 = *p4 + ( (*p3 - *p4)*rpt->lev );
-            e = e1 + ( (e2 - e1)*rpt->tim );
-            e = rpt->val - e;
-            w = (rad2-d2)/(rad2+d2);
-            sum += e*w;
-            wsum += w;
-            rpt = rpt->rpt;
-          }
-        }
-        if (wsum>1e-6) {
-	  *nw = *gr + sum/wsum;
-	  *nwu = 1;
-	}
-        else if (p==2) *ii = 1;
-        nw++; nwu++; gr++; ii++;
-      }
-    }
-    nw  = newbuf;
-    nwu = newbufu;
-    gr = pgr->grid;
-    gru = pgr->umask;
-    for (i=0; i<siz; i++) {
-      if (*nwu==1) {
-	*gr = *nw;
-	*gru = 1;
-      }
-      else {
-	*gru = 0;
-      }
-      gr++; gru++; nw++; nwu++;
-    }
-  }
-  ii = flgbuf;
-  gru = pgr->umask;
-  for (i=0; i<siz; i++) {
-    if (*ii) *gru = 0;
-    gru++; ii++;
-  }
 
-  gr  = pgr->grid;
-  gru = pgr->umask;
+    /* How far is the analysis from each report?  A report beyond the last
+       column or row has no grid points on its other side. */
+    for (k=0; k<icnt; k++) {
+      o = reps + k;
+      p1 = gr + o->cell;
+      p2 = (o->cell%ni<ni-1) ? p1+1 : p1;
+      up = (o->cell/ni<nj-1) ? ni : 0;
+      e1 = *p1 + ( (*p2 - *p1)*o->dx );
+      e2 = *(p1+up) + ( (*(p2+up) - *(p1+up))*o->dx );
+      o->diff = o->val - ( e1 + ( (e2 - e1)*o->dy ) );
+    }
 
-retrn:
+    /* Points without a report within the third radius will be missing */
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(dynamic,8) if(ga_omp_parallelize(siz))
+#endif
+    for (j=0; j<nj; j++) {
+      if (gahurry()) continue;
+      oarow(reps,first,ni,nj,j,rad,gr+(size_t)j*ni,newbuf+(size_t)j*ni,
+            (p==2) ? flgbuf+(size_t)j*ni : NULL);
+    }
+    if (gaqsig()) goto err;
+    for (i=0; i<siz; i++) gr[i] = newbuf[i];
+  }
+  for (i=0; i<siz; i++) if (flgbuf[i]) gru[i] = 0;
+
   gafree (&pst2);
   gree(newbuf,"f437");
-  gree(newbufu,"f438");
   gree(flgbuf,"f439");
+  gree(reps,"f434a");
+  gree(first,"f434b");
   return(0);
 
 err:
   gaprnt (0,"Error in OACRES:  Unable to allocate memory\n");
+  if (newbuf) gree(newbuf,"f435");
+  if (flgbuf) gree(flgbuf,"f436");
+  if (reps) {
+    gree(reps,"f434a");
+    gree(first,"f434b");
+  }
   gafree (&pst2);
   gafree (pst);
   return (1);
@@ -7940,7 +8216,7 @@ gaint ffoabn (struct gafunc *pfc, struct gastat *pst) {
     else {
       gr += rpt->work;
       ii += rpt->work;
-      if( (cntflg <= 1) || (cntflg == 2 && *ii <= 1)) {
+      if( (cntflg <= 1) || (cntflg == 2 && *ii == 0)) {
 	*gr += rpt->val;
 	*ii += 1;
       }
@@ -8175,7 +8451,7 @@ size_t sz;
         ch = rdtprs(pfc->argpnt[3],&tinc);
         if (ch==NULL) goto err3;
         mos = tinc.yr*12 + tinc.mo;
-        mns = tinc.dy*1140 + tinc.hr*60 + tinc.mn;
+        mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
         if (mos>0 && *(val+5)>0) {
           incr = mos / (*(val+5));
           if (mos!=incr*(*(val+5))) goto err3;
@@ -8209,6 +8485,7 @@ size_t sz;
     gaprnt(0,"Memory allocation error:  station averaging function\n");
     return(1);
   }
+  memset(stnr,0,sz);              /* freed as it is when the expression fails */
 
   /* Loop over time */
   gr2t (pfi->grvals[3],d1,&tstrt);
@@ -8643,6 +8920,7 @@ size_t sz;
     gaprnt(0,"Memory allocation error:  station averaging function\n");
     return(1);
   }
+  memset(stnr,0,sz);              /* freed as it is when the expression fails */
 
   /* Loop over time */
   rc = 0;
@@ -9002,13 +9280,13 @@ size_t sz;
 
 
 gaint ffflvl (struct gafunc *pfc, struct gastat *pst) {
-struct gagrid *pgr1, *pgr2, *pgrv;
+struct gagrid *pgr1, *pgr2, *pgrv, *first;
 struct gafile *pfi;
 gadouble (*lvconv) (gadouble *, gadouble);
 gadouble levf, levl, *levs, clev, ulev, flev, llev, lev, lev1, lev2;
 gadouble *lvvals, *gr1, *gr2, *grv, *grr, *res;
 gaint rc, i, j, lvt, dim, wflag, cnt, size;
-char *ch, *resundef, *gr1u, *gr2u, *grru;
+char *ch, *resundef, *gr1u, *gr2u, *grru, *grvu;
 size_t sz;
 
   if (pfc->argnum!=4) {
@@ -9092,7 +9370,7 @@ size_t sz;
   }
 
   /* Get the level to find (2nd arg).   Must be an expression that
-     yields the same grid the 1st arg will yield. */
+     yields the same grid the 1st arg will yield, or one number. */
 
   rc = gaexpr(pfc->argpnt[1],pst);
   if (rc) {
@@ -9124,9 +9402,13 @@ size_t sz;
   }
   pgr1 = pst->result.pgr;
 
-  /* Check that the two grids are equivalent.  */
+  /* Check that the two grids are equivalent. One number, as in 
+     fndlvl(ta,273.15,lev=1000,lev=100), is looked for everywhere, and
+     the grid of the first level takes the result.  */
 
-  if (pgrv->idim!=pgr1->idim || pgrv->jdim != pgr1->jdim ||
+  first = NULL;
+  if (pgrv->idim==-1 && pgr1->idim!=-1) first = pgr1;
+  else if (pgrv->idim!=pgr1->idim || pgrv->jdim != pgr1->jdim ||
       gagchk(pgrv,pgr1,pgrv->idim) || gagchk(pgrv,pgr1,pgrv->jdim)) {
     gaprnt (0,"Error from FNDLVL :  Incompatible grids. \n");
     gree(levs,"f448");
@@ -9137,7 +9419,7 @@ size_t sz;
 
   /* Allocate space to hold the result and its undef mask */
 
-  size = pgrv->isiz * pgrv->jsiz;
+  size = pgr1->isiz * pgr1->jsiz;
   sz = sizeof(gadouble)*size;
   res = (gadouble *)galloc(sz,"fndlvlres");
   if (res==NULL) {
@@ -9169,6 +9451,8 @@ size_t sz;
     if (rc) {
       gree(levs,"f451");
       gree(res,"f452");
+      gree(resundef,"f452a");
+      if (first && first!=pgr1) gagfre (first);
       gagfre (pgr1);
       gagfre (pgrv);
       return (1);
@@ -9176,7 +9460,9 @@ size_t sz;
     if (pst->type==0) {
       gree(levs,"f453");
       gree(res,"f454");
+      gree(resundef,"f454a");
       gafree (pst);
+      if (first && first!=pgr1) gagfre (first);
       gagfre (pgr1);
       gagfre (pgrv);
       return (-1);
@@ -9186,9 +9472,9 @@ size_t sz;
     gr1 = pgr1->grid; gr1u = pgr1->umask;
     gr2 = pgr2->grid; gr2u = pgr2->umask;
     grr = res;        grru = resundef;
-    grv = pgrv->grid;
+    grv = pgrv->grid; grvu = pgrv->umask;
     for (j=0; j<size; j++) {
-     if (*grru == 0) {                                       /* If we haven't yet found a level...  */
+     if (*grru == 0 && *grvu != 0) {                         /* If we haven't yet found a level...  */
       if (*gr1u != 0 && *gr2u != 0) {                        /* and data is available... */
        if ((*gr1 <  *gr2 && *grv >= *gr1 && *grv <= *gr2) ||
            (*gr1 >= *gr2 && *grv <= *gr1 && *grv >= *gr2)) { /* and the level falls in this layer... */
@@ -9207,17 +9493,21 @@ size_t sz;
      gr1++; gr1u++;
      gr2++; gr2u++;
      grr++; grru++;
-     grv++;
+     if (!first) { grv++; grvu++; }
     }
-    gagfre(pgr1);
+    if (pgr1!=first) gagfre(pgr1);
     pgr1 = pgr2;
     lev1 = lev2;
   }
 
   /* Release storage and return */
 
-  gagfre (pgr1);
-  if (pgrv->idim>-1) gree(pgrv->grid,"f455");
+  if (pgr1!=first) gagfre (pgr1);
+  if (first) {
+    gagfre (pgrv);
+    pgrv = first;
+  }
+  if (pgrv->idim>-1) { gree(pgrv->grid,"f455"); gree(pgrv->umask,"f455a"); }
   if (pgrv->idim==-1) {
     pgrv->rmin = *res;
     pgrv->umin = *resundef;
@@ -9348,7 +9638,7 @@ size_t sz;
   val = pgr->grid;
   rpt = stn->rpt;
   while (rpt!=NULL) {
-    if (rpt->val != stn->undef) {
+    if (rpt->umask != 0) {
       i = (gaint)(rpt->tim) - stn->tmin;
       *(val+i) = rpt->val;
       *(valundef+i) = 1;

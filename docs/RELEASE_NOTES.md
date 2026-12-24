@@ -1,10 +1,374 @@
+## opengrads-hpc 1.0.17
+
+This release comes from a check of the whole source, of OpenGrADS as well as of
+what was added here. Several functions gave wrong numbers without a message,
+most of them in the original program too, so it is worth updating for that
+alone. The GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **[A documentation website](https://lance798.github.io/opengrads-hpc/)** with
+  examples to paste, in English and Chinese.
+- **`q commands`** lists the fewest commands that draw the picture on the
+  screen, and `gxprint fig.gs` saves them as a script. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md).
+- **`animate`** draws the whole picture again, with all its variables, for
+  every time.
+- **Area means as a profile or a time series** with one `d`, for every kind of
+  file: `d aave(ta,g)` where height or time varies, and `d th-aave(th,g)` for
+  what is left without the mean of each level.
+- **`last` in the arguments of functions,** as in `d ave(ts,t=1,t=last)`.
+- **Clicks in the terminal display:** `q pos` and the zoom scripts work in
+  tmux as in a window.
+- **`sdfopen`** opens files without values for levels or times, such as WRF
+  output, and says when times are uneven or a file is cut short.
+- **Scripts** may have function calls within function calls, and names of
+  compound variables may have 255 characters.
+
+### Improved
+
+- **Ctrl-C stops GrADS at once,** also while it draws, prints, reads a large
+  file, or waits for input. See [TERMINAL.md](TERMINAL.md#ctrl-c).
+- **Every `d` and `define` that takes over a second shows its progress.**
+- **Faster:** profiles and height-time sections of horizontal means (10 to 100
+  times), `oacres` (100 times and more with thousands of stations), compressed
+  NetCDF-4 and HDF5 files, and `grfill` of large grids (twice).
+
+### Corrected results
+
+- `ave` and its relatives with the time increment `1dy` took every 19th hour of
+  hourly data.
+- `g` in `aave(x,g)`, `asum(x,g)`, and the like was only the part of a limited
+  grid east of longitude 0. `asumg(x,g)` of the globe counted one or two columns
+  twice.
+- `amax` and `amin` with a box as `x=`, `y=` took one more row and column on
+  each side.
+- Ratios of small fields, such as cloud water, were missing: every divisor below
+  1e-8 counted as zero.
+- Variables without levels, as in `d theta/ts` in a height section, were mostly
+  missing.
+- 255 or 65535 in NetCDF-4 files whose missing values are unsigned was drawn as
+  data, and a line of a descriptor over 511 characters, such as a long list of
+  levels, was cut in the middle of a number.
+- Also `sumg`, `hdivg`, `gr2stn -n`, `lterp`, and area means of a constant;
+  `atan2`, `maskout`, and `oabin -f` of station data; station files with a
+  report in several records; `math_acosh` and `math_format('%d')` in scripts.
+
+### Fixed
+
+- Crashes with `asum(x,g)` on model grids in metres, `repeat 12` with fewer
+  commands to repeat, commands from a pipe that end without `quit`, `exec`,
+  `vint` with a constant, long commands and titles, and files that are broken or
+  incomplete.
+- `ts(stid=...)`, bars of a vertical profile, logarithmic axes, `gxprint` after
+  `swap` or an animation, `undo` after commands that draw nothing, and more.
+
+### When you update
+
+Scripts run as before. Numbers from the functions above change. A ratio such as
+`qi/(qc+qi)` has a value where both are next to nothing, too; leave those points
+out with `maskout(qi/(qc+qi),qc+qi-1e-8)`.
+
+<!-- end of the release page -->
+
+### Everything added in 1.0.17
+
+- **[A documentation website](https://lance798.github.io/opengrads-hpc/),** in
+  English and Traditional Chinese: first plots, plot types, wind vectors, colors,
+  averages, liquid water path and other calculations, scripts, settings, and what
+  is different from OpenGrADS. Its commands run with the sample files that it
+  offers for download.
+- **The commands behind a picture.** `q commands` lists the fewest commands
+  that draw the picture on the screen: without what was cleared or undone, and
+  without settings, files, and variables that make no difference to it.
+  `gxprint fig.gs` writes them as a script. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md).
+- **Animations of a whole picture.** Draw it for one time, with as many
+  variables as you like, and type `animate`, or `animate 1 24`: all of it is
+  drawn for each time before the frame is shown, with the levels of the picture
+  you drew. `set t 1 last` and then `d` does this for one variable only. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#animating-a-picture).
+- **Area functions along height and time.** `aave`, `amean`, `asum`, `asumg`,
+  `atot`, `amin`, `amax`, their `loc` functions, `scorr`, and `sregr` give one
+  number for each level, time, or both when these vary: a profile, a time
+  series, or a height-time section. `d` did this since 1.0.14 for some of them,
+  by themselves and in NetCDF, HDF5, and BP5 files. Now it works for every kind
+  of file and inside of other expressions, as in `sqrt(aave(w*w,g))`, and the
+  result combines with a section: `d th-aave(th,g)` with longitude and height
+  varying shows what is left without the mean of each level. `define` and
+  `tloop` still do the same.
+- **`last` and `nx`, `ny`, `nz`, `nt`, `ne` in functions,** as `set` has them
+  since 1.0.16: `ave(ts,t=1,t=last)`, `ave(ts,t=last-11,t=last)`,
+  `aave(ts,x=1,x=nx,y=1,y=ny/2)`, `ts(t=last)-ts(t=1)`. See
+  [DIMENSIONS.md](DIMENSIONS.md#in-functions-and-after-a-variable).
+- **`fndlvl` looks for a number,** as in `fndlvl(ta,273.15,lev=1000,lev=100)` for
+  the height of the freezing level. It wanted a field, such as `ts*0+273.15`, and
+  said "Incompatible grids". Points missing in that field are left out.
+- **Clicks in the terminal display.** In tmux, a script waiting on `q pos`
+  takes a click in the picture pane, and a drag inside a rubber band
+  (`set rband`), so the zoom scripts (`zoom`, `zoomin`, `zoomout`) work in
+  `-d Term` as with a window. The point is good to a character cell; Enter
+  still answers as before. See [TERMINAL.md](TERMINAL.md#limits).
+- **Uneven time axes are reported.** GrADS counts times from the first two of
+  a file. `sdfopen` now says so when the file's own times do not follow that
+  count, with the first time that is labelled wrongly. Months of different
+  length and a few minutes of jitter are not reported.
+- **More warnings when a file is opened:** a NetCDF-3 file that is cut short,
+  as after a download that stopped, which reads as zeros beyond its end; and
+  latitudes beyond 90 degrees, as in a descriptor in metres, where averages
+  and sums over Y leave out all that is beyond. Remarks about a file now
+  follow the usual lines, so that scripts which take the number of the file
+  from the second line of the result keep working.
+- **`sdfopen` opens files without values for levels or times.** Such a
+  dimension counts from 1, as X and Y already did. WRF output opens this way
+  for a quick look, without its variables on staggered points.
+- **Function calls within function calls in scripts.** The inner one may have
+  several arguments, as in `subwrd(sublin(result,2),8)`. This used to end with
+  "Unmatched parens on function call".
+- **`zinterp` and `pinterp` in scripts.** After `rc=gsfallow('on')` a script
+  calls these functions, which interpolate to a height or a pressure, without a
+  copy of them in its own text: `'d 'zinterp('ta','zg',3000)`.
+- **Longer names in scripts.** A compound variable such as `temp.id` may have
+  up to 255 characters once `id` is filled in. Names over 16 characters used
+  to be cut off, so that `temp.202301010010` and `temp.202301010019` shared
+  one value. In the text of the script, 16 characters remain the limit.
+
+### Everything improved in 1.0.17
+
+- **Ctrl-C stops GrADS at once, also while it draws.** Only calculations used
+  to look for it. A picture was finished first, and so were `gxprint`, a large
+  section of a file, and the numbers of `set gxout print`: for streamlines of a
+  fine grid that took 20 seconds. A script that waited for input (`pull`), or in
+  a window for a click (`q pos`), did not stop at all. `undo` takes a half-drawn
+  picture back. No part of a file is left, an animation keeps its last complete
+  frame, and instead of the errors that followed there is one line that says
+  what was interrupted. See [TERMINAL.md](TERMINAL.md#ctrl-c).
+- **The progress line shows for every `display` and `define` that takes more
+  than a second.** Before, it needed a loop that reports: it did not show for a
+  long cross-section, nor for many short averages in one expression, and came
+  late when the first step took long. While data are read ahead it now counts
+  them, instead of standing at 4% and then finishing. For a long section of a
+  NetCDF or HDF5 file, such as a Hovmöller diagram of a year, it tells how much
+  has been read. See [PERFORMANCE.md](PERFORMANCE.md#how-long-it-will-take).
+- **Averages over the whole horizontal plane** read each level once.
+  `ave(ave(th,x=1,x=nx),y=1,y=ny)` as a profile, over time, or as a
+  height-time section went through all levels again for every row. For
+  1024x1024x50 points a profile takes 0.6 seconds instead of 8 with BP5 in 16
+  blocks, and less than one instead of over two minutes in a single block;
+  for compressed NetCDF-4 with 256x256x48 points 0.1 seconds instead of 11.
+  The results are the same to the last bit.
+- **Compressed NetCDF-4 and HDF5 files** get a cache that suits the way each
+  variable is stored. `CACHESIZE` and `set cachesf` did nothing for the first
+  NetCDF file, and made the cache of later ones too small. See
+  [PERFORMANCE.md](PERFORMANCE.md#chunk-cache-of-netcdf-4-and-hdf5-files).
+- **`oacres` looks at the stations within reach of a grid point** instead of
+  all of them, and uses the calculation threads. For 3000 stations on a
+  0.25-degree global grid it takes 0.3 seconds instead of 46, with the same
+  result.
+- **Plots of large grids are drawn faster.** GrADS kept a list of every piece
+  of memory for debugging, and searched it from the start each time. The list
+  is now off unless `GA_MEMTRACK=1` is set. `grfill` of 3600x1801 boxes takes
+  5 seconds instead of 11, with the same picture.
+
+### Everything fixed in 1.0.17
+
+These come from a check of the whole source, OpenGrADS as well as the parts
+added here. Most of them are in the original program too.
+
+Results that were wrong without a message:
+
+- `1dy` as the time increment of `ave`, `mean`, `sum`, `min`, `max`, and
+  `stnave` counted 1140 minutes instead of 1440. An average every day of
+  hourly data took every 19th hour. `24hr` was right.
+- `g` in the area functions, as in `aave(x,g)` and `asum(x,g)`, stood for
+  longitude 0 to 360. On a grid of a limited area with negative longitudes
+  that was the eastern part only: half of a model domain centred on 0, or of
+  a globe from -180 to 180 with both ends. `g` is now every grid box of such
+  a grid. The first column also counts in full where the grid starts at longitude
+  0 and does not go around: a limited area, or longitudes written as a list
+  (`XDEF 144 LEVELS ...`). On other grids nothing changes.
+- `asumg(x,g)` of a global grid counted longitude 0 again as 360, and on a grid
+  whose first point is half a step from 0 two columns: 0.6% too much with 360
+  columns, 2.8% with 72. Now each grid point counts once. `amin(lat,g)` and
+  `amaxlocx(x,g)` could name a latitude or a column beyond such a grid.
+- `amin`, `amax`, and their `loc` functions included one more row and column
+  on each side when the box was given as `x=`, `y=`.
+- `sumg` with a missing second value, `hdivg` next to missing data, `s2g1d`,
+  and `gr2stn(...,-n)` used the missing value as data or lost good points.
+- Division treated every number below 1e-8 as zero, so ratios of small fields
+  such as cloud water were missing. Now a divisor is zero when it is 0, or
+  when it is below 1e-8 and more than 1e8 times smaller than the dividend,
+  as the cosine of the latitude is at a pole. A number typed in the
+  expression, as in `q/1e-9`, always counts as itself. A ratio such as
+  `qi/(qc+qi)` therefore has a value where both fields are only noise, too;
+  `maskout(qi/(qc+qi),qc+qi-1e-8)` leaves those points out, as before.
+- `aave` and its relatives of a constant or of a field already averaged over
+  X or Y used the wrong weights, or crashed.
+- For station data, `atan2` could swap its arguments, `maskout` tested the
+  data instead of a constant mask, and `oabin(...,-f)` averaged the first two
+  reports.
+- A station file with `options sequential` whose reports take more than one
+  record after the header, such as one for each level: no level was found.
+- `lterp(...,bessel)` left out the cubic term.
+- A line of a descriptor was cut in two after 511 characters. With all levels
+  of a `ZDEF ... LEVELS` on one long line, one level became two and those after
+  it were wrong, without a message; a long title or comment was an error. Lines
+  may have any length now, and may end as in Windows.
+- In a NetCDF-4 file whose missing values are all unsigned or 64-bit whole
+  numbers, they were not recognized: 255 or 65535 was drawn as data.
+- A variable without levels, such as surface pressure, has its value at every
+  level when height varies, also in an expression like `d theta/ts`. It was
+  missing or not depending on the file format, the number of times, and the
+  number of threads. A `define` always worked this way.
+- An average over the time or height that is displayed, such as `ave(ts,t=1,t=12)`
+  after `set t 1 12`, gave its one value for every time or level with NetCDF,
+  HDF5, and BP5. It is a single value, as in the original and for binary files.
+- `q time` gave `???` as the day of the week for years after 2020 and before
+  1950.
+- `q pos` without a mouse, as in batch mode, printed whatever was in memory.
+- In a script: `math_acosh` returned another number, `math_format('%d',5)`
+  returned 0, and a last line without a line end was not run. The bundled
+  `mconv` and `sweat_index` therefore drew nothing. `math_format` cut off
+  numbers after 23 characters, and `read()` and `pull` gave a long line in
+  pieces.
+- `set gxout model` with fewer than nine variables drew symbols from whatever
+  was in memory, and for a station without a cloud cover that of the one before.
+- After an animation of contours was interrupted, or came to a time that could
+  not be read, all later contours were without labels.
+
+Crashes, and commands that never came back:
+
+- GrADS reading its commands from a pipe or a file kept running for ever when
+  they ended without `quit` (new in 1.0.16). The commands after the answer to
+  "Landscape mode?" or to `pull` in a script were lost.
+- `repeat 12` and `history -30` with fewer commands in the history, and `history`
+  with a file that cannot be written. They say so now.
+- Station data with a longer report than there was when `stnmap` was run.
+- `sdfopen` of a file with a variable or attribute name over 128 characters,
+  `q attr` of a long list of whole numbers and of HDF5 files, and `bpopen` of
+  a dataset with a text over 4095 characters.
+- A command over 1023 characters typed or pasted at the prompt overwrote other
+  data; the limit is now 8191, and a longer one is refused. With `-E`, the end
+  of the input was not noticed on aarch64.
+- `asum(x,g)` and the other area functions with `g`, for a grid in steps of
+  metres: with a point every 35 m the globe has 6x10^11 points. A request of
+  that size in any other form, as `set lon 0 360` for such a file, now ends
+  with a message instead of the program.
+- `exec` of a file whose last line has no line end, with a line over 299
+  characters, or with long arguments. It also finds files whose name has more
+  than 49 characters now, and takes `~` for the home directory.
+- Titles and labels over 250 characters, function arguments over 1000
+  characters, `vint` with a constant surface pressure or a top within the
+  lowest layer, grid functions while the default file holds station data,
+  `define` with `set looping on`, `set gxout imap` without a window, `set gxout
+  model` with more than ten variables, and a shapefile of contours or shading
+  when the field has one value everywhere.
+- Descriptors with a Gaussian `YDEF` that starts at row 0 or below, and
+  `define` with any Gaussian `YDEF`, which read past the table of latitudes.
+- Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
+  type, with a blank inside a `VECTORPAIRS` pair, as in `u, v`, or with a name
+  over 256 characters before `=>`.
+- `set sdfattr` with a value over 511 characters, `set mpdset` with eight map
+  sets, and `set xaxis` that asks for more labels than `set xlabs` gives.
+- `set xlab`, `ylab`, `clab`, and `prnopts` with a format that is not one for a
+  number, such as `%s`, which they now refuse; `%d` gives whole numbers.
+  Labels of `set xlabs` and `ylabs` may contain a percent sign.
+- Scripts that are empty or hold only comments, and `pull`, `if`, and `while`
+  without their argument.
+- A script waiting for a click in the terminal display when its picture pane
+  was closed.
+- A BP5 dataset without any step yet. One whose data files hold less than its
+  index promises, such as a copy of a run that has not ended, made GrADS wait
+  for good. It now says how many steps are complete, and reads those.
+- A descriptor that lists fewer dimensions than the NetCDF-4 file has for a
+  variable. The error names both numbers now.
+
+Functions and commands that did not do what they say:
+
+- `ts(lon=...)`, `ts(lat=...)`, and `ts(lev=...)` take a coordinate as `q dims`
+  prints it. With six digits it missed the grid point of a fine grid by a
+  trace, and was refused.
+- `ts(stid=...)` and `ts(r=...)` of station data, the documented way to draw
+  the time series of a station, always failed.
+- Height-time plots of `min`, `max`, or `sum` over X or Y of an expression
+  failed for HDF5 and BP5 with fewer than 32 times or one thread.
+- `set gxout bar` draws vertical profiles; the axis of `set gxout errbar` has
+  room for both ends of the bars; `set csmooth linear` reaches the last row and
+  column, which had gaps; `set gxout scatter` leaves out the
+  points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
+  `oacres` accepts its 30 radii; `q gxout` reports the general type.
+- A field that has one value everywhere is drawn from 5 below it to 5 above,
+  as in the original, also when the value is over 500; since 1.0.10 the range
+  was 1% of the value. `set gxout stat` prints a missing value at a single
+  point as missing instead of what was in memory.
+- `set log1d` labels its axes at the powers of ten, and between them when there
+  are few. The labels were at even steps, so that all of them crowded into the
+  last power of ten. The range is found from the values when `set vrange` does
+  not give it, also when some are 0 or negative, which have no place on such an
+  axis: a line to them drew across the page, or the axis was not logarithmic.
+- `gxprint` and `printim` right after `swap`, or after an animation, wrote an
+  empty page. They print the picture on the screen now.
+- `undo` counted `set rgb` and a `display` that gives numbers (`gxout stat`) as
+  steps, so that it seemed to do nothing. As documented, only what shows counts.
+- A `display` that fails no longer leaves its automatic color and mark to the
+  next one, and `q gxconfig` still names the plug-ins after a `reset`.
+- After `clear canvas` (`cc`, `x`) or `clear norset`, a line plot had its Y axis
+  too far to the left if the plot before it had two.
+- Long messages in color were cut off after about 245 characters, and paths
+  after 255 or 511. Paths may have 4095 characters now, in commands as well as
+  after `DSET`, and with averages that several processes share. `gxprint -b` and
+  `-f` left the image out, without a word, when 255 characters or more followed.
+  `pdefwrite` keeps capital letters in the name of its file.
+- In scripts, a tab counts as a blank, `run plot` finds `plot.gs` next to a
+  folder named `plot`, a stray `break` is ignored as its message says, and
+  `read()` and `write()` return nothing after the status and the record.
+- Two sessions that run at the same time both keep their command history.
+- The hints after an error reach programs that send GrADS its commands (`-u`)
+  without suggesting the name that was typed, and the examples for `tcorr`,
+  `tregr`, and `fndlvl` work as they stand.
+- `opengrads` starts through a link to it, as in `~/bin`.
+- The bundled scripts are found when the install folder has a blank in its
+  name. In `GASCRP`, a backslash before a blank, comma, semicolon, or colon
+  makes it part of a name.
+- The Windows launcher keeps the user's `GASCRP` and includes `gscript`.
+- The launcher of the source tree no longer runs a program it finds under
+  `/tmp` when there is no build.
+
 ## opengrads-hpc 1.0.16
 
-This release improves interactive history and completion, adds convenient
-dimension selection and animation steps, and reports the work performed by
-the last analysis command. Vector exports follow the canvas orientation and
-use fewer objects for filled grids and text. The GrADS baseline remains
-`2.2.1.oga.1`.
+This release finds earlier commands by their first letters, completes more with
+Tab, and takes `last` and `nx` when you set dimensions. PDF, SVG, and other vector
+files are smaller. The GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **Up and Down find earlier commands by their first letters:** type `set`, then
+  press Up. See [PROMPT.md](PROMPT.md).
+- **Tab** shows all commands, scripts, files, variables, and functions that fit,
+  in colored groups.
+- **`set z 1 last`,** also with `nx`, `ny`, `nz`, `nt`, and expressions such as
+  `nx/2+1`. See [DIMENSIONS.md](DIMENSIONS.md).
+- **`set loopincr 3`** draws every third time of an animation.
+- **`q performance`** tells how long the last `d` or `define` took, and how it
+  read the data. See [QUERY_PERFORMANCE.md](QUERY_PERFORMANCE.md).
+- **`gxprint plot.svg transparent`** leaves out the background. See
+  [VECTOR_OUTPUT.md](VECTOR_OUTPUT.md).
+
+### Improved
+
+- The commands of earlier sessions are kept, and GrADS starts with color.
+  `OPENGRADS_HISTORY=0` and `OPENGRADS_COLOR=0` turn these off.
+- PDF, SVG, PS, and EPS files of filled grids, shaded contours, and text have
+  fewer objects, so they are smaller and easier to edit.
+
+### Fixed
+
+- PDF, PS, and EPS files have the orientation of the page, and their background
+  covers all of it.
+- `vvmtopo` leaves the dimensions as they were.
+- `color` says when a palette does not exist, before it changes any settings.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.16
 
@@ -92,9 +456,35 @@ animation steps affect the built-in display loop only.
 
 ## opengrads-hpc 1.0.15
 
-This release expands time-worker expressions to BP5 and cross-file inputs,
-adds bounded fixed-time spatial reductions, and provides circular grid shifts
-and a bundled VVM terrain script. The GrADS baseline remains `2.2.1.oga.1`.
+This release extends the time workers to BP5 files and to expressions over several
+files, makes averages over space faster, and adds `roll()` and `vvmtopo`. The
+GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **Time workers for more expressions:** BP5 files, operands from several files as
+  in `zint(qv.3*rhobar.4)`, and 47 of the 67 built-in functions. See
+  [TIME_WORKERS.md](TIME_WORKERS.md).
+- **`roll(expr,shift,x|y)`** shifts a field in X or Y and wraps it around at the
+  ends. See [ROLL.md](ROLL.md).
+- **`vvmtopo topo`** makes the terrain fields `topou`, `topov`, and `topow` for
+  VVM. See [VVMTOPO.md](VVMTOPO.md).
+- **`x`** at the prompt clears the canvas as `cc` does. A script called `x.gs`
+  needs `run x.gs` now. See [CLEAR_CANVAS.md](CLEAR_CANVAS.md).
+
+### Improved
+
+- **Averages, sums, and extremes over X, Y, and Z** read BP5 and HDF5 files in
+  larger pieces. See [SPATIAL_REDUCTIONS.md](SPATIAL_REDUCTIONS.md).
+
+### Fixed
+
+- `if()` with a number or a profile as its condition, where the result has more
+  dimensions.
+- A `define` with several files that fails or is stopped leaves the variable as it
+  was.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.15
 
@@ -181,9 +571,34 @@ runtime.
 
 ## opengrads-hpc 1.0.14
 
-This release improves CPU/OpenMP performance for large reductions and adds
-isolated NetCDF/HDF5 time workers for supported DEFINE and DISPLAY expressions.
-The GrADS baseline remains `2.2.1.oga.1`.
+This release makes large averages and sums faster, and calculates expressions of
+NetCDF and HDF5 files for several times in parallel. The GrADS baseline remains
+`2.2.1.oga.1`.
+
+### New
+
+- **Time workers** calculate a `define` or a profile over time in several
+  processes, as many as `set threads` allows. Averages, sums, and extremes over
+  time use them, too. See [TIME_WORKERS.md](TIME_WORKERS.md).
+- **`opengrads --version`** prints the version, which GrADS also shows when it
+  starts.
+
+### Improved
+
+- **Large averages and sums** of BP5, HDF5, NetCDF, and binary files read and
+  decompress less.
+- **`zint`** of HDF5 files reads the density as a profile, and decompresses with
+  several threads where HDF5 is 2.0 or later.
+
+### Fixed
+
+- Surface fields and profiles from NetCDF and HDF5 files in expressions with 3-D
+  fields, and packed values.
+- Averages over space that are drawn over time.
+- In tmux, the pane for pictures opens beside GrADS even if another window is on
+  the screen.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.14
 
@@ -275,8 +690,34 @@ they are not universal speedups or a direct benchmark against 1.0.13.
 
 ## opengrads-hpc 1.0.13
 
-GrADS for modern simulation output: an ADIOS2/BP5 reader, OpenMP-threaded
-calculations, and native archives for Linux and macOS.
+This release adds functions for integrals over height, levels that follow the
+terrain, and saturation, 76 scripts, and BP5 files compressed with Blosc.
+
+### New
+
+- **`zint(qc*rho)`** integrates over height in metres, for example for the liquid
+  water path. See [ZINT.md](ZINT.md).
+- **`zslice(th,topo)`** takes the level that `topo` gives for each grid point,
+  such as the first one above the terrain. See [ZSLICE.md](ZSLICE.md).
+- **`esat` and `qvsat`** give the saturation vapor pressure and mixing ratio. See
+  [SATURATION.md](SATURATION.md).
+- **`cc`** clears the picture, but keeps levels, colors, and other plot settings
+  for the next one. See [CLEAR_CANVAS.md](CLEAR_CANVAS.md).
+- **76 scripts from gscript** by Chihiro Kodama, such as `color` for levels and
+  colors in one command, and `xcbar` for color bars. See [the notes on
+  them](../lib/scripts/gscript/README.md).
+- **BP5 files compressed with Blosc** open on Linux and macOS. See
+  [BP5.md](BP5.md).
+- **Underscores in the names of defined variables,** as in `define qs_sat=...`.
+
+### Fixed
+
+- With several directories in `GASCRP`, separated by colons, GrADS searched only
+  the first.
+- macOS: your own scripts in `GASCRP` come before bundled ones with the same name,
+  as on Linux.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.13
 
@@ -349,6 +790,28 @@ calculations, and native archives for Linux and macOS.
   already did on Linux: the current directory, then the user's `GASCRP`,
   then `lib/scripts` and `lib/scripts/gscript`.
 
+## opengrads-hpc 1.0.12
+
+This release helps more at the prompt, and repairs pictures in kitty and Konsole.
+
+### New
+
+- **Help after an error:** a command that fails is followed by how to use it, with
+  an example. A name that is not known gets the nearest ones, as in "Did you mean:
+  ts?" See [PROMPT.md](PROMPT.md).
+- **Tab completes more:** the options of `set` and `q` with their values,
+  variables, functions, scripts, and file names.
+- **`~` in file names,** as in `open ~/data/model.ctl`.
+
+### Fixed
+
+- kitty in tmux: pictures went black and flickered during an animation.
+- Konsole in tmux: the picture disappeared bit by bit while a script printed text.
+- A function without anything in its parentheses, such as `d coll2gr()`, could
+  crash GrADS.
+
+<!-- end of the release page -->
+
 ### Added in 1.0.12
 
 - **Usage after an error.** A command typed at the prompt that fails is
@@ -398,6 +861,27 @@ calculations, and native archives for Linux and macOS.
   some commands that was enough to end GrADS with a segmentation fault.
   They now get an empty argument and report the error.
 
+## opengrads-hpc 1.0.11
+
+With this release opengrads-hpc can update itself. It also repairs pictures in
+Windows Terminal.
+
+### New
+
+- **`./opengrads --update`** installs the newest release in place of this one, and
+  a line at the start says when there is one. Nothing is installed unless you ask.
+  `OPENGRADS_UPDATE_CHECK=0` turns the daily check off. See
+  [RELEASES.md](RELEASES.md#updating).
+
+Versions up to 1.0.10 do not have this command: update them once by hand.
+
+### Fixed
+
+- Windows Terminal with tmux: the picture filled only a part of its pane. With
+  tmux 3.4, also set `GA_TERM_PROTOCOL=sixel`. See [TERMINAL.md](TERMINAL.md).
+
+<!-- end of the release page -->
+
 ### Added in 1.0.11
 
 - **Updates.** When GrADS starts in a terminal, the launcher says when a
@@ -433,6 +917,49 @@ calculations, and native archives for Linux and macOS.
   own, leave at 16 x 32 until the pane is resized; the picture came out at
   10/16 of the pane in Windows Terminal. GrADS now sizes it by the pane's
   cells.
+
+## opengrads-hpc 1.0.10
+
+This release draws plots in the terminal, without X, and shows how long a
+calculation will take.
+
+### New
+
+- **Plots in the terminal:** `-d Term` shows pictures and animations beside the
+  prompt in tmux. It works in iTerm2, kitty, WezTerm, Ghostty, and terminals that
+  show sixel pictures, and GrADS chooses it by itself where there is no `DISPLAY`.
+  See [TERMINAL.md](TERMINAL.md).
+- **macOS:** windows through XQuartz, and plots in the terminal.
+- **A progress line** with the time left for `ave`, `sum`, `define`, and other
+  calculations that take over a second. `GA_PROGRESS=off` turns it off. See
+  [PERFORMANCE.md](PERFORMANCE.md).
+
+### Improved
+
+- **Undo** is on from the start, for the last ten commands, and also brings back a
+  picture that `c` cleared. See [UNDO.md](UNDO.md).
+- **Averages over X, Y, and Z** are faster. The profile of horizontal means of a
+  256 × 256 × 100 BP5 variable takes 0.6 s instead of 12.8 s.
+- **Axes of very small or large values** show the power of ten once, at the end.
+- **Ctrl-C** clears a half-typed command, and no longer ends GrADS.
+
+### Corrected results
+
+- `ave`, `mean`, and `sum` over time with `-b` gave the times wrong weights. GrADS
+  2.2.1 and 2.2.3 do so as well.
+
+### Fixed
+
+- Very small and very large values crashed or hung GrADS, or drew nothing:
+  contours, shading, lines, wind barbs, streamlines, `fndlvl`, `gxout stat`, and
+  `gxout grid`.
+- After `undo`, the next plot kept the axis range and other settings of the one
+  that was undone.
+- Linux: an older OpenGrADS in the same directory kept GrADS from starting.
+- The names of displays and printers may be typed in small letters, as in
+  `-d x11`.
+
+<!-- end of the release page -->
 
 ### Added in 1.0.10
 
@@ -650,6 +1177,58 @@ calculations, and native archives for Linux and macOS.
   This fix was listed under 1.0.9, but it came after that release was
   built; the 1.0.9 archives still have the old weights.
 
+## opengrads-hpc 1.0.9-term
+
+This is [1.0.9](https://github.com/Lance798/opengrads-hpc/releases/tag/v1.0.9)
+with a first version of plots in the terminal.
+[1.0.10](https://github.com/Lance798/opengrads-hpc/releases/tag/v1.0.10) has the
+complete one.
+
+### New
+
+- **Plots in the terminal:** `-d Term` shows pictures and animations in iTerm2 and
+  WezTerm without X, beside the prompt in tmux. See [TERMINAL.md](TERMINAL.md).
+
+### Corrected results
+
+- `ave`, `mean`, and `sum` over time with `-b` gave the times wrong weights. GrADS
+  2.2.1 and 2.2.3 do so as well.
+
+## opengrads-hpc 1.0.9
+
+This release opens more kinds of NetCDF and BP5 files, averages BP5 data over time
+much faster, and adds 13 plotting scripts.
+
+### New
+
+- **13 plotting scripts from bGASL** by Bin Guan: `plot`, `shadcon`, `vector`,
+  `vcr`, `subplot`, `legend`, `save`, and more. `subplot` takes other arguments
+  than before: `subplot <panels> <index> [<columns>]`.
+- **`sdfopen`** opens files without an X or Y coordinate, such as zonal means and
+  single columns, and files with a 365-day calendar.
+- **`bpopen`** reads 1-D data, such as a reference profile. A field written once,
+  such as terrain, holds for every time.
+
+### Improved
+
+- **Averages of BP5 data over time** are faster: an x-z section over 241 times
+  takes 0.06 s instead of 5.5 s. See
+  [PERFORMANCE.md](PERFORMANCE.md#time-averages-of-bp5-data).
+- **Model grids in metres or kilometres** are converted to degrees by `bpopen` and
+  `sdfopen`, so that area means and map labels are right.
+- **`bpopen`** takes the times from the file.
+- A file with another calendar than the open ones is refused, instead of getting
+  wrong dates.
+
+### Fixed
+
+- Linux: GrADS crashed at the start if the machine did not have the locale that
+  `LANG` or `LC_CTYPE` names, such as the one the macOS Terminal sends over ssh.
+- Linux: libraries in `LD_LIBRARY_PATH`, for example from modules or conda,
+  replaced those of the archive.
+
+<!-- end of the release page -->
+
 ### Added in 1.0.9
 
 - **Plotting scripts from bGASL.** Thirteen scripts from Bin Guan's GrADS
@@ -757,6 +1336,31 @@ calculations, and native archives for Linux and macOS.
   The packager now refuses an archive that a decoy `LD_LIBRARY_PATH` can
   override. With 1.0.8, start GrADS as `env -u LD_LIBRARY_PATH ./opengrads`.
 
+## opengrads-hpc 1.0.8
+
+This release adds undo.
+
+### New
+
+- **Undo:** after `set undo 10`, `undo` takes back the last command that changed
+  the picture, up to ten times. See [UNDO.md](UNDO.md).
+
+### Fixed
+
+- `bpopen` divided coordinates in metres by 1000, so that the levels differed from
+  those of a descriptor.
+- `bpopen` could hang with very many similar names, and did not open files whose
+  variable names have spaces or a `~`. It leaves such variables out now, and says
+  so.
+- Programs started from GrADS, as with `!ls`, used the libraries of the archive.
+
+### Removed
+
+- There is no archive for Macs with an Intel processor any more.
+  [INSTALL.md](INSTALL.md) tells how to build GrADS from source.
+
+<!-- end of the release page -->
+
 ### Added in 1.0.8
 
 - **Undo for the plot.** `set undo 10` turns undo on and keeps ten steps,
@@ -806,6 +1410,8 @@ calculations, and native archives for Linux and macOS.
   carries its own `$ORIGIN`-relative RUNPATH instead, which cannot be
   inherited, and the launcher exports nothing.
 
+## opengrads-hpc 1.0.7
+
 ### Fixed in 1.0.7
 
 - **1.0.6 did not start on modern Linux.** It bundled glibc alongside the
@@ -814,6 +1420,8 @@ calculations, and native archives for Linux and macOS.
   anything. The bundled glibc now lives in its own directory that is never
   placed on `LD_LIBRARY_PATH`; it is reached only through the bundled loader,
   where loader and libc match. Verified on glibc 2.39, 2.28, 2.27, and 2.24.
+
+## opengrads-hpc 1.0.6
 
 ### Fixed in 1.0.6
 
@@ -829,6 +1437,8 @@ calculations, and native archives for Linux and macOS.
   path does not exist and `sdfopen` failed with `UDUNITS package
   initialization failure`. This affected 1.0.5 and earlier.
 
+## opengrads-hpc 1.0.5
+
 ### Fixed in 1.0.5
 
 - **Line editing no longer corrupts the display.** The coloured prompt handed
@@ -838,6 +1448,8 @@ calculations, and native archives for Linux and macOS.
   command. The escapes are now marked non-printing with readline's
   `RL_PROMPT_START_IGNORE`/`RL_PROMPT_END_IGNORE`.
 
+## opengrads-hpc 1.0.4
+
 ### Fixed in 1.0.4
 
 - **`dtype hdf5_grid` now reads data.** 1.0.3 could open an HDF5 file but
@@ -845,6 +1457,8 @@ calculations, and native archives for Linux and macOS.
   GrADS stored HDF5 object ids in a 32-bit `gaint`, but HDF5 widened `hid_t`
   to 64 bits in version 1.10, so every id was truncated. The ids are now held
   in a 64-bit type. Verified against hdf5-1.10.5.
+
+## opengrads-hpc 1.0.3
 
 ### Fixed in 1.0.3
 
@@ -866,6 +1480,8 @@ calculations, and native archives for Linux and macOS.
   finds HDF5 in the standard location, and source builds on Debian now add
   the multiarch path explicitly.
 
+## opengrads-hpc 1.0.2
+
 ### Fixed in 1.0.2
 
 - **Prompt colour and Tab completion.** 1.0.0 and 1.0.1 linked BSD libedit,
@@ -873,6 +1489,8 @@ calculations, and native archives for Linux and macOS.
   `[32mga-> [39m` as literal text) and appends a space after ambiguous
   completions. GNU Readline is restored, so the green prompt and Tab
   behaviour match the earlier `bp5.*` releases again.
+
+## opengrads-hpc 1.0.1
 
 ### Fixed in 1.0.1
 
@@ -883,8 +1501,10 @@ calculations, and native archives for Linux and macOS.
   launcher now points `TERMINFO_DIRS` at the usual system locations. An
   explicit `TERMINFO` or `TERMINFO_DIRS` you set yourself still wins.
 
-1.0.0 was the first release under the `opengrads-hpc` name and its own version
-line. Earlier `v2.2.1.oga.1-bp5.*` tags remain available and are unaffected.
+## opengrads-hpc 1.0.0
+
+The first release under the `opengrads-hpc` name and its own version line. Earlier
+`v2.2.1.oga.1-bp5.*` tags remain available and are unaffected.
 
 **Based on GrADS 2.2.1 / OpenGrADS 2.2.1.oga.1.** Descriptor files, `.gs`
 scripts, and command syntax are unchanged, and `grads` still reports the GrADS

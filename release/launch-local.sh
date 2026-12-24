@@ -40,11 +40,19 @@ export GA_ROOT="$plugin_dir"
 export GAUDPT="$plugin_table"
 export GADDIR="$repo_root/cola/data"
 # The user's own scripts first, as in the launchers
-if [[ -n "${GASCRP:-}" ]]; then
-  export GASCRP="$GASCRP:$repo_root/lib/scripts:$repo_root/lib/scripts/gscript"
-else
-  export GASCRP="$repo_root/lib/scripts:$repo_root/lib/scripts/gscript"
-fi
+# GrADS separates the directories in GASCRP at blanks, commas, semicolons, and
+# colons; one of these in the path of this install gets a backslash.
+script_entry()
+{
+  if [[ "$1" == *[\ ,\;:]* ]]; then
+    printf '%s' "$1" | sed 's/[ ,;:]/\\&/g'
+  else
+    printf '%s' "$1"
+  fi
+}
+export OPENGRADS_SCRIPTS="$repo_root/lib/scripts"
+script_dir="$(script_entry "$repo_root/lib/scripts")"
+export GASCRP="${GASCRP:+$GASCRP:}$script_dir:$script_dir/gscript"
 
 runtime_path="$plugin_dir"
 if [[ -n "${OPENGRADS_RUNTIME_LIBRARY_PATH:-}" ]]; then

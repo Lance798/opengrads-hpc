@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Added in 2026 for calculation progress. GPLv2; see COPYING.
 #
-# Long calculations (ave and its kin, tloop, eloop, gint, define) show a
-# progress line on the terminal: what runs, how far along, how long it has
-# taken and about how long is left. It appears only on a terminal and only
-# once a calculation has run for a while (GA_PROGRESS sets the delay; it is
-# set tiny here so the short calculations below show it), and it is taken
-# away before anything else is printed, so output and logs read as before.
+# Long calculations show a progress line on the terminal: what runs, how far
+# along, how long it has taken and about how long is left. It appears only on
+# a terminal and only once a command has run for a while (GA_PROGRESS sets
+# the delay; it is set tiny here so the short calculations below show it),
+# and it is taken away before anything else is printed, so output and logs
+# read as before. Every display and define that takes that long shows it,
+# with or without a loop in it that tells how far it is.
 
 set -euo pipefail
 
@@ -172,4 +173,27 @@ grep -Eq '^iterm 1 [0-9]+$' <<< "$result" || fail 'iTerm2 was not told the progr
 [[ "$(grep '^iterm ' <<< "$result" | tail -n 1)" == 'iterm 0 ' ]] ||
   fail "iTerm2's progress bar was left up" "$result"
 
-printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, no terminal\n'
+# 6. A display without ave and the like shows the line too, and the wait counts
+#    from the start of the command: ten averages of 0.1 s make a second.
+#    (The file has a hole for its data, so it takes no space.)
+python3 - "$test_root" <<'PYTHON'
+import os, sys
+with open(os.path.join(sys.argv[1], 'big.dat'), 'wb') as f:
+    f.truncate(3000 * 3000 * 4 * 2)
+with open(os.path.join(sys.argv[1], 'big.ctl'), 'w') as f:
+    f.write('dset ^big.dat\nundef -999\nxdef 3000 linear 0 0.1\nydef 3000 linear 0 0.05\nzdef 1 levels 1000\n'
+            'tdef 2 linear 00z01jan2020 1hr\nvars 1\na 0 99 a\nendvars\n')
+PYTHON
+plain="$(printf 'sqrt(a+1)+%.0s' {1..40})a"
+means="$(printf 'ave(a,t=1,t=2)+%.0s' {1..24})a"
+result="$(onterm 'GA_PROGRESS=0.3 LANG=C' "open $test_root/big.ctl" 'set gxout stat' "d $plain")"
+grep -Eq '^frame display( \[[#.]+\] +[0-9]+%  [0-9]+/3000)?  [0-9]+ threads?  ' <<< "$result" ||
+  fail 'a long display without a loop showed no progress line' "$result"
+result="$(onterm 'GA_PROGRESS=0.6 LANG=C' "open $test_root/big.ctl" 'set t 1' 'set gxout stat' "d $means")"
+grep -q '^frame ' <<< "$result" ||
+  fail 'many short averages in one command showed no progress line' "$result"
+awk '/^frame /{shown=1} /^erase$/{shown=0} /^text .*ga->/{if (shown) bad=1}
+     END{exit bad}' <<< "$result" ||
+  fail 'a progress line was left up after many averages' "$result"
+
+printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, any long command, no terminal\n'

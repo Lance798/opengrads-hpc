@@ -55,6 +55,10 @@ gaint gxprint (char *fnout, gaint xin, gaint yin, gaint bwin, gaint fmtflg,
 
   /* draw the contents of the metabuffer */
   gxhdrw (0,1);
+  if (gaqsig()) {
+    gxGDstop();
+    return (13);
+  }
   if (rc) return (rc);
 
   /* Add the foreground image */

@@ -383,6 +383,14 @@ gaint retcod;
 }
 
 
+/* Ctrl-C while the image was drawn: there will be none */
+void gxGDstop (void) {
+  gdImageDestroy(im);
+  im = NULL;
+  xyflag = fflag = xycnt = 0;
+}
+
+
 /* report on configuration */
 void gxGDcfg (void) {
   printf("gd-%s ",GD_VERSION_STRING);

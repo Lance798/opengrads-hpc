@@ -37,8 +37,8 @@ range. Division by zero, overflow, unknown
 names, mismatched axis names (`set x 1 ny`) and extra arguments fail without
 changing the dimension environment. Original numeric endpoints, including
 fractional indices, scientific notation, and out-of-domain selections, keep
-their existing coordinate interpretation. These names are local to SET;
-data variables and DEFINE names such as `nx` remain available.
+their existing coordinate interpretation. Data variables and DEFINE names such
+as `nx` remain available.
 
 ## Longitude, latitude and vertical coordinates
 
@@ -61,6 +61,24 @@ accept `nx/ny/nz` or keyword arithmetic such as `last-1`; use the indexed SET
 command to move by layers or grid cells. Physical endpoint keywords require
 a gridded file; ordinary numeric station-data bounds retain their behavior.
 As with numeric bounds, a descending X/Y selection may be rejected by DISPLAY.
+
+## In functions and after a variable
+
+Since 1.0.17 the grid coordinates in the arguments of functions, and those in
+parentheses after a variable, take the same names:
+
+```text
+d ave(ts,t=1,t=last)
+d ave(ts,t=last-11,t=last)
+d aave(ts,x=1,x=nx,y=1,y=ny/2)
+d ts(t=last)-ts(t=1)
+```
+
+They stand after `x=`, `y=`, `z=`, `t=`, and `e=`, alone or with one number added,
+subtracted, multiplied, or divided; the result is rounded to a whole grid number.
+In a function they refer to the default file, after a variable to the file it
+comes from. World coordinates (`lon=`, `lat=`, `lev=`, `time=`) and offsets
+(`t+1`) take numbers only.
 
 ## Full file dimension sizes
 

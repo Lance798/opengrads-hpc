@@ -293,7 +293,7 @@ struct gacmn {
   gaint impflg;              /* Implied run flag */
   char *impnam;              /* Implided run script name */
   gaint impcmd;              /* Implicit run */
-  gaint sig;                 /* User has signalled */
+  gaint sig;                 /* Ctrl-C: 1 pressed, 2 and something stopped for it */
   gaint ptflg;		     /* Pattern fill flag */
   gaint ptopt;		     /* Pattern option: */
 			     /*		0, open  */
@@ -368,6 +368,7 @@ struct gastat {
   gafloat *sbuf;             /* Buffer for file I/O equal in length
                                 to the size needed to hold
                                 the largest station report            */
+  gaint sbufsz;              /* That size: a number of values         */
   gadouble *rbuf;            /* Buffer for file I/O equal in length
                                 to one grid row in the file           */
   unsigned char *pbuf;       /* Same as rbuf, for unpacking           */
@@ -555,8 +556,8 @@ struct gagrid {
 /* Structure that contains attribute metadata */
 struct gaattr {
   struct gaattr *next;          /* Address of next attribute */
-  char  varname[129];           /* Name of variable or 'global' */
-  char  name[129];              /* Name of attribute -- e.g. "units" */
+  char  varname[257];           /* Name of variable or 'global'; a NetCDF name has up to 256 letters */
+  char  name[257];              /* Name of attribute -- e.g. "units" */
   char  type[129];              /* Type of attribute -- e.g. "String", "Float32", etc. */
   gaint nctype;                 /* NetCDF (or HDF) data type index value */
   gaint len;                    /* Length of this attribute */
@@ -693,6 +694,7 @@ struct gavar {
   gaint recoff;                /* Record (XY grid) offset of the start
                                   of this variable within a time group */
   gaint ncvid;                 /* netcdf vid for this variable         */
+  gaint cachegen;              /* state of "set cachesf" when its chunk cache was set */
   gaint sdvid;                 /* hdf vid for this variable            */
   gah5id h5vid;                /* hdf5 dataset id for this variable    */
   gaint levels;                /* Number of levels for this variable.
@@ -719,10 +721,14 @@ struct gavar {
 };
 
 /* Structure that describes a function call.                           */
+
+#define GAFARGS 40             /* Most arguments a function can have   */
+#define GAFBUFF 4096           /* Most characters in them              */
+
 struct gafunc {
   gaint argnum;                /* Number of arguments found by fncprs  */
-  char *argpnt[20];            /* Pointers to the argument strings     */
-  char buff[1000];             /* Argument string buffer               */
+  char *argpnt[GAFARGS];       /* Pointers to the argument strings     */
+  char buff[GAFBUFF];          /* Argument string buffer               */
 };
 
 /* Structure that contains a pointer to gaexpr (for user defined plug-ins) */
@@ -758,6 +764,7 @@ struct smem {
     struct gagrid *pgr; /* Operand (grid or stn)                      */
     struct gastn *stn;
   } obj;
+  gaint lit;         /* 1 for a number typed in the expression         */
 };
 
 /* Index structure, for when the records in a data file are indexed.
@@ -832,6 +839,12 @@ typedef struct {
     char *edimname;
 } GASDFPARMS ;
 
+/* A line of a descriptor file (garecnext) */
+struct garec {
+  char *rec,*mrec;           /* in lower case, and as it is */
+  size_t rsize,msize;        /* their sizes */
+};
+
 struct sdfnames {
   char abbrv[16];            /* GrADS var name                    */
   char longnm[257];          /* netcdf/hdf var name if different  */
@@ -845,6 +858,10 @@ struct sdfnames {
 
 void gasig (gaint);
 gaint gaqsig (void);
+gaint gahurry (void);
+gaint gacut (void);
+gaint gawaitin (void);
+void gacutfile (char *, gaint);
 void gainit (void);
 void gaudpdef (void);
 char * gaqupb (char *, gaint);
@@ -879,6 +896,7 @@ gaint gadraw (char *, struct gacmn *);
 gaint gardrw (char *, struct gacmn *);
 gaint gaexec (char *, struct gacmn *);
 char *gagsdo (char *, gaint *);
+gaint gamsgbuffered (void);
 gaint gagsdimsize (const char *, const char *, gaint *);
 gaint gadimsize (struct gafile *, struct gafile *, const char *, const char *, gaint *);
 gaint gaposint (const char *, gaint *);
@@ -907,14 +925,20 @@ void cleanup (char *);
 void mygreta(char *);
 struct gastat *getpst (struct gacmn *);
 void gaprnt (gaint, char *);
+void gaopnote (const char *);
+void gaopnotes (struct gafile *);
 gaint prntgaattr (struct gafile *, char *, gaint, gaint);
 
 /* Functions in GAUTIL.C: progress of long calculations */
 
+char *ganumfmt (const char *, size_t, gaint);
+void ganumstr (char *, size_t, const char *, gadouble);
 gaint gaprogbeg (const char *, gaint);
 void gaprogtotal (gaint);
 void gaprogstep (gaint);
 void gaprogpulse (void);
+void gaprogahead (gaint);
+void gaprogcommand (const char *);
 void gaprogend (gaint);
 void gaprogpause (void);
 void gaprogreset (void);
@@ -945,7 +969,10 @@ gaint sdfdefdim (gaint, char *, gaint, gaint *, gaint *, gaint, gaint);
 
 gaint gaddes (char *, struct gafile *, gaint);
 gaint deflin (char *, struct gafile *, gaint, gaint);
-gaint deflev (char *, char *, struct gafile *, gaint);
+gaint deflev (char *, struct garec *, struct gafile *, gaint);
+gaint garecnext (struct garec *, FILE *);
+void garecfree (struct garec *);
+void garecshow (struct garec *);
 gaint ddfattr (char *, struct gafile *);
 struct gaattr *parseattr (char *);
 struct gafile *getpfi (void);
@@ -1037,6 +1064,7 @@ void ll2rotll (gadouble *, gadouble, gadouble, gadouble *, gadouble *, gadouble 
 void gaiomg (void);
 gaint gancsetup (void);
 gaint gancgrid(gadouble *, char *, gaint, gaint);
+gaint gancsect (gaint, gaint, gaint, size_t *, size_t *, void *, char);
 gaint gancrow (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gahrow  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gah5row  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
@@ -1263,7 +1291,7 @@ gaint gashdc (struct gacmn *, gadouble);
     getenm: Get ensemble name
     dqual: test if two doubles are equal                                                 */
 
-gaint nxtcmd (char *, char *);
+gaint nxtcmd (char *, gaint, char *);
 void timadd (struct dt *, struct dt *);
 void timsub (struct dt *, struct dt *);
 gadouble t2gr (gadouble *, struct dt *);
@@ -1302,7 +1330,7 @@ gaint cmpch (char *, char *, gaint);
 void gafree (struct gastat *);
 void gagfre (struct gagrid *);
 void gasfre (struct gastn *);
-void fnmexp (char *, char *, char *);
+void fnmexp (char *, gaint, char *, char *);
 gaint gahome (const char *, char *, size_t);
 gaint gagbb (unsigned char *, gaint, gaint);
 gaint gagby (unsigned char *, gaint, gaint);
@@ -1316,6 +1344,7 @@ void gabswp8 (void *, gaint);
 void gahswp (struct rpthdr *);
 gaint dayweek (struct dt *);
 gaint wrdlen (char *);
+gaint gagetline (FILE *, char **, size_t *);
 void ganbswp(char *, gaint);
 /* Wesley Ebisuzaki routines */
 gaint flt2ibm(gafloat x, unsigned char *ibm);
@@ -1330,11 +1359,12 @@ gadouble *cpscal (gadouble *, gaint, gaint, gaint);
 gaint getvnm (struct gavar *, char *);
 gaint getenm (struct gaens *, char *);
 gaint dequal(gadouble, gadouble, gadouble);
-gaint nxrdln (char *, char *);
+gaint nxrdln (char *, gaint, char *);
 
 /* Functions in GASRCP:
     gsfile: run a script file used in gauser.c */
 char *gsfile (char *, gaint *, gaint);
+char *gsdirnxt (char **);
 
 
 #ifdef USEGADAP
