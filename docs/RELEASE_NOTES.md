@@ -1,12 +1,69 @@
-## opengrads-hpc 1.0.16
+## opengrads-hpc 1.0.17
 
-This release improves interactive history and completion, adds convenient
-dimension selection and animation steps, and reports the work performed by
-the last analysis command. Vector exports follow the canvas orientation and
-use fewer objects for filled grids and text. The GrADS baseline remains
-`2.2.1.oga.1`.
+This release comes from a check of the whole source, of OpenGrADS as well as of
+what was added here. Several functions gave wrong numbers without a message,
+most of them in the original program too, so it is worth updating for that
+alone. The GrADS baseline remains `2.2.1.oga.1`.
 
-### Added since 1.0.16 (not yet released)
+### New
+
+- **`q commands`** lists the fewest commands that draw the picture on the
+  screen, and `gxprint fig.gs` saves them as a script. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md).
+- **`animate`** draws the whole picture again, with all its variables, for
+  every time.
+- **Clicks in the terminal display:** `q pos` and the zoom scripts work in
+  tmux as in a window.
+- **`sdfopen`** opens files without values for levels or times, such as WRF
+  output, and says when times are uneven or a file is cut short.
+- **Scripts** may have function calls within function calls, and names of
+  compound variables may have 255 characters.
+
+### Improved
+
+- **Ctrl-C stops GrADS at once,** also while it draws, prints, reads a large
+  file, or waits for input. See [TERMINAL.md](TERMINAL.md#ctrl-c).
+- **Every `d` and `define` that takes over a second shows its progress.**
+- **Faster:** profiles and height-time sections of horizontal means (10 to 100
+  times), `oacres` (100 times and more with thousands of stations), compressed
+  NetCDF-4 and HDF5 files, and `grfill` of large grids (twice).
+
+### Corrected results
+
+- `ave` and its relatives with the time increment `1dy` took every 19th hour of
+  hourly data.
+- `g` in `aave(x,g)`, `asum(x,g)`, and the like was only the part of a limited
+  grid east of longitude 0.
+- `amax` and `amin` with a box as `x=`, `y=` took one more row and column on
+  each side.
+- Ratios of small fields, such as cloud water, were missing: every divisor below
+  1e-8 counted as zero.
+- Variables without levels, as in `d theta/ts` in a height section, were mostly
+  missing.
+- 255 or 65535 in NetCDF-4 files whose missing values are unsigned was drawn as
+  data, and a line of a descriptor over 511 characters, such as a long list of
+  levels, was cut in the middle of a number.
+- Also `sumg`, `hdivg`, `gr2stn -n`, `lterp`, and area means of a constant;
+  `atan2`, `maskout`, and `oabin -f` of station data; station files with a
+  report in several records; `math_acosh` and `math_format('%d')` in scripts.
+
+### Fixed
+
+- Crashes with `asum(x,g)` on model grids in metres, commands from a pipe that
+  end without `quit`, `exec`, `vint` with a constant, long commands and titles,
+  and files that are broken or incomplete.
+- `ts(stid=...)`, bars of a vertical profile, `gxprint` after `swap` or an
+  animation, `undo` after commands that draw nothing, and more.
+
+### When you update
+
+Scripts run as before. Numbers from the functions above change. A ratio such as
+`qi/(qc+qi)` has a value where both are next to nothing, too; leave those points
+out with `maskout(qi/(qc+qi),qc+qi-1e-8)`.
+
+<!-- end of the release page -->
+
+### Everything added in 1.0.17
 
 - **The commands behind a picture.** `q commands` lists the fewest commands
   that draw the picture on the screen: without what was cleared or undone, and
@@ -44,7 +101,7 @@ use fewer objects for filled grids and text. The GrADS baseline remains
   to be cut off, so that `temp.202301010010` and `temp.202301010019` shared
   one value. In the text of the script, 16 characters remain the limit.
 
-### Improved since 1.0.16 (not yet released)
+### Everything improved in 1.0.17
 
 - **Ctrl-C stops GrADS at once, also while it draws.** Only calculations used
   to look for it. A picture was finished first, and so were `gxprint`, a large
@@ -81,7 +138,7 @@ use fewer objects for filled grids and text. The GrADS baseline remains
   is now off unless `GA_MEMTRACK=1` is set. `grfill` of 3600x1801 boxes takes
   5 seconds instead of 11, with the same picture.
 
-### Fixed since 1.0.16 (not yet released)
+### Everything fixed in 1.0.17
 
 These come from a check of the whole source, OpenGrADS as well as the parts
 added here. Most of them are in the original program too.
@@ -227,6 +284,14 @@ Functions and commands that did not do what they say:
 - The Windows launcher keeps the user's `GASCRP` and includes `gscript`.
 - The launcher of the source tree no longer runs a program it finds under
   `/tmp` when there is no build.
+
+## opengrads-hpc 1.0.16
+
+This release improves interactive history and completion, adds convenient
+dimension selection and animation steps, and reports the work performed by
+the last analysis command. Vector exports follow the canvas orientation and
+use fewer objects for filled grids and text. The GrADS baseline remains
+`2.2.1.oga.1`.
 
 ### Added in 1.0.16
 
@@ -571,6 +636,8 @@ calculations, and native archives for Linux and macOS.
   already did on Linux: the current directory, then the user's `GASCRP`,
   then `lib/scripts` and `lib/scripts/gscript`.
 
+## opengrads-hpc 1.0.12
+
 ### Added in 1.0.12
 
 - **Usage after an error.** A command typed at the prompt that fails is
@@ -620,6 +687,8 @@ calculations, and native archives for Linux and macOS.
   some commands that was enough to end GrADS with a segmentation fault.
   They now get an empty argument and report the error.
 
+## opengrads-hpc 1.0.11
+
 ### Added in 1.0.11
 
 - **Updates.** When GrADS starts in a terminal, the launcher says when a
@@ -655,6 +724,8 @@ calculations, and native archives for Linux and macOS.
   own, leave at 16 x 32 until the pane is resized; the picture came out at
   10/16 of the pane in Windows Terminal. GrADS now sizes it by the pane's
   cells.
+
+## opengrads-hpc 1.0.10
 
 ### Added in 1.0.10
 
@@ -872,6 +943,8 @@ calculations, and native archives for Linux and macOS.
   This fix was listed under 1.0.9, but it came after that release was
   built; the 1.0.9 archives still have the old weights.
 
+## opengrads-hpc 1.0.9
+
 ### Added in 1.0.9
 
 - **Plotting scripts from bGASL.** Thirteen scripts from Bin Guan's GrADS
@@ -979,6 +1052,8 @@ calculations, and native archives for Linux and macOS.
   The packager now refuses an archive that a decoy `LD_LIBRARY_PATH` can
   override. With 1.0.8, start GrADS as `env -u LD_LIBRARY_PATH ./opengrads`.
 
+## opengrads-hpc 1.0.8
+
 ### Added in 1.0.8
 
 - **Undo for the plot.** `set undo 10` turns undo on and keeps ten steps,
@@ -1028,6 +1103,8 @@ calculations, and native archives for Linux and macOS.
   carries its own `$ORIGIN`-relative RUNPATH instead, which cannot be
   inherited, and the launcher exports nothing.
 
+## opengrads-hpc 1.0.7
+
 ### Fixed in 1.0.7
 
 - **1.0.6 did not start on modern Linux.** It bundled glibc alongside the
@@ -1036,6 +1113,8 @@ calculations, and native archives for Linux and macOS.
   anything. The bundled glibc now lives in its own directory that is never
   placed on `LD_LIBRARY_PATH`; it is reached only through the bundled loader,
   where loader and libc match. Verified on glibc 2.39, 2.28, 2.27, and 2.24.
+
+## opengrads-hpc 1.0.6
 
 ### Fixed in 1.0.6
 
@@ -1051,6 +1130,8 @@ calculations, and native archives for Linux and macOS.
   path does not exist and `sdfopen` failed with `UDUNITS package
   initialization failure`. This affected 1.0.5 and earlier.
 
+## opengrads-hpc 1.0.5
+
 ### Fixed in 1.0.5
 
 - **Line editing no longer corrupts the display.** The coloured prompt handed
@@ -1060,6 +1141,8 @@ calculations, and native archives for Linux and macOS.
   command. The escapes are now marked non-printing with readline's
   `RL_PROMPT_START_IGNORE`/`RL_PROMPT_END_IGNORE`.
 
+## opengrads-hpc 1.0.4
+
 ### Fixed in 1.0.4
 
 - **`dtype hdf5_grid` now reads data.** 1.0.3 could open an HDF5 file but
@@ -1067,6 +1150,8 @@ calculations, and native archives for Linux and macOS.
   GrADS stored HDF5 object ids in a 32-bit `gaint`, but HDF5 widened `hid_t`
   to 64 bits in version 1.10, so every id was truncated. The ids are now held
   in a 64-bit type. Verified against hdf5-1.10.5.
+
+## opengrads-hpc 1.0.3
 
 ### Fixed in 1.0.3
 
@@ -1088,6 +1173,8 @@ calculations, and native archives for Linux and macOS.
   finds HDF5 in the standard location, and source builds on Debian now add
   the multiarch path explicitly.
 
+## opengrads-hpc 1.0.2
+
 ### Fixed in 1.0.2
 
 - **Prompt colour and Tab completion.** 1.0.0 and 1.0.1 linked BSD libedit,
@@ -1095,6 +1182,8 @@ calculations, and native archives for Linux and macOS.
   `[32mga-> [39m` as literal text) and appends a space after ambiguous
   completions. GNU Readline is restored, so the green prompt and Tab
   behaviour match the earlier `bp5.*` releases again.
+
+## opengrads-hpc 1.0.1
 
 ### Fixed in 1.0.1
 
@@ -1105,8 +1194,10 @@ calculations, and native archives for Linux and macOS.
   launcher now points `TERMINFO_DIRS` at the usual system locations. An
   explicit `TERMINFO` or `TERMINFO_DIRS` you set yourself still wins.
 
-1.0.0 was the first release under the `opengrads-hpc` name and its own version
-line. Earlier `v2.2.1.oga.1-bp5.*` tags remain available and are unaffected.
+## opengrads-hpc 1.0.0
+
+The first release under the `opengrads-hpc` name and its own version line. Earlier
+`v2.2.1.oga.1-bp5.*` tags remain available and are unaffected.
 
 **Based on GrADS 2.2.1 / OpenGrADS 2.2.1.oga.1.** Descriptor files, `.gs`
 scripts, and command syntax are unchanged, and `grads` still reports the GrADS

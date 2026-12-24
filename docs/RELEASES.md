@@ -167,9 +167,9 @@ because the work is mostly done, but two things remain:
 - The MSYS2 package is named `mingw-w64-x86_64-libgeotiff`, not
   `mingw-w64-x86_64-geotiff`. The scripts are correct; the CI install list was
   not, which is what stopped the first run.
-- A native MinGW build of GrADS is unproven. There are no `_WIN32` guards
-  anywhere in `cola/src`, and the historical port went through Cygwin, so
-  portability errors beyond the package name are likely.
+- A native MinGW build of GrADS is unproven. `cola/src` has few `_WIN32`
+  guards, and the historical port went through Cygwin, so portability errors
+  beyond the package name are likely, such as the CPU limit signal in `grads.c`.
 
 Even once it builds, Windows would be compute-and-query only. On PE targets a
 DLL cannot leave symbols undefined at link time, so the Cairo plug-ins — which
@@ -199,23 +199,25 @@ update checker. A source checkout reads `release/VERSION` and
 metadata therefore updates both startup and `--version` output automatically.
 `pytests/TestVersion.sh` checks this with changed metadata and no GrADS binary.
 
-Every archive carries a `VERSION` file recording both. To cut a release, bump
-`release/VERSION`, update `docs/RELEASE_NOTES.md`, commit, then tag `vX.Y.Z`.
-The repository retains the complete changelog. The publish workflow uses
-`release/release_notes.py` to extract exactly the tagged version's section
-for the GitHub release description; missing, duplicate or empty sections fail
-publication. Check it with `python3 pytests/TestReleaseNotes.py`, or preview
-the current release body with `python3 release/release_notes.py`.
+Every archive carries a `VERSION` file recording both.
 
-## Preparing 1.0.16 through a pull request
+## Preparing a release
 
-The `release/1.0.16` branch prepares distribution version `1.0.16`, including
-prefix history, contextual completion, dimension endpoints and sizes,
-animation steps, last-command diagnostics, the `vvmtopo` dimension fix and
-the vector export improvements described in [VECTOR_OUTPUT.md](VECTOR_OUTPUT.md).
-Its pull request targets `Lance798/opengrads-hpc:main`.
-Pushing a `release/**` branch runs the same Linux x86_64, Linux aarch64 and
-macOS arm64 build/test matrix as the PR. CI keeps binary uploads disabled.
+On a branch, for example `release/1.0.17`:
+
+1. Set `release/VERSION`.
+2. Give the version its section at the top of `docs/RELEASE_NOTES.md`, the
+   changelog of all versions: `## opengrads-hpc 1.0.17`. It begins with what a
+   user should know, which goes on the release page. The line
+   `<!-- end of the release page -->` ends that part. The details below it stay
+   in the changelog, to which the page links.
+3. Look at the page with `python3 release/release_notes.py`, and check it with
+   `python3 pytests/TestReleaseNotes.py`. A missing, duplicate, or empty section
+   makes publication fail.
+4. Open a pull request to `main`. It runs the Linux x86_64, Linux aarch64, and
+   macOS arm64 build and test matrix, as pushing a `release/**` branch does. CI
+   keeps binary uploads disabled.
+
 CI uses Python 3.11 explicitly: Linux selects the manylinux interpreter at
 `/opt/python/cp311-cp311/bin`, and macOS uses `actions/setup-python`. Each
 platform checks the active interpreter before running the regression suite.
@@ -228,21 +230,22 @@ Merging the pull request does not itself publish a release. CI can also be
 started by manual dispatch; pushing a version tag starts the separate release
 workflow and its gated publication step.
 
-After merging, the maintainer can tag the merged upstream commit:
+After merging, the maintainer tags the merged commit:
 
 ```bash
 git switch main
 git pull --ff-only upstream main
-git tag -a v1.0.16 -m "opengrads-hpc 1.0.16"
-git push upstream v1.0.16
+git tag -a "v$(cat release/VERSION)" -m "opengrads-hpc $(cat release/VERSION)"
+git push upstream "v$(cat release/VERSION)"
 ```
 
 Here `upstream` means the remote for the repository receiving the pull request;
-use its actual remote name if different. The tagged commit must contain
-`release/VERSION` set to `1.0.16`. The workflow builds and tests Linux x86_64,
-Linux aarch64 and macOS arm64 archives. Publication additionally requires the
-existing `BINARY_REDISTRIBUTION_APPROVED=true` repository variable described
-below. The GrADS baseline in `cola/configure.ac` remains `2.2.1.oga.1`.
+use its actual remote name if different. The tag and `release/VERSION` have to
+agree. The workflow builds and tests Linux x86_64, Linux aarch64 and macOS
+arm64 archives, and puts them on the release page. Publication additionally
+requires the existing `BINARY_REDISTRIBUTION_APPROVED=true` repository variable
+described below. The GrADS baseline in `cola/configure.ac` remains
+`2.2.1.oga.1`.
 
 ## Maintainer one-command build
 
