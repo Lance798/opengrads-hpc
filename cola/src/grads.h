@@ -293,7 +293,7 @@ struct gacmn {
   gaint impflg;              /* Implied run flag */
   char *impnam;              /* Implided run script name */
   gaint impcmd;              /* Implicit run */
-  gaint sig;                 /* User has signalled */
+  gaint sig;                 /* Ctrl-C: 1 pressed, 2 and something stopped for it */
   gaint ptflg;		     /* Pattern fill flag */
   gaint ptopt;		     /* Pattern option: */
 			     /*		0, open  */
@@ -857,6 +857,10 @@ struct sdfnames {
 
 void gasig (gaint);
 gaint gaqsig (void);
+gaint gahurry (void);
+gaint gacut (void);
+gaint gawaitin (void);
+void gacutfile (char *, gaint);
 void gainit (void);
 void gaudpdef (void);
 char * gaqupb (char *, gaint);
@@ -1059,6 +1063,7 @@ void ll2rotll (gadouble *, gadouble, gadouble, gadouble *, gadouble *, gadouble 
 void gaiomg (void);
 gaint gancsetup (void);
 gaint gancgrid(gadouble *, char *, gaint, gaint);
+gaint gancsect (gaint, gaint, gaint, size_t *, size_t *, void *, char);
 gaint gancrow (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gahrow  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gah5row  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);

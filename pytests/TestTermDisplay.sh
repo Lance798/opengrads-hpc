@@ -530,8 +530,10 @@ fi
 # 9. Ctrl-C, typed into a terminal. Half-way through a command line it
 #    starts a fresh line, at an empty prompt it does nothing, and it never
 #    ends GrADS. During an animation it stops the script, and nothing more
-#    is shown until the next command draws. (The script leaves double
-#    buffering on, so that command must turn it off, as it would with X.)
+#    is shown until the next command draws. That shows at once: the script's
+#    double buffering has ended with it. What a command had drawn by the time
+#    it was interrupted is shown, as it stays on the page. It ends a wait for
+#    the user, too.
 cat > "$test_root/long.gs" <<'GRADS_SCRIPT'
 'set dbuff on'
 i=1
@@ -542,6 +544,13 @@ while (i<=400)
   i=i+1
 endwhile
 say 'loop finished'
+GRADS_SCRIPT
+cat > "$test_root/once.gs" <<'GRADS_SCRIPT'
+'c'
+'d ts'
+while (1)
+  'q undef'
+endwhile
 GRADS_SCRIPT
 cat > "$test_root/ctrlc.py" <<'PYTHON'
 import os, pty, sys, time, select
@@ -569,10 +578,14 @@ send(('run ' + root + '/long.gs\r').encode(), 2)
 send(b'\x03', 1.5)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_a\r').encode(), 1.5)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_b\r').encode(), 1)
-send(b'set dbuff off\r', 1)      # the interrupted script left it on
-send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_b2\r').encode(), 1)
 send(b'd ps\r', 1)
 send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_c\r').encode(), 1)
+send(('run ' + root + '/once.gs\r').encode(), 1)
+os.system('cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_d')
+send(b'\x03', 1.5)
+send(('!cp ' + root + '/ctrlc_pics/seq ' + root + '/seq_e\r').encode(), 1)
+send(b'q pos\r', 1)                          # no mouse without tmux: it waits for Enter
+send(b'\x03', 1)
 alive = os.waitpid(pid, os.WNOHANG) == (0, 0)
 if alive: send(b'quit\r', 2)
 text = out.decode(errors='replace')
@@ -580,6 +593,7 @@ print('alive' if alive else 'exited')
 print('typed-line-ran' if 'Contouring' in text.split('q dims')[0] else 'typed-line-dropped')
 print('dims' if 'Default file number' in text else 'no-dims')
 print('loop-finished' if 'loop finished' in text else 'loop-stopped')
+print('wait-ended' if text.split('press Enter to continue ')[-1].lstrip('^C\r\n').startswith('Interrupted') else 'wait-went-on')
 PYTHON
 mkdir "$test_root/ctrlc_pics"
 result="$(
@@ -592,12 +606,16 @@ result="$(
   fail 'Ctrl-C did not drop the half-typed command' "$result"
 [[ "$result" == *dims* ]] || fail 'the command typed after Ctrl-C did not run' "$result"
 [[ "$result" == *loop-stopped* ]] || fail 'Ctrl-C did not stop the animation' "$result"
+[[ "$result" == *wait-ended* ]] || fail 'Ctrl-C did not end the wait of q pos' "$result"
 a="$(seq_number "$test_root/seq_a")"
 b="$(seq_number "$test_root/seq_b")"
-b2="$(seq_number "$test_root/seq_b2")"
 c="$(seq_number "$test_root/seq_c")"
+d="$(seq_number "$test_root/seq_d")"
+e="$(seq_number "$test_root/seq_e")"
 (( a == b )) || fail "pictures were still shown after Ctrl-C ($a, then $b)"
-(( c == b2 + 1 )) || fail "the next command after Ctrl-C showed $((c - b2)) pictures, expected 1"
+(( c == b + 1 )) || fail "the next command after Ctrl-C showed $((c - b)) pictures, expected 1"
+(( d == c )) || fail "a script that draws one picture showed $((d - c)) before it was through"
+(( e == d + 1 )) || fail "what was drawn before Ctrl-C was shown $((e - d)) times, expected 1"
 
 # 10. Which pictures the terminal shows: GrADS asks it (a kitty graphics
 #     query, XTVERSION, the cell size, and Device Attributes, which every

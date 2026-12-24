@@ -36,6 +36,11 @@
 #include <ctype.h>
 #include <errno.h>
 #include <signal.h>
+#include <unistd.h>
+#if !defined(_WIN32)
+#include <sys/select.h>
+#include <sys/time.h>
+#endif
 #include "grads.h"
 #include "gaomp.h"
 #include "gahelp.h"
@@ -269,6 +274,9 @@ int main (int argc, char *argv[])  {
 #if OPENGRADS == 1
   gaudi(&gcmn); /* Initialize OpenGrADS User Defined Extensions */
 #endif
+  /* Commands from a pipe or a file: the question below, and pull in scripts,
+     would read ahead of the command line, and what follows them be lost */
+  if (!isatty(STDIN_FILENO)) setvbuf(stdin, (char *) NULL, _IONBF, 0);
   if (!land && !port && aspratio<-990) {
     nxtcmd (cmd,sizeof(cmd),"Landscape mode? ('n' for portrait): ");
     if (cmd[0]=='n') port = 1;
@@ -654,12 +662,54 @@ void gasig(gaint i) {
     ga_prompt_sigint();
     return;
   }
-  gcmn.sig = 1;
+  if (gcmn.sig==0) gcmn.sig = 1;
   gxintr();
 }
 
+/* Has Ctrl-C been pressed? Whatever may take long asks this as it goes
+   along, and stops when it has: with a true answer (sig is then 2) the
+   command counts as cut short. */
+
 gaint gaqsig (void) {
-  return(gcmn.sig);
+  if (*(volatile gaint *)&gcmn.sig==0) return (0);
+  gcmn.sig = 2;
+  return (1);
+}
+
+/* For the threads of a parallel loop: they skip what is left of it. The one
+   that started it then asks gaqsig. */
+
+gaint gahurry (void) {
+  return (*(volatile gaint *)&gcmn.sig!=0);
+}
+
+/* Did Ctrl-C cut something short in this command? */
+
+gaint gacut (void) {
+  return (gcmn.sig==2);
+}
+
+/* Wait until the user has typed a line for the command that runs, and return 1;
+   0 when it was Ctrl-C. The terminal hands over one line at a time, so none is
+   waiting in stdin itself. */
+
+gaint gawaitin (void) {
+#if !defined(_WIN32)
+struct timeval wait;
+fd_set in;
+gaint rc=0;
+
+  if (!isatty(STDIN_FILENO)) return (1);
+  while (rc==0 || (rc<0 && errno==EINTR)) {  /* a signal ends the wait */
+    if (gaqsig()) return (0);
+    FD_ZERO (&in);
+    FD_SET (STDIN_FILENO,&in);
+    wait.tv_sec = 0;
+    wait.tv_usec = 200000;
+    rc = select(STDIN_FILENO+1,&in,NULL,NULL,&wait);
+  }
+#endif
+  return (1);
 }
 
 #if READLINE == 1

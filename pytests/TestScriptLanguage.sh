@@ -156,7 +156,11 @@ say '['rec']'
 
     def test_pull(self):
         (self.folder/'ask.gs').write_text("pull a\nsay math_strlen(a)\npull b\nsay '['b']'\n")
-        self.assertIn('\n2000\n[next one]\n', self.grads('run ask.gs\n'+'x'*2000+'\nnext one\nquit\n'))
+        for n in 2000, 4500, 20000:
+            self.assertIn('\n%d\n[next one]\n' % n, self.grads('run ask.gs\n'+'x'*n+'\nnext one\nquit\n'))
+        self.assertIn('\n5\n[last]\n', self.grads('run ask.gs\nfirst\r\nlast'))
+        # what follows is for the command line again
+        self.assertRegex(self.grads('run ask.gs\none\ntwo\nset undef 77\nquit\n'), 'undef value is set to +77')
 
     def test_exec(self):
         """Commands from a file: long lines, long names, arguments, and a last line without its end."""

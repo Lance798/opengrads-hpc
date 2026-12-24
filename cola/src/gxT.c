@@ -148,6 +148,7 @@ extern char **environ;
 void gxdXflush (void);
 void gxdidle (void);
 void gxdintr (void);
+void gxdpart (void);
 
 static gaint batch=0;                       /* Batch mode? */
 static gadouble xscl,yscl;                  /* Pixels per inch */
@@ -165,6 +166,8 @@ static gaint backdrawn=0;                   /* drawn on the back buffer since th
 static gaint ngif=0;                        /* frames queued for a GIF in this command */
 static gaint gifcut=0;                      /* frames left out past GA_TERM_ANIM_MAX */
 static volatile sig_atomic_t intr=0;        /* Ctrl-C interrupted the command */
+static gaint partial=0;                     /* but had drawn something, that stays */
+static gaint nlive=0;                       /* frames shown as they were drawn in this command */
 
 /* Settings */
 static char tdir[512];                      /* where the pictures go */
@@ -2418,6 +2421,7 @@ struct tjob *j;
   }
   if (anim!=0 && mode!=2) {                 /* show it now */
     post(snapshot(JOB_FRAME));
+    nlive++;
     dirty = 0;
   }
 }
@@ -2426,6 +2430,14 @@ struct tjob *j;
 
 void gxdintr (void) {
   intr = 1;
+}
+
+/* What the command had drawn by then stays on the page, where the next one
+   draws on top of it, so it has to be shown. Not after an animation: its last
+   frame or two may be dropped, but nothing more of it is sent. */
+
+void gxdpart (void) {
+  partial = 1;
 }
 
 /* Print the latest picture at the cursor */
@@ -2484,9 +2496,12 @@ gaint before,frames;
     if (ngif) post(snapshot(JOB_GIFDROP));
     ngif = 0;
     gifcut = 0;
-    dirty = 0;                              /* the screen keeps the last picture sent */
-    return;
+    if (!partial || nlive) {
+      dirty = partial = nlive = 0;          /* the screen keeps the last picture sent */
+      return;
+    }
   }
+  partial = nlive = 0;
 
   before = shownseq();
   frames = ngif;
@@ -2802,6 +2817,11 @@ static struct { gaint on,type,mb; gadouble xlo,ylo,xhi,yhi; } rbands[32];
 
 void gxdfrm (gaint iact) {
 gaint i;
+  if (iact==7 && dblmode) {                  /* only what is drawn of the next frame */
+    gxCfrm();
+    backdrawn = 0;
+    return;
+  }
   if (iact==0 || iact==1 || iact==7) {
     for (i=0; i<32; i++) rbands[i].on = 0;   /* as X forgets its widgets */
     frameend(0);                             /* the drawn page is a finished frame */
@@ -2848,19 +2868,23 @@ gaint n=0,cb,cx,cy;
 ssize_t r;
 fd_set rd;
 struct timeval tv;
-double end;
+double end,left;
   end = now()+t;
   while (1) {
+    if (gaqsig()) return (-1);               /* Ctrl-C */
     FD_ZERO(&rd);
     FD_SET(fd,&rd);
     if (sin>=0) FD_SET(sin,&rd);
+    left = 0.2;                              /* it may have come just before the wait */
     if (t>=0) {
-      if (now()>=end) return (-1);
-      tv.tv_sec = (long)(end-now());
-      tv.tv_usec = (long)(((end-now())-tv.tv_sec)*1e6);
+      left = end-now();
+      if (left<=0) return (-1);
+      if (left>0.2) left = 0.2;
     }
-    if (select((fd>sin ? fd : sin)+1,&rd,NULL,NULL,t>=0 ? &tv : NULL)<0) {
-      if (errno==EINTR) { if (intr) return (-1); continue; }
+    tv.tv_sec = 0;
+    tv.tv_usec = (long)(left*1e6);
+    if (select((fd>sin ? fd : sin)+1,&rd,NULL,NULL,&tv)<0) {
+      if (errno==EINTR) continue;
       return (-1);
     }
     if (sin>=0 && FD_ISSET(sin,&rd)) {
@@ -2871,7 +2895,7 @@ double end;
     errno = 0;
     r = read(fd,&c,1);
     if (r==0 || (r<0 && errno!=EAGAIN && errno!=EINTR)) return (-1);   /* the pane is gone */
-    if (r<0) { if (intr) return (-1); continue; }
+    if (r<0) continue;
     if (c=='\033') n = 0;                    /* begins anew, whatever came before */
     else if (n==0) continue;
     if (n<(gaint)sizeof(buf)-1) buf[n++] = c;
@@ -2913,7 +2937,8 @@ gadouble x,y,x2,y2;
   if (fd<0) {
     printf("Terminal display has no mouse here; press Enter to continue ");
     fflush(stdout);
-    if (fgets(line,sizeof(line),stdin)) *mbtn = 1;
+    if (!gawaitin()) printf("\n");          /* Ctrl-C */
+    else if (fgets(line,sizeof(line),stdin)) *mbtn = 1;
     return;
   }
   cloexec(fd);

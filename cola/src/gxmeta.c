@@ -1002,6 +1002,29 @@ struct gxmbuf *pmbuf, *pmbufl;
   if (!dbmode) mbuferror = 0;        /* Reset error state on clear command */
 }
 
+/* In double buffering, empty the frame being drawn. Returns 0 otherwise. */
+
+gaint gxhfrmdrop (void) {
+  if (!dbmode) return (0);
+  mbufrel(1);
+  return (1);
+}
+
+/* Leave double buffering: the displayed frame is the page from here on */
+
+void gxhfrmkeep (void) {
+  if (!dbmode) return;
+  mbufrel(0);
+  mbufanch = mbufanch2;
+  mbuflast = mbuflast2;
+  mbufanch2 = NULL;
+  mbuflast2 = NULL;
+  dbmode = 0;
+  mbuferror = 0;
+  if (mbufanch==NULL) mbufget();
+  undogen = showngen;
+}
+
 
 /* Redraw based on contents of current buffers.  Items that persist from plot
    to plot ARE NOT IN THE META BUFFER; these items are set in the hardware attribute
@@ -1022,10 +1045,10 @@ struct gxmbuf *pmbuf, *pmbufl;
 void gxhdrw (gaint dbflg, gaint pflg) {
 struct gxmbuf *pmbuf,*last;
 float *buff;
-int *iii;
+int *iii,n;
 gadouble r,s,x,y,w,h,ang;
 gadouble *xybuf;
-gaint ppp,cmd,op1,op2,op3,op4,op5,fflag,xyc=0,fn,sig;
+gaint ppp,cmd,op1,op2,op3,op4,op5,fflag,xyc=0,fn,sig,cut=0,cnt=0;
 signed char *ch;
 char ccc,*uch;
 
@@ -1064,6 +1087,15 @@ char ccc,*uch;
       cmd = (gaint)(*(ch+1));
       ppp++;
 
+      /* Ctrl-C ends printing: what is left is not drawn. The colors that it
+         defines still are those in use now. A redraw is always finished: the
+         display would not show what the picture is. */
+
+      if (pflg && !cut && (++cnt&255)==0) cut = gaqsig();
+      if (cut && cmd!=-5 && (n=gxhwords(cmd))>=0) {
+        ppp += n;
+        continue;
+      }
 
       /* Handle various message types */
       /* -9 is end of file.  Should not happen. */
@@ -1298,8 +1330,9 @@ char ccc,*uch;
     if (pmbuf == last) break;
     pmbuf = pmbuf->fpmbuf;
   }
+  if (xybuf) gree (xybuf,"gxybuf");
   /* tell hardware and printing layer we are finished */
-  if (pflg) psubs->gxpflush();  
+  if (pflg && !cut) psubs->gxpflush();  
   dsubs->gxdopt(4);
 }
 

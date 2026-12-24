@@ -476,9 +476,9 @@ ave [██████████████░░░░░░░░░░░
 Every `display` and `define` shows it (`collect` and `sdfwrite` too), counted
 from the start of the command. How far along it is comes from `ave`, `mean`,
 `sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`, `tloop`, `eloop`, `gint`, and
-`define`, and from reading a grid row by row. When nothing tells, as while a
-library reads a whole section at once, the line has only the time taken. The
-time left shows once there is enough to go by.
+`define`, and from reading a grid row by row or a long section of a NetCDF or
+HDF5 file. When nothing tells, as while a picture is drawn, the line has only
+the time taken. The time left shows once there is enough to go by.
 
 A calculation inside another counts as part of its step, so
 `define x = ave(t,t-30,t+30)` over a year of days shows one line,
@@ -486,7 +486,7 @@ A calculation inside another counts as part of its step, so
 anything else is printed and when the command ends, so the output reads as
 before, and it never appears when the output goes to a file or a pipe, or
 inside a script's `result`. In iTerm2 (outside tmux) the progress also shows in
-iTerm2's own progress bar. Ctrl-C stops the calculation as usual.
+iTerm2's own progress bar. [Ctrl-C](TERMINAL.md#ctrl-c) stops the command.
 
 `GA_PROGRESS=off` turns the line off; a number sets how many seconds a
 calculation runs before it appears (default 1).

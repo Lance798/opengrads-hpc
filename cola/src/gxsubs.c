@@ -54,6 +54,7 @@ static void (*gconv) (gadouble, gadouble, gadouble *, gadouble *); /* for grid r
 static void (*bconv) (gadouble, gadouble, gadouble *, gadouble *); /* for back transform rnt */
 static gaint bcol;                           /* background color */
 static gaint savcol;                         /* for color save/restore */
+static void gxpage (void);
 static char *mask;                           /* pointer to mask array */
 static gaint maskx;                          /* Size of a row in the array */
 static gaint masksize;                       /* Size of mask array */
@@ -325,6 +326,8 @@ gaint gxload(char *gxdopt, char *gxpopt) {
   dlerror();
   dsubs.gxdintr  = dlsym(dhandle,"gxdintr"); 
   dlerror();
+  dsubs.gxdpart  = dlsym(dhandle,"gxdpart"); 
+  dlerror();
   return(0);
 }
 
@@ -383,6 +386,12 @@ void gxintr (void) {
   if (intflg && dsubs.gxdintr) dsubs.gxdintr();
 }
 
+
+/* The command that Ctrl-C interrupted had drawn something, and it stays on the
+   page. A display that does not draw straight to the screen has to show it. */
+void gxpartial (void) {
+  if (intflg && dsubs.gxdpart) dsubs.gxdpart();
+}
 
 /* Query the width of a character */
 gadouble gxqchl (char ch, gaint fn, gadouble w) {
@@ -461,9 +470,14 @@ void gxfrme (gaint action) {
     dsubs.gxdfrm (9);                /* clear the X request buffer */
   }
   gxhfrm (action);                   /* reset metabuffer */
+  gxpage ();
+}
+
+/* If background is not black/white, draw a full page rectangle and populate the metabuffer */
+
+static void gxpage (void) {
   bcol = gxdbkq();
   if (bcol>1) {
-    /* If background is not black/white, draw a full page rectangle and populate the metabuffer */
     savcol = lcolor;
     gxsignal(GX_BACKGROUND_BEGIN);
     gxcolr(bcol);
@@ -471,6 +485,27 @@ void gxfrme (gaint action) {
     gxcolr(savcol);
     gxsignal(GX_BACKGROUND_END);
   }
+}
+
+/* Double buffering: throw away what is drawn of the next frame. The one on
+   display stays, and drawing starts over on an empty page behind it. */
+
+void gxfrmdrop (void) {
+  gxmaskclear();
+  if (intflg && bufmod) {
+    dsubs.gxdfrm (7);                /* clears the page that is drawn on */
+    dsubs.gxdfrm (9);
+  }
+  if (gxhfrmdrop()) gxpage ();
+}
+
+/* Leave double buffering with the frame on display as the page */
+
+void gxfrmkeep (void) {
+  gxmaskclear();
+  if (intflg && bufmod) dsubs.gxdsgl ();
+  bufmod = 0;
+  gxhfrmkeep();
 }
 
 

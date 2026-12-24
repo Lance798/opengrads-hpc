@@ -489,7 +489,7 @@ char *gru;
     gr  = pgr->grid;
     gru = pgr->umask;
     lnum = 0;
-    for (i=0; i<siz; i++) {
+    for (i=0; i<siz && !gaqsig(); i++) {
       if (pcm->prstr) {
         if (*gru==0 && pcm->prudef) {
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
@@ -534,7 +534,7 @@ char *gru;
     snprintf(pout,1255,"Printing Stations -- %i Reports -- Undef = %g\n", stn->rnum, pcm->undef);
     gaprnt(2,pout);
     rpt = stn->rpt;
-    while (rpt) {
+    while (rpt && !gaqsig()) {
 	snprintf(pout,1255,"%c%c%c%c%c%c%c%c %-9.4g %-9.4g %-9.4g \n",
 	   rpt->stid[0], rpt->stid[1], rpt->stid[2], rpt->stid[3],
            rpt->stid[4], rpt->stid[5], rpt->stid[6], rpt->stid[7],
@@ -842,7 +842,7 @@ char lab[20];
       rpt = stn->rpt;
       snprintf(pout,1255,"OB    ID       LON      LAT      LEV      VAL\n");
       gaprnt(2,pout);
-      while (rpt) {
+      while (rpt && !gaqsig()) {
 	if (rpt->umask==0) ucnt++;
 	else {
 	  gcnt++;
@@ -918,7 +918,7 @@ gaint i;
   gxwide (pcm->cthick);
   if (pcm->ccolor<0) gxcolr(1);
   else gxcolr (pcm->ccolor);
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     if (rpt->umask != 0) {
       rlon = rpt->lon;
       if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -988,7 +988,7 @@ char lab[20];
   cnt = 0;
   sizstid=pcm->digsiz*0.65;
 
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     cnt++;
     if (rpt->umask != 0) {
       rlon = rpt->lon;
@@ -1094,7 +1094,7 @@ char lab[20];
     if (pcm->ccolor<0) gxcolr(1);
     else gxcolr (pcm->ccolor);
     gxwide (pcm->cthick);
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0) {
         rpt2 = stn2->rpt;
         while (rpt2!=NULL) {
@@ -1154,7 +1154,7 @@ char lab[20];
     rpt = stn->rpt;
     flag=0;
     if (pcm->numgrd>1 || pcm->stidflg) flag = 1;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0) {
         rlon = rpt->lon;
         if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -1196,7 +1196,7 @@ char lab[20];
         sig = gadigsig(pcm->dignum,big);
       }
       rpt = stn->rpt;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (rpt->umask != 0) {
 	  rlon = rpt->lon;
 	  if (rlon<pcm->dmin[0]) rlon+=360.0;
@@ -1368,6 +1368,10 @@ gaint i,num,rc;
 
   num = pcm->numgrd;
   if (num>10) num=10;
+  for (i=0; i<10; i++) {               /* what is not given is missing */
+    vals[i] = 0.0;
+    udefs[i] = 0;
+  }
 
   /* Check validity of data -- single value (shows up as a grid) indicates
      not to plot that variable */
@@ -1391,13 +1395,14 @@ gaint i,num,rc;
 
   stn1 = pcm->result[0].stn;
   rpt1 = stn1->rpt;
-  while (rpt1) {
+  while (rpt1 && !gaqsig()) {
     if (rpt1->umask == 0) {
       udefs[0] = 0;
     } else {
       vals[0] = rpt1->val;
       udefs[0] = 1;
-      for (i=1; i<pcm->numgrd; i++) {
+      for (i=1; i<num; i++) {
+        vals[i] = 0.0;                 /* not that of the last station */
         if (pcm->type[i]!=1) {
           stn = pcm->result[i].stn;
           rpt = stn->rpt;
@@ -1862,7 +1867,7 @@ gaint ipen,im,i,hemflg,bcol;
 
   if (pcm->tser == 1) {
     rpt = stn->rpt;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       gxconv (rpt->tim,0,&x,&y,3);
       if (rpt->umask != 0) {
         i = (gaint)(rpt->val+0.5);
@@ -1879,7 +1884,7 @@ gaint ipen,im,i,hemflg,bcol;
     stn2 = pcm->result[1].stn;
     rpt = stn->rpt;
     rpt2 = stn2->rpt;
-    while (rpt!=NULL) {
+    while (rpt!=NULL && !gaqsig()) {
       if (rpt->umask != 0 && rpt2->umask != 0) {
         gxconv (rpt->tim,rpt->val,&x,&y,3);
         if (dequal(rpt->val,0.0,1e-12)==0 && dequal(rpt2->val,0.0,1e-12)==0) 
@@ -1903,7 +1908,7 @@ gaint ipen,im,i,hemflg,bcol;
       rpt = stn->rpt;
       tsav = rpt->tim;
       ipen = 3;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (!cmpch(frpt->stid,rpt->stid,8)) {
 	  if (rpt->umask != 0) {
 	    if (rpt->tim - tsav > 1.0 && !pcm->miconn) ipen = 3;
@@ -1921,7 +1926,7 @@ gaint ipen,im,i,hemflg,bcol;
     rpt = stn->rpt;
     im = pcm->cmark;
     if (im>0) {
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (!cmpch(frpt->stid,rpt->stid,8)) {
 	  if (rpt->umask != 0) {
 	    if (pcm->rotate) gxconv (rpt->val,rpt->tim,&x,&y,3);
@@ -2025,7 +2030,7 @@ char stid[10];
   else gxcolr(pcm->ccolor);
   gxwide (pcm->cthick);
   ipen = 3;
-  while (rpt!=NULL) {
+  while (rpt!=NULL && !gaqsig()) {
     if (rpt->umask == 0) {
       if (!pcm->miconn) ipen = 3;
     } else {
@@ -2560,7 +2565,7 @@ size_t sz;
 
   /* Go through rest of data */
 
-  while (i<=pgr1->isiz) {
+  while (i<=pgr1->isiz && !gaqsig()) {
     sflag = 0;
 
     /* If we hit missing data, terminate the current poly fill */
@@ -2847,7 +2852,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         bflg = 0;
         xz = pcm->xsiz1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         pflg = 1;
         if (flag) {
           if (*gru == 0 || *gr2u == 0) {
@@ -2900,7 +2905,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         bflg = 0;
         yz = pcm->ysiz1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         pflg = 1;
         if (flag) {
           if (*gru == 0 || *gr2u == 0) {
@@ -2952,7 +2957,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
 
     if (pcm->cstyle!=0 && flag<2) {
       ip=3;
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         if (*gru == 0) {
           if (!pcm->miconn) ip = 3;
         } else {
@@ -3011,7 +3016,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
         }
         pcm->arrflg = 1;
       }
-      for (i=1;i<=pgr->isiz;i++) {
+      for (i=1;i<=pgr->isiz && !gaqsig();i++) {
         if (*gru != 0) {
           if (rotflg) gxconv (*gr,(gadouble)i,&x,&y,3);
           else gxconv ((gadouble)i,*gr,&x,&y,3);
@@ -3275,7 +3280,7 @@ char *umask,*vmask,*cmask=NULL;
       else hflg = 2;
     }
   }
-  for (j=1; j<=pgru->jsiz; j++) {
+  for (j=1; j<=pgru->jsiz && !gaqsig(); j++) {
   for (i=1; i<=pgru->isiz; i++) {
     if (*umask!=0 && *vmask!=0) {
       gxconv ((gadouble)i,(gadouble)j,&x,&y,3);
@@ -3461,7 +3466,7 @@ char *r1mask, *r2mask, *cmask=NULL;
     c = pgrc->grid;
     cmask = pgrc->umask;
   }
-  for (i=0; i<siz; i++) {
+  for (i=0; i<siz && !gaqsig(); i++) {
     if (*r1mask!=0 && *r2mask!=0) {
       drawthismark=1;
       /* add color */
@@ -3603,7 +3608,7 @@ char *rmask,*mmask=NULL,lab[20];
 
   if (pcm->gridln != -1) {
     if (pcm->gridln > -1) gxcolr(pcm->gridln);
-    for (i=1; i<=pgr->isiz; i++) {
+    for (i=1; i<=pgr->isiz && !gaqsig(); i++) {
       gxsignal(GX_GRIDLINE_BEGIN);
       for (j=1; j<=pgr->jsiz; j++) {
         gxconv ((gadouble)(i)+0.5,(gadouble)(j)-0.5,&xlo,&ylo,3);
@@ -3614,7 +3619,7 @@ char *rmask,*mmask=NULL,lab[20];
       gxsignal(GX_GRIDLINE_END);
     }
 
-    for (j=1; j<=pgr->jsiz; j++) {
+    for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
       gxsignal(GX_GRIDLINE_BEGIN);
       for (i=1; i<=pgr->isiz; i++) {
         gxconv ((gadouble)(i)-0.5,(gadouble)(j)+0.5,&xlo,&ylo,3);
@@ -3632,7 +3637,7 @@ char *rmask,*mmask=NULL,lab[20];
     m = pgrm->grid;
     mmask = pgrm->umask;
   }
-  for (j=1; j<=pgr->jsiz; j++) {
+  for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
   for (i=1; i<=pgr->isiz; i++) {
     if (*rmask!=0) {
       if (flag && *mmask!=0 && *m<=0.0) {
@@ -3663,6 +3668,31 @@ char *rmask,*mmask=NULL,lab[20];
   gagsav (4,pcm,pgr);
 
 }
+
+/* Ctrl-C while a shapefile was written: none of its files is of use. They are
+   named as the shapefile library does it, without any extension in root. */
+
+#if USESHP==1
+static void gashpgone (char *root) {
+static char *ext[3] = {".shp",".shx",".dbf"};
+char *name,*dot;
+size_t len;
+gaint i;
+
+  len = strlen(root);
+  name = (char *)galloc(len+5,"shpgone");
+  if (name==NULL) return;
+  strcpy(name,root);
+  dot = strrchr(name,'.');
+  if (dot && strpbrk(dot,"/\\")==NULL) *dot = '\0';
+  len = strlen(name);
+  for (i=2; i>=0; i--) {                   /* .shp last: that is the one named */
+    snprintf(name+len,5,"%s",ext[i]);
+    gacutfile(name,1);
+  }
+  gree(name,"shpgone");
+}
+#endif
 
 /* Writes out a shapefile */
 
@@ -3929,7 +3959,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     if (grid) {
       shpid = 0;   /* shape index/count */
       gx = 0;      /* grid index */
-      for (j=pgr->dimmin[1]; j<=pgr->dimmax[1]; j++) {
+      for (j=pgr->dimmin[1]; j<=pgr->dimmax[1] && !gaqsig(); j++) {
 	for (i=pgr->dimmin[0]; i<=pgr->dimmax[0]; i++) {
 	  if (*(gru+gx) != 0) {
 	    /* get the data value and the lat/lon for each grid point that is not undefined */
@@ -3978,6 +4008,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	  gx++;
 	}
       }
+      if (gacut()) goto cleanup;
       snprintf(pout,1255,"%d grid point values written to shapefile %s\n",shpid,fnroot);
       gaprnt(2,pout);
     }
@@ -3985,7 +4016,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
       /* Loop over all reports */
       shpid = 0;   /* shape index/count */
       rpt = stn->rpt;
-      while (rpt!=NULL) {
+      while (rpt!=NULL && !gaqsig()) {
 	if (rpt->umask != 0) {
 	  lon = rpt->lon;
 	  lat = rpt->lat;
@@ -4040,6 +4071,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	}
 	rpt = rpt->rpt;
       }
+      if (gacut()) goto cleanup;
       snprintf(pout,1255,"%d station reports written to shapefile %s\n",shpid,fnroot);
       gaprnt(2,pout);
     }
@@ -4049,12 +4081,12 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   else if (pcm->shptype==2) {
     /* Call gacntr() to create buffered contour lines */
     rc = gacntr (pcm, 0, 1); 
-    if (rc) {
-      error = 1; goto cleanup;
-    }
+    if (rc) error = 1;
+    if (rc || gaqsig()) goto cleanup;
 
     /* call routine in gxcntr.c to write out contour line vertices and values */
     rc = gxshplin(sfid,dbfid,dbanch);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       snprintf(pout,1255,"%d contours written to shapefile %s\n",rc,fnroot);
       gaprnt(2,pout);
@@ -4063,9 +4095,6 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
       error = 1;
     }
 
-    /* release the contour buffer from memory */
-    gxcrel();
-  
   } 
   /* Write out polygons */
   else {
@@ -4074,12 +4103,12 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 
     /* call gacntr() to create shaded polygons with gxshad2 */
     rc = gacntr (pcm,4,1);
-    if (rc) {
-      error = 1; goto cleanup;
-    }
+    if (rc) error = 1;
+    if (rc || gaqsig()) goto cleanup;
 
     /* call routine in gxshad2.c to write out polygon vertices and values */
     rc = s2shpwrt(sfid,dbfid,dbanch);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       snprintf(pout,1255,"%d polygons written to shapefile %s\n",rc,fnroot);
       gaprnt(2,pout);
@@ -4087,10 +4116,6 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     else if (rc==-1) {
       error = 1;
     }
-    s2frepbuf();    /* release the polygon buffer from memory */
-    s2setbuf(0);    /* turn off polygon buffering */
-    s2setdraw(0);   /* restore drawing of polygons */
-
   }
 
   /* write the projection file */
@@ -4101,7 +4126,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   sprintf(prjname,"%s.prj",fnroot);
   fp = fopen(prjname,"w");
   snprintf(pout,1255,"GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]\n");
-  if ((fwrite(pout,1,strlen(pout),fp))!=strlen(pout)) {
+  if (fp==NULL || (fwrite(pout,1,strlen(pout),fp))!=strlen(pout)) {
     gaprnt(0,"Error in gashpwrt when writing to .prj file \n");
     error = 1; goto cleanup; 
   }
@@ -4111,9 +4136,17 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
   gagsav(25,pcm,pgr);
   
 cleanup:
+  if (pcm->shptype==2) {
+    gxclfree();     /* release the contour lines not written, and the contour buffer */
+    gxcrel();
+  }
+  else if (pcm->shptype>2) {
+    s2frepbuf();    /* release the polygon buffer from memory */
+    s2setbuf(0);    /* turn off polygon buffering */
+    s2setdraw(0);   /* restore drawing of polygons */
+  }
   if (pstart  != NULL) gree(pstart,"f293c");
   if (prjname != NULL) gree(prjname,"f293d");
-  if (fnroot  != NULL) gree(fnroot,"f293e");
   /* release local copy of data base attributes */
   if (dbanch != NULL) {
     while (dbanch != NULL) {
@@ -4141,8 +4174,11 @@ cleanup:
   /* close files */
   if (sfid  != NULL) SHPClose(sfid);
   if (dbfid != NULL) DBFClose(dbfid);
-  fclose(fp);
-
+  if (fp    != NULL) fclose(fp);
+  if (fnroot != NULL) {
+    if (gacut() && dbfid != NULL) gashpgone(fnroot);
+    gree(fnroot,"f293e");
+  }
 
   return;
 #else 
@@ -4200,6 +4236,7 @@ void gakml (struct gacmn *pcm) {
   struct gagrid *pgr;
   struct gxdbquery dbq;
   gaint r,g,b,a,err=0,i,rc;
+  char *name = pcm->kmlname ? pcm->kmlname : "grads.kml";
   
   /* Determine if output is a grid or a station result */
   if (pcm->type[0] != 1) {
@@ -4246,13 +4283,13 @@ void gakml (struct gacmn *pcm) {
 
   if (pcm->kmlflg==2) {
     rc = gacntr (pcm, 0, 1);     /* Call gacntr() to create buffered contour lines for KML file */
-    if (rc) goto cleanup;
+    if (rc || gaqsig()) goto cleanup;
   } 
   else if (pcm->kmlflg==3) {
     s2setbuf(1);                 /* turn on polygon buffering */
     s2setdraw(1);                /* disable drawing polygons to display */
     rc = gacntr (pcm, 4, 1);     /* Call gacntr() to create buffered polygons for KML file */
-    if (rc) goto cleanup;
+    if (rc || gaqsig()) goto cleanup;
 
   } else {
     gaprnt(9,"logic errror in subroutine gakml\n");
@@ -4290,6 +4327,7 @@ void gakml (struct gacmn *pcm) {
     }
     /* write out the locations of the contour vertices */
     rc = gxclvert(kmlfp);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       if (pcm->kmlname)
 	snprintf(pout,1255,"%d contours written to KML file %s\n",rc,pcm->kmlname);
@@ -4334,6 +4372,7 @@ void gakml (struct gacmn *pcm) {
     /* write out the locations of the polygon vertices */
     /* call routine in gxshad2.c to write out polygon vertices and values */
     rc = s2polyvert(kmlfp);
+    if (gacut()) goto cleanup;
     if (rc>0) {
       if (pcm->kmlname)
 	snprintf(pout,1255,"%d polygons written to KML file %s\n",rc,pcm->kmlname);
@@ -4353,13 +4392,17 @@ void gakml (struct gacmn *pcm) {
     
  cleanup:
   if (pcm->kmlflg==2) {
+    gxclfree();     /* release the contour lines not written */
     gxcrel();       /* release storage used by the contouring package */
   } else {
     s2frepbuf();    /* release the polygon buffer from memory */
     s2setbuf(0);    /* turn off polygon buffering */
     s2setdraw(0);   /* restore drawing of polygons */
   }
-  if (kmlfp) fclose(kmlfp);    /* close the file */
+  if (kmlfp) {
+    fclose(kmlfp);    /* close the file */
+    if (gacut()) gacutfile(name,1);
+  }
   if (err) gaprnt(0,"Error from fwrite when writing KML file\n");
   return;
 }
@@ -5156,7 +5199,7 @@ size_t sz;
 
   r = pgr->grid;
   rmask = pgr->umask;
-  for (j=1; j<=pgr->jsiz; j++) {
+  for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
     col = -1; scol = -1;
     isav = 1;
     for (i=1; i<=pgr->isiz; i++) {
@@ -5468,7 +5511,7 @@ size_t sz;
     cntrcnt = 0;
     cntrcol = -1;
     if (pcm->cflag) {          /* user has specified contour levels */
-      for (i=0; i<pcm->cflag; i++) {
+      for (i=0; i<pcm->cflag && !gaqsig(); i++) {
         rr = pcm->clevs[i];
         if (rr<0.0&&pcm->cstyle==-9) gxstyl (3);
         else gxstyl(pcm->cstyle);
@@ -5538,7 +5581,7 @@ size_t sz;
       clcnt = 0;
       clopt = 0;  /* normalize clskip only when well-behaved */
       if (fabs(cmin/cint)<1e6 || fabs(cmax/cint)<1e6) clopt=1; 
-      for (rl=cmin;rl<=cmax+(cint/2.0);rl+=cint) {
+      for (rl=cmin;rl<=cmax+(cint/2.0) && !gaqsig();rl+=cint) {
 	/* rounding near zero gives -1.4e-17 for 0: call that 0. It must go
 	   with the interval: an absolute 1e-15 made every level of data of
 	   1e-30 zero, rl among them, and the loop never ended. */
@@ -7132,7 +7175,7 @@ char *vu;
   v = r;
   vu = ru;
   gxsignal(GX_GRID_BEGIN);
-  for (j=1; j<=js; j++) {
+  for (j=1; j<=js && !gaqsig(); j++) {
     for (i=1; i<=is; i++) {
       if (*vu != 0) {
 	flag = 1;

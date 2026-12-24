@@ -277,6 +277,7 @@ struct gxdsubs {
   gaint (*win_data) (struct xinfo*);
   void (*gxdidle) (void);   /* optional; NULL when the plug-in has none */
   void (*gxdintr) (void);   /* optional; called from the SIGINT handler */
+  void (*gxdpart) (void);   /* optional; the page has a picture that was cut short */
 };
 
 /* Function prototypes for GX library routines  */
@@ -427,6 +428,11 @@ gadouble gxqchl (char, gaint, gadouble);
 void gxsignal (gaint);
 void gxidle (void);
 void gxintr (void);
+void gxpartial (void);
+void gxfrmdrop (void);
+void gxfrmkeep (void);
+gaint gaqsig (void);                 /* in grads.c: Ctrl-C was pressed, so stop */
+gaint gawaitin (void);               /* in grads.c: wait for a typed line; 0 for Ctrl-C */
 gaint gxload(char *, char *);
 struct gxpsubs *getpsubs(void);
 struct gxdsubs *getdsubs(void);
@@ -476,6 +482,8 @@ void hout5i (int, int, int, int, int, int);
 void hfull (void);
 gaint gxhwri (void *, int);
 void gxhfrm (int);
+gaint gxhfrmdrop (void);
+void gxhfrmkeep (void);
 void gxhdrw (gaint,gaint);
 #define UNDODEFAULT 10                  /* Undo steps kept from start-up, and by set undo on */
 gaint gxhundoset (gaint);
@@ -538,6 +546,7 @@ gaint gxchrd (gaint);
    gxqclab: When masked labels, test for label overlap
    pathln: Find shortest col path through grid box
    gxcrel: Release storage used by the contouring system
+   gxclfree: Release the contour lines that are buffered
                                                         */
 void gxclmn (gadouble);
 void gxclev (gadouble *, gaint, gaint, gaint, gaint, gaint, gaint,
@@ -550,6 +559,7 @@ int gxqclab (gadouble, gadouble, gadouble);
 gaint pathln (gadouble, gadouble, gadouble, gadouble);
 void gxcrel (void);
 void gxpclin (void);
+void gxclfree (void);
 gaint gxclvert(FILE *);
 
 /* Routines in gxshad -- color filled contour routine:

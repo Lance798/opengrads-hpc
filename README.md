@@ -118,10 +118,11 @@ libraries are available.
 
 - **Modern interactive and release experience.** Optional GNU Readline adds
   command history and Tab completion. Ctrl-C clears a half-typed command, as
-  in a shell, and interrupts a running one, but never ends GrADS. The release builders produce three
-  self-contained archives — Linux x86_64 and aarch64, and macOS arm64 —
-  carrying BP5, OpenMP, the graphics plug-ins available on that platform, and
-  every required runtime library.
+  in a shell, and stops a running one at once, also while it draws or prints,
+  but never ends GrADS. The release builders produce three self-contained
+  archives — Linux x86_64 and aarch64, and macOS arm64 — carrying BP5, OpenMP,
+  the graphics plug-ins available on that platform, and every required runtime
+  library.
 
 ## Quick start
 

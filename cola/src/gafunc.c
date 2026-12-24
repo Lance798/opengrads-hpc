@@ -303,6 +303,10 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
 
   if (upb) rc = ffudpi(pfc,pst2,upb);      /* Call the plug-in        */
   else rc = (*fpntr)(pfc, pst2);           /* Call the function       */
+  if (rc==0 && gaqsig()) {                 /* Ctrl-C came meanwhile   */
+    gafree (pst2);
+    rc = 1;
+  }
 
   if (rc==-1) {
     snprintf(pout,1255,"Error in %s : Arg was stn data type\n",name);
@@ -7990,9 +7994,12 @@ size_t sz;
 #if USEOPENMP == 1
 #pragma omp parallel for schedule(dynamic,8) if(ga_omp_parallelize(siz))
 #endif
-    for (j=0; j<nj; j++)
+    for (j=0; j<nj; j++) {
+      if (gahurry()) continue;
       oarow(reps,first,ni,nj,j,rad,gr+(size_t)j*ni,newbuf+(size_t)j*ni,
             (p==2) ? flgbuf+(size_t)j*ni : NULL);
+    }
+    if (gaqsig()) goto err;
     for (i=0; i<siz; i++) gr[i] = newbuf[i];
   }
   for (i=0; i<siz; i++) if (flgbuf[i]) gru[i] = 0;

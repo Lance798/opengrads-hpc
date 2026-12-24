@@ -24,6 +24,8 @@
 #include "gapict.h"
 #include "gs.h"
 
+static void gswhere (struct gsrecd *);
+
 void gxidle (void);   /* in gxsubs.c; gx.h clashes with grads.h here */
 
 static char *rcdef = "rc              ";
@@ -877,8 +879,7 @@ merr:
 argerr:
 
   printf ("Error:  Invalid function list\n");
-  printf ("  Error occurred on line %i\n",recd->num);
-  printf ("  In file %s\n",recd->pfdf->name);
+  gswhere (recd);
   gsfrev(fvar);
   gsfrev(avar);
   pcmn->fvar = svar;
@@ -897,6 +898,14 @@ struct gsvar *nvar;
     free (var);
     var = nvar;
   }
+}
+
+/* Where a script went wrong. With Ctrl-C it did not, it only stopped there. */
+
+static void gswhere (struct gsrecd *recd) {
+  if (gacut()) return;
+  printf ("  Error occurred on line %i\n",recd->num);
+  printf ("  In file %s\n",recd->pfdf->name);
 }
 
 /* Execute a statement in the scripting language */
@@ -992,8 +1001,7 @@ char *res;
     if (recd->epos) {
       pcmn->rres = gsexpr(recd->epos, pcmn);
       if (pcmn->rres==NULL) {
-        printf ("  Error occurred on line %i\n",recd->num);
-        printf ("  In file %s\n",recd->pfdf->name);
+        gswhere (recd);
         *rc = 99;
         return (NULL);
       }
@@ -1020,8 +1028,7 @@ char *res;
       return (recd->forw);
     }
     if (res==NULL) {
-      printf ("Error occurred on line %i\n",recd->num);
-      printf ("  In file %s\n",recd->pfdf->name);
+      gswhere (recd);
       *rc = 99;
       return (NULL);
     }
@@ -1044,16 +1051,14 @@ char *res;
     if (recd->epos) {
       res = gsexpr(recd->epos, pcmn);
       if (res==NULL) {
-        printf ("  Error occurred on line %i\n",recd->num);
-        printf ("  In file %s\n",recd->pfdf->name);
+        gswhere (recd);
         *rc = 99;
         return (NULL);
       }
       gsnum (res, &ntyp, &lv, &vv);
       if (ntyp!=1) {
         printf ("Error on Exit Command:  Non Integer Argument\n");
-        printf ("  Error occurred on line %i\n",recd->num);
-        printf ("  In file %s\n",recd->pfdf->name);
+        gswhere (recd);
         *rc = 99;
         return (NULL);
       }
@@ -1086,8 +1091,7 @@ char *rslt;
 
   rslt = gsexpr(recd->epos, pcmn);
   if (rslt==NULL) {
-    printf ("  Error occurred on line %i\n",recd->num);
-    printf ("  In file %s\n",recd->pfdf->name);
+    gswhere (recd);
     *rc = 99;
     return (NULL);
   }
@@ -1104,8 +1108,7 @@ char *rslt;
     free(rslt);
     rslt = gsexpr(dorec->epos, pcmn);
     if (rslt==NULL) {
-      printf ("  Error occurred on line %i\n",dorec->num);
-      printf ("  In file %s\n",dorec->pfdf->name);
+      gswhere (dorec);
       *rc = 99;
       return (NULL);
     }
@@ -1125,8 +1128,7 @@ char *rslt;
 
   rslt = gsexpr(recd->epos, pcmn);
   if (rslt==NULL) {
-    printf ("  Error occurred on line %i\n",recd->num);
-    printf ("  In file %s\n",recd->pfdf->name);
+    gswhere (recd);
     *rc = 99;
     return (NULL);
   }
@@ -1160,8 +1162,7 @@ char *res, *buf, *tmp;
 
   res = gsexpr (recd->epos, pcmn);
   if (res==NULL) {
-    printf ("  Error occurred on line %i\n",recd->num);
-    printf ("  In file %s\n",recd->pfdf->name);
+    gswhere (recd);
     return(99);
   }
 
@@ -1212,32 +1213,30 @@ char *res, *buf, *tmp;
 gaint gsassn (struct gsrecd *recd, struct gscmn *pcmn) {
 struct gsvar *var, *pvar=NULL;
 gaint rc,i,flg;
-char *res, *pos;
+char *res=NULL, *pos;
 char srcnm[16],varnm[GSNAM];
+size_t size=0;
 
   /* Evaluate expression or read user input */
 
   if (recd->type==13) {
     if (recd->epos==NULL) {
       printf ("Syntax Error:  pull needs a variable name\n");
-      printf ("  Error occurred on line %i\n",recd->num);
-      printf ("  In file %s\n",recd->pfdf->name);
-      return (99);
-    }
-    res = (char *)malloc(RSIZ);
-    if (res==NULL) {
-      printf ("Memory allocation Error\n");
+      gswhere (recd);
       return (99);
     }
     gapicflag (PIC_ACTS);
     gxidle();
-    if (fgets(res,RSIZ,stdin)==NULL) *res = '\0';
-    *(res+strcspn(res,"\r\n")) = '\0';               /* without the line end */
+    if (!gawaitin()) return (99);                     /* Ctrl-C instead */
+    i = gagetline (stdin,&res,&size);                 /* without the line end */
+    if (res==NULL) return (99);                       /* no memory, as gagetline said */
+    if (i<0) i = 0;
+    if (i>0 && res[i-1]=='\r') i--;
+    res[i] = '\0';
   } else {
     res = gsexpr (recd->epos, pcmn);
     if (res==NULL) {
-      printf ("  Error occurred on line %i\n",recd->num);
-      printf ("  In file %s\n",recd->pfdf->name);
+      gswhere (recd);
       return (99);
     }
   }
@@ -1257,8 +1256,7 @@ char srcnm[16],varnm[GSNAM];
 
   rc = gsrvar (pcmn, srcnm, varnm);
   if (rc) {
-    printf ("  Error occurred on line %i\n",recd->num);
-    printf ("  In file %s\n",recd->pfdf->name);
+    gswhere (recd);
     free (res);
     return(99);
   }
@@ -1975,7 +1973,7 @@ gaint len, rc, i, cflg, pcnt;
     *(astr+len) = '\0';
     res = gsexpr(astr, pcmn);
     if (res==NULL) {
-      printf ("Error occurred processing function arguments\n");
+      if (!gacut()) printf ("Error occurred processing function arguments\n");
       pos = NULL;
       goto retrn;
     }

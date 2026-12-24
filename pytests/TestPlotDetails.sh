@@ -17,6 +17,7 @@ fi
 test_root="$(mktemp -d /tmp/opengrads-plot-details.XXXXXX)"
 trap 'rm -rf -- "$test_root"' EXIT
 cat > "$test_root/check.py" <<'PY'
+import math
 import os
 from pathlib import Path
 import re
@@ -128,6 +129,14 @@ class Plots(unittest.TestCase):
         text = grads('open %s/grid.ctl\nset gxout stat\nd a\nset gxout contour\nd a\ngxprint %s/plot.png' % (deep, deep))
         self.assertIn('Valid count = 200', text)
         self.assertTrue((deep/'plot.png').exists(), text)
+        # an image to print on, or on top, with a long name or one before it
+        text = grads('open grid.ctl\nd a\ngxprint short.png x200 y150\n!cp short.png %s\n'
+                     'gxprint on.png x200 y150 -b %s/short.png\ngxprint both.png x200 y150 -b short.png -f %s/short.png\n'
+                     'gxprint no.png x200 y150 -b %s.png\n' % (deep, deep, deep, 'n'*4200))
+        self.assertIn('Created PNG file on.png ; bgImage = %s/short.png\n' % deep, text)
+        self.assertIn('Created PNG file both.png ; bgImage = short.png ; fgImage = %s/short.png\n' % deep, text)
+        self.assertIn('Background image file name is too long', text)
+        self.assertFalse((ROOT/'no.png').exists())
         # the name of the data in full, and a descriptor without its suffix
         (deep/'full.ctl').write_text((ROOT/'grid.ctl').read_text().replace('^', str(deep)+'/'))
         self.assertIn('Valid count = 200', grads('open %s/full\nset gxout stat\nd a' % deep))
@@ -171,6 +180,34 @@ class Plots(unittest.TestCase):
         """set xaxis may ask for more labels than set xlabs gives, and set mpdset may name eight sets."""
         text = grads('open grid.ctl\nset xaxis 1 30 1\nset xlabs a|b\nd a\nc\nset mpdset'+' lowres'*8+'\nd a\nq undef')
         self.assertIn('Output undef value', text)
+
+    def test_after_a_failed_animation(self):
+        """The second time is cut short. Contours drawn after that had no labels."""
+        values = [10*math.sin(i/3)+j for j in range(10) for i in range(20)]
+        (ROOT/'step1.dat').write_bytes(struct.pack('<200f', *values))
+        (ROOT/'step2.dat').write_bytes(struct.pack('<50f', *values[:50]))
+        (ROOT/'steps.ctl').write_text('dset ^step%d1.dat\noptions template little_endian\nundef -9.99e8\n'
+                                      'xdef 20 linear 0 1\nydef 10 linear 0 1\nzdef 1 levels 1000\n'
+                                      'tdef 2 linear 00z01jan2020 1dy\nvars 1\na 0 99 a\nendvars\n')
+        text = grads('open steps.ctl\nset grads off\nset timelab off\nd a\nprintim before.png\nc\n'
+                     'set t 1 2\nset looping on\nd a\nset looping off\nc\nset t 1\nset grads off\nd a\nprintim after.png')
+        self.assertIn('Low Level I/O Error', text)
+        self.assertEqual((ROOT/'before.png').read_bytes(), (ROOT/'after.png').read_bytes())
+
+    def test_station_models(self):
+        """From one variable to more than a model has; those not given are missing, not whatever was in memory."""
+        data = b''.join(struct.pack('<8sfffiif', b'%-8d' % k, -60+k*12, 20+k*30, 0.0, 1, 1, 21.0+k) for k in range(11))
+        (ROOT/'model.dat').write_bytes(data+struct.pack('<8sfffii', b'end     ', 0, 0, 0, 0, 0))
+        (ROOT/'model.map').write_bytes(b'GrADS_stnmapV002'+struct.pack('>4i', 1, 1, 0, 11))
+        (ROOT/'model.ctl').write_text('dset ^model.dat\ndtype station\nstnmap ^model.map\noptions little_endian\n'
+                                      'undef -999\ntdef 1 linear 00z01jan2020 6hr\nvars 1\nv 0 99 v\nendvars\n')
+        draw = 'c\nset timelab off\nset gxout model\nd '
+        for n in 2, 6, 9, 10, 16:
+            grads('open model.ctl\n'+draw+';'.join('v'*n)+'\nprintim one%d.png x600 y450\n' % n      # after others, too
+                  + draw+'v;v;v*9;v*7;v*5;v*3;v+1;v*0+80;v*0+3;v\n'+draw+';'.join('v'*n)+'\nprintim two%d.png x600 y450' % n)
+            self.assertEqual((ROOT/('one%d.png' % n)).read_bytes(), (ROOT/('two%d.png' % n)).read_bytes(), n)
+        self.assertNotEqual((ROOT/'one6.png').read_bytes(), (ROOT/'one9.png').read_bytes())
+        self.assertEqual((ROOT/'one10.png').read_bytes(), (ROOT/'one16.png').read_bytes())
 
     def test_no_display(self):
         """An image needs a window; without one it says so, or draws nothing, but does not hang."""

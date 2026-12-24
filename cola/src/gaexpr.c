@@ -368,6 +368,7 @@ static gaint gaoper2 (struct smem *, gaint, gaint, gaint, gaint);
 
 gaint gaoper (struct smem *stack, gaint c1, gaint c2, gaint c, gaint op) {
 gaint rc,lit;
+  if (gaqsig()) return (1);
   lit = stack[c1].lit && stack[c2].lit;
   if (op==1 && stack[c2].lit) divtiny = 0.0;
   rc = gaoper2 (stack,c1,c2,c,op);

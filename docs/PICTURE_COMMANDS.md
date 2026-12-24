@@ -96,7 +96,8 @@ ga-> animate
 | `-png name` | Also write the frames, as `name001.png`, `name002.png`, ... |
 
 Each frame is shown when all of it is drawn, with its time in the lower right
-corner. The last one stays as the picture.
+corner. The last one stays as the picture. Ctrl-C stops the animation, and the
+frame it had come to stays.
 
 `set t 1 last` and then `d` animates one variable by itself. With two variables
 that does not work, because each `d` runs through all the times on its own.

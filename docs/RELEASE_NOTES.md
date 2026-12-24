@@ -46,12 +46,21 @@ use fewer objects for filled grids and text. The GrADS baseline remains
 
 ### Improved since 1.0.16 (not yet released)
 
+- **Ctrl-C stops GrADS at once, also while it draws.** Only calculations used
+  to look for it. A picture was finished first, and so were `gxprint`, a large
+  section of a file, and the numbers of `set gxout print`: for streamlines of a
+  fine grid that took 20 seconds. A script that waited for input (`pull`), or in
+  a window for a click (`q pos`), did not stop at all. `undo` takes a half-drawn
+  picture back. No part of a file is left, an animation keeps its last complete
+  frame, and instead of the errors that followed there is one line that says
+  what was interrupted. See [TERMINAL.md](TERMINAL.md#ctrl-c).
 - **The progress line shows for every `display` and `define` that takes more
   than a second.** Before, it needed a loop that reports: it did not show for a
   long cross-section, nor for many short averages in one expression, and came
   late when the first step took long. While data are read ahead it now counts
-  them, instead of standing at 4% and then finishing. See
-  [PERFORMANCE.md](PERFORMANCE.md#how-long-it-will-take).
+  them, instead of standing at 4% and then finishing. For a long section of a
+  NetCDF or HDF5 file, such as a Hovmöller diagram of a year, it tells how much
+  has been read. See [PERFORMANCE.md](PERFORMANCE.md#how-long-it-will-take).
 - **Averages over the whole horizontal plane** read each level once.
   `ave(ave(th,x=1,x=nx),y=1,y=ny)` as a profile, over time, or as a
   height-time section went through all levels again for every row. For
@@ -124,13 +133,18 @@ Results that were wrong without a message:
 - In a script: `math_acosh` returned another number, `math_format('%d',5)`
   returned 0, and a last line without a line end was not run. The bundled
   `mconv` and `sweat_index` therefore drew nothing. `math_format` cut off
-  numbers after 23 characters, and `read()` gave a line over 3596 characters in
+  numbers after 23 characters, and `read()` and `pull` gave a long line in
   pieces.
+- `set gxout model` with fewer than nine variables drew symbols from whatever
+  was in memory, and for a station without a cloud cover that of the one before.
+- After an animation of contours was interrupted, or came to a time that could
+  not be read, all later contours were without labels.
 
 Crashes, and commands that never came back:
 
 - GrADS reading its commands from a pipe or a file kept running for ever when
-  they ended without `quit` (new in 1.0.16).
+  they ended without `quit` (new in 1.0.16). The commands after the answer to
+  "Landscape mode?" or to `pull` in a script were lost.
 - `sdfopen` of a file with a variable or attribute name over 128 characters,
   `q attr` of a long list of whole numbers and of HDF5 files, and `bpopen` of
   a dataset with a text over 4095 characters.
@@ -147,7 +161,9 @@ Crashes, and commands that never came back:
 - Titles and labels over 250 characters, function arguments over 1000
   characters, `vint` with a constant surface pressure or a top within the
   lowest layer, grid functions while the default file holds station data,
-  `define` with `set looping on`, and `set gxout imap` without a window.
+  `define` with `set looping on`, `set gxout imap` without a window, `set gxout
+  model` with more than ten variables, and a shapefile of contours or shading
+  when the field has one value everywhere.
 - Descriptors with a Gaussian `YDEF` that starts at row 0 or below, and
   `define` with any Gaussian `YDEF`, which read past the table of latitudes.
 - Descriptors with `XVAR` before `DTYPE bufr`, with a `DTYPE` that names no
@@ -195,7 +211,9 @@ Functions and commands that did not do what they say:
   too far to the left if the plot before it had two.
 - Long messages in color were cut off after about 245 characters, and paths
   after 255 or 511. Paths may have 4095 characters now, in commands as well as
-  after `DSET`, and with averages that several processes share.
+  after `DSET`, and with averages that several processes share. `gxprint -b` and
+  `-f` left the image out, without a word, when 255 characters or more followed.
+  `pdefwrite` keeps capital letters in the name of its file.
 - In scripts, a tab counts as a blank, `run plot` finds `plot.gs` next to a
   folder named `plot`, a stray `break` is ignored as its message says, and
   `read()` and `write()` return nothing after the status and the record.

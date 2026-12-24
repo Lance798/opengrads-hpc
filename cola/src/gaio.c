@@ -95,12 +95,60 @@ static gaint debug=0;
 #define SCNUM 50000
 
 #if USEHDF5==1
+/* Read a section as doubles. As gancsect does, it goes along the slowest
+   dimension in pieces that take a moment each and end where chunks do, so that
+   Ctrl-C does not wait for all of it. */
+static gaint gah5sect(gaint rank, const hsize_t *start, const hsize_t *count, gadouble *buffer) {
+  hsize_t st[16],ct[16],chunk[16],row=1,unit=1,n=1,next,end;
+  hid_t prop,memory;
+  gadouble cost,t;
+  gaint d,k=0,ok,level=-1;
+  while (k<rank-1 && count[k]==1) k++;
+  for (d=0;d<rank;d++) { st[d]=start[d]; ct[d]=count[d]; }
+  for (d=k+1;d<rank;d++) row*=count[d];
+  end=start[k]+count[k];
+  cost=k<rank-1 && row<1024 ? 1024.0 : (gadouble)row;
+  prop=H5Dget_create_plist(pvr->h5varflg);
+  if (prop>=0) {
+    if (H5Pget_layout(prop)==H5D_CHUNKED && H5Pget_chunk(prop,rank,chunk)==rank) {
+      unit=chunk[k]; cost=1.0;
+      for (d=0;d<rank;d++) {
+        cost*=(gadouble)chunk[d];
+        if (d!=k) cost*=(gadouble)((start[d]+count[d]-1)/chunk[d]-start[d]/chunk[d]+1);
+      }
+    }
+    H5Pclose(prop);
+  }
+  if (cost<65536.0) n=(hsize_t)(65536.0/cost)+1;
+  for (;;) {
+    next=(st[k]/unit+n)*unit;
+    if (next>end || next<=st[k]) next=end;
+    ct[k]=next-st[k];
+    t=ga_perf_clock();
+    memory=H5Screate_simple(rank,ct,NULL);
+    ok=memory>=0 && H5Sselect_hyperslab(pvr->dataspace,H5S_SELECT_SET,st,NULL,ct,NULL)>=0 &&
+       H5Dread(pvr->h5varflg,H5T_NATIVE_DOUBLE,memory,pvr->dataspace,H5P_DEFAULT,buffer)>=0;
+    if (memory>=0) H5Sclose(memory);
+    if (!ok || next==end) break;
+    buffer+=ct[k]*row;
+    st[k]=next;
+    if (gaqsig()) { ok=0; break; }
+    t=ga_perf_clock()-t;
+    if (t<0.02) n*=2;
+    else if (t>0.1 && n>1) n/=2;
+    if (level<0) level=gaprogbeg("",(gaint)count[k]);
+    gaprogstep((gaint)(next-start[k]));
+  }
+  if (level>=0) gaprogend(level);
+  return !ok;
+}
+
 /* Spatial hyperslabs, including X/Z and Y/Z sections. Native calls stay on
    the caller thread; conversion may use OpenMP. Volume output is Z,Y,X. */
 static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volume) {
   hsize_t start[16],count[16],shape[16];
   size_t stride[16],axis[3]={0,0,0},n=1,index,pos,size;
-  hid_t dsid,vid,memory=-1,type=-1;
+  hid_t dsid,vid,type=-1;
   H5T_class_t cls;
   gadouble *buffer=NULL,value,tolerance;
   gaint rank,d,g,coord[3],lo[3],hi[3],reverse[3],i,j,linear=0,horizontal=0;
@@ -182,9 +230,7 @@ static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volum
       lo[2]==grid->dimmin[2] && hi[2]==grid->dimmax[2]) linear=1;
   buffer=linear ? gr : galloc(n*sizeof(*buffer),"h5gridvalues");
   if (!buffer) { rc=-1; goto cleanup; }
-  memory=H5Screate_simple(rank,count,NULL);
-  if (memory<0 || H5Sselect_hyperslab(pvr->dataspace,H5S_SELECT_SET,start,NULL,count,NULL)<0 ||
-      H5Dread(pvr->h5varflg,H5T_NATIVE_DOUBLE,memory,pvr->dataspace,H5P_DEFAULT,buffer)<0) goto cleanup;
+  if (gah5sect(rank,start,count,buffer)) goto cleanup;
   tolerance=dequal(pvr->undef,0.0,1e-8)==0 ? 1e-5 : fabs(pvr->undef/EPSILON);
 #if USEOPENMP == 1
 #pragma omp parallel for schedule(static) private(i,j,g,coord,index,value) \
@@ -230,7 +276,6 @@ static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volum
   }
   grid->undef=pfi->undef; rc=0;
 cleanup:
-  if (memory>=0) H5Sclose(memory);
   if (type>=0) H5Tclose(type);
   if (buffer && !linear) gree(buffer,"h5gridvalues");
   if (rc>0) gaprnt(0,"HDF5 I/O Error: spatial section read failed\n");
@@ -618,6 +663,7 @@ gaint gaggrd (struct gagrid *pgrid) {
     level = gaprogbeg("",pgr->dimmax[jd]-pgr->dimmin[jd]+1);
     for (d[jd]=pgr->dimmin[jd]; d[jd]<=pgr->dimmax[jd]; d[jd]++) {
 
+      if (gaqsig()) { gaprogend(level); return (1); }
       if (d[jd]<1 || d[jd]>dx[jd]) {
         for (i=0; i<incr; i++) {
 	  *(gr+i) = pgr->undef;
@@ -652,6 +698,7 @@ gaint gaggrd (struct gagrid *pgrid) {
       }
     } else {
       for (d[id]=pgr->dimmin[id]; d[id]<=pgr->dimmax[id]; d[id]++) {
+        if (gaqsig()) { gaprogend(level); return (1); }
         if (d[id]<1 || d[id]>dx[id]) {
 	  *gr = pgr->undef;
 	  *gru = 0;
@@ -1728,6 +1775,21 @@ off_t xl, yl, zl, tl, el;
   return (pos);
 }
 
+/* As fread, but a megabyte at a time: Ctrl-C need not wait for a slow disk */
+
+static gaint gafread (void *buff, size_t size, gaint len, FILE *file) {
+gaint done,n,got;
+
+  for (done=0; done<len; done+=n) {
+    n = (gaint)(1048576/size);
+    if (n>len-done) n = len-done;
+    if (done && gaqsig()) break;
+    got = fread((char *)buff+done*size,size,n,file);
+    if (got<n) return (done+got);
+  }
+  return (done);
+}
+
 gaint garead (off_t fpos, gaint len, gadouble *gr, char *gru) {
 gafloat *fgr;
 off_t ffpos;
@@ -1772,7 +1834,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  1-byte data storage \n");
       return (1);
     }
-    rc = fread (igr, 1, len, pfi->infile);               
+    rc = gafread (igr, 1, len, pfi->infile);               
     if (rc<len) {
       gree(igr,"f108a");
       goto readerr;
@@ -1788,7 +1850,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  2-byte data storage \n");
       return (1);
     }
-    rc = fread (cgr, 2, len, pfi->infile);
+    rc = gafread (cgr, 2, len, pfi->infile);
     if (rc<len) {
       gree(cgr,"f109a");
       goto readerr;
@@ -1822,7 +1884,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  4-byte integer storage \n");
       return (1);
     }
-    rc = fread (ig, 4, len, pfi->infile); 
+    rc = gafread (ig, 4, len, pfi->infile); 
     if (rc<len) {
       gree(ig,"f110a");
       goto readerr;
@@ -1836,7 +1898,7 @@ size_t sz;
     /* standard direct access read, 4-byte floats */
     sz = len*4;
     fgr = (gafloat *)galloc(sz,"fgr");
-    rc = fread (fgr, 4, len, pfi->infile); 
+    rc = gafread (fgr, 4, len, pfi->infile); 
     if (rc<len) {
       gree(fgr,"f113a");
       goto readerr;
@@ -1957,6 +2019,7 @@ size_t sz;
   for (tim=stn->tmin; tim<=stn->tmax; tim++) {
     if (tim<1) continue;
     if (tim > pfi->dnum[3]) break;
+    if (gaqsig()) goto err;
 
     if (!scuca && pfi->tmplat) {
       rc = gaopfn(tim,1,&dummy,&oflg,pfi);
@@ -1978,6 +2041,7 @@ size_t sz;
     }
 
     while (1) {
+      if (gaqsig()) goto err;
       /* get the header */
       if (scuca) {                             /* from the cache */
 	gagcst (sizhdrd, (char *)hdr);
@@ -2151,6 +2215,7 @@ size_t sz;
   return (0);
 
 err:
+  if (!scuca) scflg = 0;               /* the cache may have a part of this in it */
   for (i=0; i<BLKNUM; i++) {
     if (stn->blks[i] != NULL) free (stn->blks[i]);
   }
@@ -3690,6 +3755,87 @@ gaint gancsetup (void) {
 
 
 
+#if USENETCDF == 1
+
+/* Read (what is 'r') a section of a NetCDF variable as doubles, or write it from
+   doubles ('w') or floats ('f'). Asked for it all at once, the library may be
+   gone for minutes with a long series out of a large file, and knows nothing
+   of Ctrl-C. So go along the slowest dimension of the section in pieces that
+   take a moment each. They end where chunks of the file do, which would have
+   to be uncompressed twice otherwise. Only a server gets a single request. */
+
+static gaint gancremote (gaint ncid) {
+#ifdef NC_FORMATX_DAP2
+gaint format,mode;
+  if (nc_inq_format_extended(ncid,&format,&mode)==NC_NOERR) {
+    if (format==NC_FORMATX_DAP2) return (1);
+#ifdef NC_FORMATX_DAP4
+    if (format==NC_FORMATX_DAP4) return (1);
+#endif
+  }
+#endif
+  return (0);
+}
+
+gaint gancsect (gaint ncid, gaint varid, gaint nd, size_t *start, size_t *count, void *buff, char what) {
+size_t st[16]={0},ct[16]={0},row=1,unit=1,n,next,end;
+gaint d,k,rc,level=-1;
+gadouble cost=1.0,t;
+char *pos=(char *)buff;
+#if HAVENETCDF4==1
+size_t chunk[NC_MAX_VAR_DIMS];
+gaint storage;
+#endif
+
+  if (nd>16) return (NC_EMAXDIMS);
+  for (d=0; d<nd; d++) { st[d] = start[d]; ct[d] = count[d]; }
+  k = 0;
+  while (k<nd-1 && count[k]==1) k++;             /* the slowest one that varies */
+  for (d=k+1; d<nd; d++) row *= count[d];
+  end = nd>0 ? start[k]+count[k] : 1;
+
+  /* How many values the library goes through for a step: a chunk is always
+     read as a whole, and without chunks a step is a jump in the file */
+
+#if HAVENETCDF4==1
+  if (nd>0 && nc_inq_var_chunking(ncid,varid,&storage,chunk)==NC_NOERR && storage==NC_CHUNKED) {
+    unit = chunk[k];
+    for (d=0; d<nd; d++) {
+      cost *= chunk[d];
+      if (d!=k && count[d]>0) cost *= (start[d]+count[d]-1)/chunk[d]-start[d]/chunk[d]+1;
+    }
+  }
+#endif
+  if (cost==1.0 && k<nd-1) cost = row>1024 ? row : 1024.0;
+  n = cost<65536.0 ? (size_t)(65536.0/cost)+1 : 1;
+  if (nd<1 || gancremote(ncid)) n = count[k]/unit+1;
+
+  do {
+    next = end;
+    if (nd>0) {
+      if (st[k]/unit+n<end/unit+1) next = (st[k]/unit+n)*unit;
+      if (next>end) next = end;
+      ct[k] = next-st[k];
+    }
+    t = ga_perf_clock();
+    if (what=='r')      rc = nc_get_vara_double(ncid,varid,st,ct,(gadouble *)pos);
+    else if (what=='w') rc = nc_put_vara_double(ncid,varid,st,ct,(gadouble *)pos);
+    else                rc = nc_put_vara_float (ncid,varid,st,ct,(gafloat *)pos);
+    if (rc!=NC_NOERR || next==end) break;
+    pos += ct[k]*row*(what=='f' ? sizeof(gafloat) : sizeof(gadouble));
+    st[k] = next;
+    if (gaqsig()) { rc = NC_ERANGE; break; }     /* not complete, whatever it is called */
+    t = ga_perf_clock()-t;
+    if (t<0.02) n *= 2;
+    else if (t>0.1 && n>1) n /= 2;
+    if (level<0) level = gaprogbeg("",(gaint)count[k]);
+    gaprogstep((gaint)(next-start[k]));
+  } while (1);
+  if (level>=0) gaprogend(level);
+  return (rc);
+}
+#endif
+
 /* A shortcut for netcdf grids (intended to speed up OPeNDAP requets) */
 
 gaint gancgrid (gadouble *gr, char *gru, gaint id, gaint jd) {
@@ -4033,7 +4179,7 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   /* do we need to swap the dims of the data grid */
   if (dimswap) {
     /* Do the I/O into temporary grid grtmp2 */
-    rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, grtmp2);
+    rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp2, 'r');
     if (rc != NC_NOERR) {
       snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       gaprnt(0,pout);
@@ -4053,7 +4199,7 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   }
   else {
     /* Do the I/O and put data directly into grtmp */
-    rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, grtmp);
+    rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp, 'r');
     if (rc != NC_NOERR) {
       snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       gaprnt(0,pout);

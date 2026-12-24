@@ -261,7 +261,8 @@ would for a forwarded X window, instead of piling pictures up in tmux.
 dropped, and nothing more is sent for that command. The picture already on
 its way finishes, so at most one more arrives. On a slow link, data already
 inside ssh (up to its 2 MB window) still has to drain, about 1.6 s at
-10 Mbit/s.
+10 Mbit/s. The last frame that was complete is the page from then on, and
+double buffering that the script turned on is off again.
 
 `GA_TERM_ANIM` changes this:
 
@@ -296,13 +297,32 @@ picture, and `off` never; `off` also sends each picture in one piece when
 it fits, the oldest and most widely understood form of the protocol, which
 is worth trying if pictures do not appear.
 
-## Ctrl-C at the prompt
+## Ctrl-C
 
 Ctrl-C while typing a command throws the line away and starts a fresh one,
 as a shell does. It never ends GrADS, however often it is pressed; use
-`quit`, or Ctrl-\\ to force GrADS to stop. While a command or script runs,
-Ctrl-C interrupts it, as before. This holds with any display, not only the
-terminal one.
+`quit`, or Ctrl-\\ to force GrADS to stop.
+
+While a command or script runs, Ctrl-C stops it at once, whatever it is doing:
+
+| It was | What is left |
+|---|---|
+| calculating or reading | Nothing. The settings for the plot still hold, as if the command had not been given. |
+| drawing | What was drawn so far. `undo` takes it back, `c` clears it. |
+| running a script, also while that waits for a click or for input | What the script had drawn so far, again until `undo` or `c`. |
+| showing an animation | The last frame that was complete. |
+| writing with `gxprint`, `printim`, `sdfwrite`, `set gxout shp` or `kml` | No file. If there was one of that name before, an image is still there; other files are not. |
+
+GrADS says so in one line. A few things can't be stopped halfway: plug-in
+functions, commands of the shell (they get the Ctrl-C themselves), one request
+to an OPeNDAP server, and the last step of a `gxprint` to PostScript or SVG.
+For a PDF, that is only the short time in which the page is laid out; it
+matters with millions of boxes.
+
+A command given when GrADS starts, as in `opengrads -lbc "run plot.gs"`, is an
+exception: until it is through, Ctrl-C ends GrADS.
+
+This holds with any display, not only the terminal one.
 
 ## Speed over ssh
 
