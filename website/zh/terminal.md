@@ -32,7 +32,7 @@ Windows Terminal 配 tmux 3.4 時還要設 `export GA_TERM_PROTOCOL=sixel`。各
 | ++ctrl+c++ <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.10+</span> | 停止計算或腳本，1.0.17 起畫圖、存檔途中也能停；正在打字時則清掉這一行。不會結束 GrADS |
 | `undo` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.8+</span> | 復原上一個改變畫面的指令，包括 `c`；1.0.18 起也包括動畫 |
 | `history` | 列出下過的指令。`repeat 12` 再執行第 12 個 |
-| `help` | 列出指令與說明的位置 |
+| `help set clevs` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 查用法，見[下面](#look-something-up) |
 | `!ls` | 執行 shell 指令 |
 | `open ~/data/run.ctl` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span> | `~` 代表家目錄 |
 
@@ -60,6 +60,30 @@ SET error: Invalid operand
   Usage: set gxout contour|shaded|grfill|line|bar|vector|stream|barb|grid|print|stat|...
   e.g.   set gxout shaded
 ```
+
+## 查用法 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> {#look-something-up data-toc-label="查用法"}
+
+不記得怎麼打時，用 `help` 查指令、設定、函數或腳本：
+
+```grads
+help set clevs
+```
+
+```text title="輸出"
+set clevs:  The contour levels, one by one. For one plot.
+  Usage: set clevs level1 level2 ... levelN
+  e.g.   set clevs 270 280 290 300
+  More:  http://cola.gmu.edu/grads/gadoc/gradcomdsetclevs.html
+```
+
+| 輸入 | 會看到 |
+| --- | --- |
+| `help ave`, `help set gxout`, `help q dims` | 函數、設定、查詢 |
+| `help color`, `help animate` | 腳本自己的說明，自己寫的也可以 |
+| `help shaded` | 這個字是哪個設定的選項 |
+| `help pressure`, `help wind speed` | 找不到同名的，就列出說明裡提到它的 |
+| `help scripts`, `help functions`, `help set`, `help draw`, `help query`, `help commands` | 列出該類全部，每項一行說明 |
+| `help language` | 腳本語言有什麼：`while`、`subwrd`、`math_format` 等 |
 
 ## 滑鼠 {#the-mouse}
 

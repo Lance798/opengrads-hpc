@@ -102,7 +102,7 @@ map, and the axes stay until `reset`.
 | `set background 1` | Page color: 0 black, 1 white; then `c` |
 | `set string 1 c 6 90` | Text: color, position (`l`, `c`, `r`, `tl`, ...), thickness, angle |
 | `set strsiz 0.2` | Size of the text |
-| `set font 5` | Font, 0 to 5; more with `set font 10 file name.ttf` |
+| `set font 5` | Font, 0 to 3 and 5; more with `set font 10 file name.ttf` |
 | `set hershey off` | Fonts 0 to 5 as smooth fonts instead of drawn with lines |
 | `set line 1 2 6` | Lines and boxes: color, style, thickness |
 | `set xsize 1200 900` | Window size in pixels |

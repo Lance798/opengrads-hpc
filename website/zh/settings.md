@@ -100,7 +100,7 @@
 | `set background 1` | 頁面顏色：0 黑、1 白，之後要 `c` |
 | `set string 1 c 6 90` | 文字：顏色、對齊（`l`、`c`、`r`、`tl` 等）、粗細、角度 |
 | `set strsiz 0.2` | 文字大小 |
-| `set font 5` | 字型 0 到 5；用 `set font 10 file name.ttf` 可載入其他字型 |
+| `set font 5` | 字型 0 到 3 和 5；用 `set font 10 file name.ttf` 可載入其他字型 |
 | `set hershey off` | 0 到 5 號字型改用平滑字型，不用線條畫 |
 | `set line 1 2 6` | 線與方框：顏色、線型、粗細 |
 | `set xsize 1200 900` | 視窗大小（像素） |

@@ -44,8 +44,9 @@ animate
 | `animate 1 24` | Times 1 to 24 |
 | `animate 1 last 6` | Every sixth |
 | `animate z 1 20` | Goes up through the levels instead |
-| `animate -sec 0.5` | Waits half a second after each frame |
+| `animate -sec 0.5` | Shows each frame for half a second |
 | `animate -free` | Each frame with levels of its own |
+| `animate -mp4 clouds` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Makes a movie, `clouds.mp4`, see [below](#as-a-movie) |
 | `animate -gs movie` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Writes a script with a loop instead |
 
 Ctrl-C stops on the way. Afterwards `undo` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> brings back the picture from
@@ -82,18 +83,34 @@ the time is in `label`, so for a title with the time put
 `'draw title Cloud water at 'label` before `return`. Save the script under another
 name, since `animate` replaces the ones that it wrote itself.
 
-## As a movie
+## As a movie <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> {#as-a-movie data-toc-label="As a movie"}
 
-`-png` also writes every frame. Other programs put them together:
+Draw the picture for one time, then:
 
 <!-- grads: skip -->
 
 ```grads
-animate -png frame
+animate -mp4 clouds white
+animate 1 last 2 -mp4 clouds -fps 10 white x1600 y1200
+```
+
+The movie has 6 frames a second, or as many as `-fps` says. PowerPoint, Keynote,
+browsers, and phones play it. It also works without a display, in a batch job.
+
+GrADS leaves this to the program ffmpeg: `apt install ffmpeg`, `brew install ffmpeg`,
+`conda install -c conda-forge ffmpeg`, or a module of the cluster. Without it, the frames
+stay as pictures in `clouds.frames`, and GrADS prints the command that makes the movie of
+them on another computer.
+
+`-png frame` writes every frame as a file of its own, for example for a GIF:
+
+<!-- grads: skip -->
+
+```grads
+animate -png frame white
 ```
 
 ```bash
-ffmpeg -framerate 6 -i frame%03d.png -pix_fmt yuv420p clouds.mp4
 magick -delay 15 frame*.png clouds.gif
 ```
 

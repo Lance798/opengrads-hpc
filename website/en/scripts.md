@@ -170,6 +170,10 @@ your own collection into one folder and add to `~/.bashrc`:
 export GASCRP="$HOME/grads-scripts"
 ```
 
+`help scripts` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> lists all of them, and `help subplot` tells how one is used. For
+your own, a first line such as `* section - Section along a latitude: section 34 ua` is
+enough.
+
 | Bundled script | What it does |
 | --- | --- |
 | `cbarn`, `xcbar` <span class="since" title="Only in opengrads-hpc, since this version">1.0.13+</span> | Color bars |

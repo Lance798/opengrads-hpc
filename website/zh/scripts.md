@@ -162,6 +162,8 @@ height
 export GASCRP="$HOME/grads-scripts"
 ```
 
+`help scripts` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> 會列出全部，`help subplot` 會顯示單一腳本的用法。自己的腳本只要在第一行寫 `* section - 沿緯度的剖面：section 34 ua`，也查得到。
+
 | 內附腳本 | 作用 |
 | --- | --- |
 | `cbarn`, `xcbar` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.13+</span> | 色標 |

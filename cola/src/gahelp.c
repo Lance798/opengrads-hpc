@@ -142,8 +142,8 @@ static const struct gahelp cmds[] = {
   {"screen",   "screen save|show|free number", NULL, "save show free",
                "Keep a copy of the window and show it again (X window only).",
                "gradcomdscreen"},
-  {"sdfopen",  "sdfopen file.nc <template #timesteps>", "sdfopen ~/data/t2m.nc", NULL,
-               "Open a NetCDF or HDF file that describes itself, without a descriptor file.",
+  {"sdfopen",  "sdfopen file.nc", "sdfopen ~/data/t2m.nc", NULL,
+               "Open a NetCDF or HDF file that describes itself, without a descriptor file. For many files as one: xdfopen.",
                "gradcomdsdfopen"},
   {"sdfwrite", "sdfwrite name", "define tm = ave(ts,t=1,t=12)  then  sdfwrite tm", NULL,
                "Write a defined variable to a NetCDF file, whose name set sdfwrite gives.",
@@ -164,7 +164,7 @@ static const struct gahelp cmds[] = {
                "Clear the page but keep the settings that you gave. The same as clear canvas.",
                "docs/CLEAR_CANVAS.md"},
   {"xdfopen",  "xdfopen descriptor.ctl", NULL, NULL,
-               "Open a NetCDF or HDF file with a short descriptor for what the file does not tell.",
+               "Open a NetCDF or HDF file with a short descriptor for what the file does not tell, or many files as one.",
                "gradcomdxdfopen"},
   {NULL,NULL,NULL,NULL,NULL,NULL}
 };
@@ -1462,7 +1462,7 @@ gaint in=0;
       while (*s==' ' || *s=='\t') s++;
       for (name=s, k=0; (isalnum((unsigned char)*s) || *s=='_') && k<sizeof(word)-1; s++) word[k++] = tolower((unsigned char)*s);
       word[k] = '\0';
-      in = name!=s && (strstr(word,"help") || strstr(word,"usage") || strstr(word,"syntax"));
+      in = name!=s && ((strstr(word,"help") && !strstr(word,"helper")) || strstr(word,"usage") || strstr(word,"syntax"));
     }
     else if (in && after(p,"return") && *p!=' ' && *p!='\t') break;
     else if (in && (s=after(p,"say"))!=NULL) addsay(t,s,script);
@@ -1605,7 +1605,7 @@ gaint i;
 
 static void galine (const char *format, const char *a, const char *b) {
 char line[1400];
-  snprintf(line,sizeof(line),format,a,b);
+  if (snprintf(line,sizeof(line),format,a,b)>=(int)sizeof(line)) strcpy(line+sizeof(line)-5,"...\n");
   gaprnt(2,line);
 }
 
@@ -1689,27 +1689,35 @@ static int byname (const void *a, const void *b) {
   return (strcmp(*(char *const *)a,*(char *const *)b));
 }
 
-/* The scripts of a list of directories, each with the line that tells most of it. It is the
-   one that would run: a name counts once. */
+/* The files of the scripts in a list of directories, in order */
 
-static void addscripts (struct helptext *out, char *list, char (*with)[64]) {
-struct helptext names={NULL,0,0},t;
+static void scriptnames (struct helptext *names, char *list) {
 struct dirent *e;
-char *dir,*path,first[400];
+char *dir;
 size_t n;
-gaint k;
-FILE *f;
 DIR *d;
   while ((dir=gsdirnxt(&list))!=NULL) {
     d = opendir(dir);
     while (d && (e=readdir(d))!=NULL) {
       n = strlen(e->d_name);
-      if (n>3 && *e->d_name!='.' && !strcmp(e->d_name+n-3,".gs")) addline(&names,e->d_name,n,0);
+      if (n>3 && *e->d_name!='.' && !strcmp(e->d_name+n-3,".gs")) addline(names,e->d_name,n,0);
     }
     if (d) closedir(d);
     free(dir);
   }
-  if (names.n) qsort(names.line,names.n,sizeof(char *),byname);
+  if (names->n) qsort(names->line,names->n,sizeof(char *),byname);
+}
+
+/* These scripts, each with the line that tells most of it. It is the one that would run: a
+   name counts once. */
+
+static void addscripts (struct helptext *out, char *list, char (*with)[64]) {
+struct helptext names={NULL,0,0},t;
+char *dir,*path,first[400];
+size_t n;
+gaint k;
+FILE *f;
+  scriptnames(&names,list);
   for (k=0; k<names.n; k++) {
     if (k && !strcmp(names.line[k],names.line[k-1])) continue;
     f = gsfind(names.line[k],&path);
@@ -1756,20 +1764,27 @@ gaint i;
   droptext(t);
 }
 
-/* The names closest to one that is nowhere */
+/* The names closest to one that is nowhere: one letter off, or two in a longer word */
 
 static void suggestany (const char *word) {
+struct helptext names={NULL,0,0};
 struct near best[3];
 const struct gahelp *h;
 char line[256];
 gaint n=0,k,i;
   for (k=0; k<NPARTS; k++)
     for (h=tables[parts[k].kind]; h->name; h++) consider(best,&n,h->name,h,word);
-  if (n==0) return;
+  scriptnames(&names,getenv("GASCRP"));
+  for (i=0; i<names.n; i++) {
+    names.line[i][strlen(names.line[i])-3] = '\0';
+    consider(best,&n,names.line[i],NULL,word);
+  }
+  droptext(&names);
+  if (n==0 || (best[0].d>1 && strlen(word)<6)) return;
   snprintf(line,sizeof(line),"Did you mean:");
   for (i=0; i<n && best[i].d==best[0].d; i++) {
-    for (k=0; k<NPARTS-1 && find(tables[parts[k].kind],best[i].name)!=best[i].h; k++) ;
-    snprintf(line+strlen(line),sizeof(line)-strlen(line),"%s %s%s",i ? "," : "",parts[k].word,best[i].name);
+    for (k=0; best[i].h && k<NPARTS-1 && find(tables[parts[k].kind],best[i].name)!=best[i].h; k++) ;
+    snprintf(line+strlen(line),sizeof(line)-strlen(line),"%s %s%s",i ? "," : "",best[i].h ? parts[k].word : "",best[i].name);
   }
   galine("%s?\n",line,"");
 }

@@ -105,4 +105,5 @@ The ending of the name decides the format. `white` gives a white background. Mor
 | `q dims` | Shows the region, level, and time that are set |
 | `q file` | Lists the variables of the file |
 | `q commands` <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> | Lists the fewest commands that draw the present picture |
+| `help set clevs` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Tells how something is used; also `help ave`, `help cbarn`, `help scripts` |
 | `quit` | Ends GrADS |

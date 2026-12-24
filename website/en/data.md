@@ -89,6 +89,9 @@ rho=>rho 40 z       air density [kg/m^3]
 endvars
 ```
 
+A variable with one more dimension, say forecast steps or soil layers, needs the number
+of the one to use in that place, counted from 0: `swc=>swc1 0 t,0,y,x`.
+
 Left of `=>` is the name in the file, right of it the one to use in GrADS. For HDF5
 the first lines are `dtype hdf5_grid`, and names can have a path: `/group/qc=>qc`.
 
@@ -110,8 +113,17 @@ tdef 72 linear 00z01jul2024 1hr
 | `%tm1` | The same, beginning with 0 |
 | `%e` | Name of the ensemble member |
 
-For NetCDF files that `sdfopen` can read, `sdfopen run.%y4%m2%d2.nc 72` does it
-without a descriptor; the number is that of all times together.
+Each file is read with its own `scale_factor`, `add_offset`, and missing value
+<span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>, which differ from month to month in a reanalysis such as ERA5.
+
+For NetCDF files that `sdfopen` can read, three lines are enough. Open them with
+`xdfopen run.xdf`; `time` is the name of the dimension in the files:
+
+```text title="run.xdf"
+dset ^run.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+```
 
 ## Model grids
 

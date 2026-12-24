@@ -9,8 +9,8 @@ or extension registration; this catalog check covers the core built-ins.
 | Update | Location | What to check |
 |---|---|---|
 | Implementation and registration | `cola/src/gafunc.c`, especially `rtnprs()` | Declare/implement the handler and register its lowercase public name. Validate argument counts before reading arguments; handle missing values, dimensions, cleanup, and errors. |
-| Tab and usage hints | `cola/src/gahelp.c`, `funcs[]` | Add the same name, accurate argument syntax, and an example. Keep names in alphabetical order. This one entry feeds both expression completion and prompt error hints. |
-| Numerical and interactive regression | `pytests/Test<Function>.sh` and `pytests/prompt_completion.py` | Check reference values, masks, supported dimensions, invalid arguments, and cleanup; verify completion after `d`, in DEFINE, and inside another function where applicable. |
+| Tab, `help`, and usage hints | `cola/src/gahelp.c`, `funcs[]` | Add the same name, accurate argument syntax, an example, a sentence on what it does, and the page with more (one of the GrADS documentation in `cola/doc`, or of `docs/`). Keep names in alphabetical order. This one entry feeds expression completion, `help`, and the hints after an error. |
+| Numerical and interactive regression | `pytests/Test<Function>.sh` and `pytests/prompt_completion.py`; `pytests/TestHelp.sh` checks the entry | Check reference values, masks, supported dimensions, invalid arguments, and cleanup; verify completion after `d`, in DEFINE, and inside another function where applicable. |
 | User documentation | A guide under `docs/`, linked from `README.md` | Document units, optional-argument defaults, domain/axis rules, missing-value behavior, supported inputs, examples, and limits. Update release notes for user-visible additions. |
 
 There is no second function-name list to edit in `grads.c`: its completer

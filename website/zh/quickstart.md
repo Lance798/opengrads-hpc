@@ -97,4 +97,5 @@ gxprint map.png x1600 y1200 white
 | `q dims` | 顯示目前的範圍、層次、時間 |
 | `q file` | 列出檔案裡的變數 |
 | `q commands` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> | 列出畫出目前這張圖最少需要的指令 |
+| `help set clevs` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 查用法，也可以 `help ave`、`help cbarn`、`help scripts` |
 | `quit` | 離開 |

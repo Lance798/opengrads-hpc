@@ -37,7 +37,7 @@ terminals, tmux, and what to do when no picture appears is in
 | ++ctrl+c++ <span class="since" title="Only in opengrads-hpc, since this version">1.0.10+</span> | Stops a calculation or a script, from 1.0.17 also a plot or a file that is half done; clears a line being typed. Never ends GrADS |
 | `undo` <span class="since" title="Only in opengrads-hpc, since this version">1.0.8+</span> | Takes back the last command that changed the picture, also `c`, from 1.0.18 also an animation |
 | `history` | Lists the commands so far. `repeat 12` runs number 12 again |
-| `help` | Lists commands and where to read more |
+| `help set clevs` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | How something is used, see [below](#look-something-up) |
 | `!ls` | Runs a command of the shell |
 | `open ~/data/run.ctl` <span class="since" title="Only in opengrads-hpc, since this version">1.0.12+</span> | `~` stands for your home folder |
 
@@ -65,6 +65,30 @@ SET error: Invalid operand
   Usage: set gxout contour|shaded|grfill|line|bar|vector|stream|barb|grid|print|stat|...
   e.g.   set gxout shaded
 ```
+
+## Look something up <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> {#look-something-up data-toc-label="Look something up"}
+
+`help` tells what a command, a setting, a function, or a script does, and how to type it:
+
+```grads
+help set clevs
+```
+
+```text title="Output"
+set clevs:  The contour levels, one by one. For one plot.
+  Usage: set clevs level1 level2 ... levelN
+  e.g.   set clevs 270 280 290 300
+  More:  http://cola.gmu.edu/grads/gadoc/gradcomdsetclevs.html
+```
+
+| Type | To see |
+| --- | --- |
+| `help ave`, `help set gxout`, `help q dims` | A function, a setting, a question |
+| `help color`, `help animate` | What a script says of itself; also one of yours |
+| `help shaded` | Which setting a word belongs to |
+| `help pressure`, `help wind speed` | Everything that mentions it, when nothing has the name |
+| `help scripts`, `help functions`, `help set`, `help draw`, `help query`, `help commands` | All of a kind, with a line on each |
+| `help language` | What there is in scripts: `while`, `subwrd`, `math_format`, ... |
 
 ## The mouse
 

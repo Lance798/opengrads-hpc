@@ -97,8 +97,10 @@ ga-> animate
 | Option, at the end | Effect |
 | --- | --- |
 | `-free` | Every frame picks its own levels and colours. Without it they are those of the picture you drew. |
-| `-sec 0.5` | Wait half a second after each frame. |
+| `-sec 0.5` | Show each frame for half a second. `-fps 2` is the same. |
 | `-png name` | Also write the frames, as `name001.png`, `name002.png`, ... |
+| `-mp4 name` | Also make a movie of them, `name.mp4`. |
+| `white`, `x1600 y1200` | Background and size of these pictures, as for `gxprint`. |
 | `-gs name` | Do not show it, but write a script that does, `name.gs`. |
 
 Each frame is shown when all of it is drawn, with its time in the lower right
@@ -108,6 +110,27 @@ before.
 
 `set t 1 last` and then `d` animates one variable by itself. With two variables
 that does not work, because each `d` runs through all the times on its own.
+
+### As a movie
+
+```text
+ga-> animate -mp4 clouds white
+Created MP4 file clouds.mp4 (7 frames, 1.17 s)
+```
+
+It has 6 frames a second, unless `-fps 10` or `-sec 0.5` say otherwise, and
+players for H.264 take it: PowerPoint, Keynote, browsers, phones. It works in
+batch mode, too: `opengrads -blc "run movie.gs"`.
+
+The movie is made by [ffmpeg](https://ffmpeg.org), which is not part of GrADS:
+`apt install ffmpeg`, `brew install ffmpeg`, `conda install -c conda-forge
+ffmpeg`, or a module of your cluster. Without it, `animate` says so, keeps the
+frames in `clouds.frames/001.png`, `002.png`, ..., and prints the command that
+makes the movie of them, for a computer that has ffmpeg.
+
+With `-png frame -mp4 clouds` the frames are `frame001.png` and so on, and stay.
+Otherwise they are in `clouds.frames` until the movie is made. Ctrl-C on the way
+leaves the ones up to then there; the next `animate -mp4 clouds` begins anew.
 
 ### As a script with a loop
 
@@ -145,7 +168,8 @@ function frame(t)
 ```
 
 Range and options go along: `animate 1 last 6 -png frame -gs movie` has a loop
-over every sixth time that also writes the files. As with `gxprint`, only a
+over every sixth time that also writes the files, and with `-mp4 clouds` the
+script makes the movie at its end. As with `gxprint`, only a
 script that `animate` wrote itself is replaced; give yours another name before
 you change it.
 

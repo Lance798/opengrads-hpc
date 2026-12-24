@@ -25,7 +25,9 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 
 | What | Command | OpenGrADS | opengrads-hpc | Since |
 | --- | --- | --- | --- | --- |
+| Packed files opened as one with `options template`, where each has its own scale<br><small>As the months of a reanalysis. NetCDF and HDF5.</small> | `d t2m` | 280 &nbsp;271 | **280 &nbsp;281** | <span class="since" title="Since this version">1.0.18+</span> |
 | A profile that depends on height only, read along longitude<br><small>NetCDF, and HDF5 since 1.0.13. The other values are whatever was in memory.</small> | `d rho` | 0.843 &nbsp;0 &nbsp;0 &nbsp;0 &nbsp;0 | **0.843 &nbsp;0.843 &nbsp;0.843 &nbsp;0.843 &nbsp;0.843** | <span class="since" title="Since this version">1.0.14+</span> |
+| The same with dimensions in the descriptor that the variable does not have<br><small>`rho=>rho 40 z,y,x` for a profile. NetCDF and HDF5.</small> | `d rho` | 1 &nbsp;0 &nbsp;999 &nbsp;999 &nbsp;1001 | **1 &nbsp;1 &nbsp;1 &nbsp;1 &nbsp;1** | <span class="since" title="Since this version">1.0.18+</span> |
 | Terrain without a time dimension, read along time<br><small>NetCDF only.</small> | `d topo` | 900 &nbsp;0 &nbsp;0 &nbsp;0 &nbsp;0 | **900 &nbsp;900 &nbsp;900 &nbsp;900 &nbsp;900** | <span class="since" title="Since this version">1.0.14+</span> |
 | Surface temperature in a height section<br><small>A variable without levels now counts at every level, as it does after `define`.</small> | `d ta-ts` | missing | **−9.3 &nbsp;−16.9 &nbsp;−30.3** | <span class="since" title="Since this version">1.0.17+</span> |
 | Heights written on one long line<br><small>A line of a ctl file was cut after 511 characters, in the middle of a number. All levels after it are wrong.</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="Since this version">1.0.17+</span> |
@@ -319,6 +321,7 @@ In opengrads-hpc all of these give a result or a message.
 | --- | --- | --- | --- |
 | `if()` in a line plot: along longitude, a profile, or a time series | `d if(ta>280,ta,0)` | the program ends | <span class="since" title="Since this version">1.0.15+</span> |
 | `vint` with a constant surface pressure on a map, or with a top inside the lowest layer | `d vint(1000,hus,300)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
+| A mistake in the first argument of `lterp` or `stnave`, behind another field | `d ts-lterp(tss,ps)` | the program ends | <span class="since" title="Since this version">1.0.18+</span> |
 | `aave`, `asum` and the like of a constant or of a zonal mean | `d aave(ave(ts,x=1,x=72),g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `asum(x,g)`, `aave(x,g)` and the like on a model grid in steps of metres | `d asum(th,g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `ave`, `sum`, `min`, `aave` and the like while the default file holds station data | `d ave(v,x=1,x=3)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
@@ -389,14 +392,16 @@ No built-in command, function, or option was removed.
 | `undo`<br>`undo 3` | Takes back the last commands that changed the picture. On from the start since 1.0.10, for ten steps, `clear` included. | <span class="since" title="Since this version">1.0.8+</span> |
 | `cc`<br>`x` | Clears the picture and keeps the levels, colors, and other settings for the next one. | <span class="since" title="Since this version">1.0.13+</span><br><span class="since" title="Since this version">1.0.15+</span> |
 | `set x 1 nx`<br>`set lev first last` | Limits can be given by name, also as `nx/2` or `last`. `dimsize(x)` gives the size. | <span class="since" title="Since this version">1.0.16+</span> |
-| `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. Since 1.0.18 `animate -gs movie` writes it as a script with a loop, and `undo` goes back to the picture before. | <span class="since" title="Since this version">1.0.17+</span> |
+| `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. Since 1.0.18 `animate -mp4 clouds` makes a movie, `animate -gs movie` a script with a loop, and `undo` goes back to the picture before. | <span class="since" title="Since this version">1.0.17+</span> |
 | `set loopincr 3` | Draws every third time in an animation. | <span class="since" title="Since this version">1.0.16+</span> |
 | `gxprint plot.svg transparent` | Leaves out the background. Filled plots in SVG and PDF use far fewer shapes. | <span class="since" title="Since this version">1.0.16+</span> |
+| `set font 7` | Fonts 6 to 9 are again those that you put into `font6.dat` to `font9.dat`. In the original such text, and all that follows it, is missing. So is text in font 4, which has no file; it is now drawn in font 0. | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### At the prompt
 
 | Command | What it does | Since |
 | --- | --- | --- |
+| `help set clevs`<br>`help cbarn`<br>`help scripts` | Tells what a command, a setting, a function, or a script does and how it is typed. The original lists eight commands, whatever is asked. | <span class="since" title="Since this version">1.0.18+</span> |
 | `Tab` | Completes commands, options, variables, functions, scripts, and file names. | <span class="since" title="Since this version">1.0.12+</span> |
 | ↑ and ↓ | Find earlier commands that start with what you typed. The history is saved between sessions. | <span class="since" title="Since this version">1.0.16+</span> |
 | `q commands`<br>`gxprint fig.gs` | Lists the fewest commands that draw the picture on the screen, or writes them as a script. | <span class="since" title="Since this version">1.0.17+</span> |

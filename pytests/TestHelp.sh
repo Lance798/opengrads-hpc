@@ -112,6 +112,7 @@ help canvas
 help set gxot
 help q fiel
 help gxot
+help cbran
 help histogram
 help seasonal
 help nosuchthingatall
@@ -158,6 +159,7 @@ has 'help set gxot' '  Did you mean: gxout'
 has 'help q fiel' '  Did you mean: file, files?'
 line 'help gxot' 'There is no command, setting, function, or script gxot.'
 line 'help gxot' 'Did you mean: set gxout?'
+line 'help cbran' 'Did you mean: cbarn?'
 line 'help histogram' 'These have to do with it:'
 has 'help histogram' '  bhist  '
 line 'help nosuchthingatall' 'There is no command, setting, function, or script nosuchthingatall.'
