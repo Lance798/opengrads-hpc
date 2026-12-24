@@ -1,3 +1,130 @@
+## opengrads-hpc 1.0.18
+
+Commands, settings, functions, and scripts can be looked up at the prompt, and an
+animation can be saved as a movie.
+
+Please update if you use NetCDF files in one of these ways, since the values were
+wrong without a message:
+
+- Many packed files opened as one, such as the months of a reanalysis: the scale of
+  the first file was used for all of them, also by OpenGrADS.
+- A descriptor that fixes a dimension by its number, as in `t,0,z,y,x`: wrong in
+  1.0.14 to 1.0.16, and refused by 1.0.17.
+
+The GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **`help`** tells how something is used: `help set clevs`, `help ave`,
+  `help cbarn`. `help scripts` lists the scripts with a line on each. See
+  [PROMPT.md](PROMPT.md#help).
+- **`animate -mp4 clouds`** saves the animation as a movie, with the program
+  `ffmpeg`. Without it, the frames are kept as pictures. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-movie).
+- **`animate -gs movie`** writes the animation as a script with a loop, for you to
+  change. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
+
+### Improved
+
+- **`undo` after an animation** brings back the picture from before.
+- **`q commands` and `gxprint fig.gs`** no longer calculate anything again, so they
+  are quick also for pictures that took long.
+- **The progress line** knows how much is left in more cases: reading BP5 files,
+  `vint`, `fndlvl`, `oacres`, statistics over time, drawing large grids, and
+  `gxprint`. It used to show only the time that had passed.
+- **Ctrl-C** stops long reads of BP5 files, too.
+
+### Corrected results
+
+- Packed files that `open` or `xdfopen` take as one (`options template`), and
+  descriptors that fix a dimension, as above.
+- NetCDF and HDF5 variables for which the descriptor lists dimensions that they do
+  not have, such as `rho=>rho 40 z,y,x` for a profile. The numbers beside the first
+  were from anywhere, and 1.0.17 ended with compressed files.
+
+### Fixed
+
+- A mistake in the first argument of `lterp` or `stnave`, behind another field, as
+  in `d ts-lterp(tss,ps)`, ended GrADS.
+- Text in font 4, which has no file, and in fonts of your own, 6 to 9, was missing,
+  and so was what came after it.
+
+<!-- end of the release page -->
+
+### Everything added in 1.0.18
+
+- **`help` with a name.** `help set gxout`, `help ave`, `help q dims`,
+  `help draw title`, `help cbarn`, or just `help gxout`: what it does, how it is
+  typed, an example, and the page that says more. `help commands`, `set`, `query`,
+  `draw`, `functions`, `language` (that of scripts), and `scripts` list all of one
+  kind. `help shaded` tells which setting a word belongs to; for a word that nothing
+  is called by, `help pressure`, everything that mentions it is listed, and for a
+  misspelled one the closest names. A script is told by what its own function `help`
+  or `usage` prints, by the comments that it begins with, or by the usage it prints
+  when an argument is missing, so this works for your own scripts as well. Tab
+  completes the names. See [PROMPT.md](PROMPT.md#help).
+- **Movies.** `animate 1 24 -mp4 clouds` makes `clouds.mp4` (H.264) of the frames,
+  6 a second unless `-fps` or `-sec` say otherwise, for presentations and the web.
+  `white` and `x1600 y1200` set the background and size of the pictures, also for
+  `-png`. The movie is made by the `ffmpeg` of your computer. Where there is none,
+  the frames stay in `clouds.frames`, with the command that makes the movie of them
+  elsewhere. See [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-movie).
+- **Animations as scripts.** `animate -gs movie` writes `movie.gs`, which opens the
+  files and goes through the times in a `while` loop, with the picture in a function
+  of its own. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
+
+### Everything improved in 1.0.18
+
+- **`undo` takes an animation back as one step,** with the settings from before:
+  one by `animate`, by a script with double buffering, or by `d` through a range of
+  times, also one that Ctrl-C stopped.
+- **`q commands` and `gxprint name.gs` keep what a picture calculated** and use it
+  when they try which commands it needs. For a picture that takes 20 seconds the
+  list is there in less than one; before, it gave up and said that there may be
+  shorter ones. Clears that were undone are not listed. Ctrl-C ends them without a
+  list. See [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#how-it-finds-out).
+- **Progress with a percentage** for BP5 reads, expressions with several parts,
+  `fndlvl`, `vint`, `tcorr`, `tregr`, `tmave`, `stnave`, `stnmin`, `stnmax`,
+  `oacres`, drawing large grids, `gxprint`, and frames of an animation. See
+  [PERFORMANCE.md](PERFORMANCE.md#how-long-it-will-take).
+- **Ctrl-C during long reads of BP5 files,** such as a mean over many times, stops
+  at the next part instead of after all of it. It also ends the pause between the
+  frames of `animate -sec`.
+- The hints after an error know the short commands `r` and `his`; `r 99` with fewer
+  commands to repeat was followed by the usage of `clear`.
+
+### Everything fixed in 1.0.18
+
+- **Files of a template that differ,** with NetCDF and HDF5. `scale_factor`,
+  `add_offset`, the missing value, and the place of a variable in the file were read
+  from the first file that was opened, and used for all others. Reanalyses are packed
+  with another scale in each file, so that 281 K in the second month could be drawn as
+  271. In a calculation with several workers it depended on them which file came
+  first. Each file is now read by its own. A variable that is missing in one file no
+  longer counts as missing in the others.
+- **A dimension fixed by its number in a NetCDF descriptor,** as in
+  `w=>w1 40 t,1,z,y,x` for the second of several forecast steps. Since 1.0.14 the
+  last dimension after such a number was not read, so that every X had the value of
+  the first; 1.0.17 said that the variable has more dimensions than the descriptor
+  and did not read it. HDF5 and BP5 were not affected, nor was `sdfopen`.
+- **Dimensions that a variable does not have,** as when `rho=>rho 40 z,y,x` or
+  `t,z,y,x` is written for a profile. NetCDF gave the first number of each row and
+  others from anywhere in memory, HDF5 those of the wrong levels, and a compressed
+  NetCDF-4 file ended 1.0.17. The dimensions that the file does not have are now
+  left out, by the other variables and the lengths, and the variable is the same along
+  them.
+- **`lterp` and `stnave` with a mistake in an argument** behind another operand, such
+  as `ts-lterp(tss,ps)`, ended GrADS, in the original program too. `coll2gr` with a
+  number beyond 31 read past its list.
+- **Fonts.** Text in a font without a file, such as font 4, printed an error for each
+  letter and drew nothing. It is drawn in font 0 now, and said once. Files of your own
+  for fonts 6 to 9 (`font6.dat` to `font9.dat`) work. What followed such
+  text in the same string was lost.
+- `q w2gr` after `tloop` or `eloop` returned the coordinate itself instead of the
+  grid number.
+
 ## opengrads-hpc 1.0.17
 
 This release comes from a check of the whole source, of OpenGrADS as well as of
