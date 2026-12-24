@@ -395,7 +395,7 @@ No built-in command, function, or option was removed.
 | `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. Since 1.0.18 `animate -mp4 clouds` makes a movie, `animate -gs movie` a script with a loop, and `undo` goes back to the picture before. | <span class="since" title="Since this version">1.0.17+</span> |
 | `set loopincr 3` | Draws every third time in an animation. | <span class="since" title="Since this version">1.0.16+</span> |
 | `gxprint plot.svg transparent` | Leaves out the background. Filled plots in SVG and PDF use far fewer shapes. | <span class="since" title="Since this version">1.0.16+</span> |
-| `set font 7` | Fonts 6 to 9 are again those that you put into `font6.dat` to `font9.dat`. In the original such text, and all that follows it, is missing. So is text in font 4, which has no file; it is now drawn in font 0. | <span class="since" title="Since this version">1.0.18+</span> |
+| `set font 7` | Fonts 6 to 9 are files of your own, `font6.dat` to `font9.dat`. In the original such text, and all that follows it, is missing. So is text in font 4, which has no file; it is now drawn in font 0. | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### At the prompt
 

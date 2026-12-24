@@ -89,11 +89,11 @@ rho=>rho 40 z       air density [kg/m^3]
 endvars
 ```
 
-A variable with one more dimension, say forecast steps or soil layers, needs the number
-of the one to use in that place, counted from 0: `swc=>swc1 0 t,0,y,x`.
-
 Left of `=>` is the name in the file, right of it the one to use in GrADS. For HDF5
 the first lines are `dtype hdf5_grid`, and names can have a path: `/group/qc=>qc`.
+
+A variable with one more dimension, say forecast steps or soil layers, needs the number
+of the one to use in that place, counted from 0: `swc=>swc1 0 t,0,y,x`.
 
 ## Many files as one
 

@@ -86,9 +86,9 @@ rho=>rho 40 z       air density [kg/m^3]
 endvars
 ```
 
-變數多了一個維度（例如預報時效或土壤層）時，在那個位置寫要用第幾個，從 0 算起：`swc=>swc1 0 t,0,y,x`。
-
 `=>` 左邊是檔案裡的名稱，右邊是在 GrADS 裡用的名稱。HDF5 用 `dtype hdf5_grid`，名稱可以帶路徑：`/group/qc=>qc`。
+
+變數多了一個維度（例如預報時效或土壤層）時，在那個位置寫要用第幾個，從 0 算起：`swc=>swc1 0 t,0,y,x`。
 
 ## 很多檔案當成一個 {#many-files-as-one}
 

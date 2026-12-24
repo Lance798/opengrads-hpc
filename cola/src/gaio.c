@@ -3746,7 +3746,7 @@ gaint gancsetup (void) {
 #if USENETCDF == 1
   gaint vid,error,rc,oldncopts;
   gadouble val;
-  gaint ndims,d,ids[MAXLISTED],axis[MAXLISTED],first;
+  gaint ndims=0,d,ids[MAXLISTED],axis[MAXLISTED],first;
   size_t len[MAXLISTED];
 
   /* Turn off automatic error handling. */
@@ -4911,9 +4911,8 @@ return (0);
 
 #if USEHDF5==1
 static gaint h5chunks (hid_t, size_t *, size_t *);
-#endif
-
 static gaint h5quiet=0;        /* missing attributes have been told about */
+#endif
 
 /* Sets up an hdf5 variable:
      makes sure the variable exists in the file
