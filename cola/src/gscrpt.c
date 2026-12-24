@@ -21,6 +21,7 @@
 #include <string.h>
 #include <ctype.h>
 #include "grads.h"
+#include "gapict.h"
 #include "gs.h"
 
 void gxidle (void);   /* in gxsubs.c; gx.h clashes with grads.h here */
@@ -1229,6 +1230,7 @@ char srcnm[16],varnm[GSNAM];
       return (99);
     }
     for (i=0; i<10; i++) *(res+i) = '\0';
+    gapicflag (PIC_ACTS);
     gxidle();
     fgets(res,512,stdin);
     /* Replace newline character or return character at end of user input string with null */
@@ -2374,7 +2376,8 @@ gaint ret,len,siz,incr,pos,ntype;
 
   /* Call popen to execute the command. */
 
-  pipe = popen(cmd, "r");
+  gapicflag (PIC_ACTS);
+  pipe = gapicreplaying() ? NULL : popen(cmd, "r");
   if (pipe==NULL) {
     printf ("Error from script function: sys:  popen error\n");
     ret = 1;
@@ -2825,6 +2828,12 @@ gaint ret,appflg,len;
     goto retrn;
   }
   orec = pvar->strng;
+
+  gapicflag (PIC_ACTS);
+  if (gapicreplaying()) {                      /* a trial of q commands only draws */
+    ret = 1;
+    goto retrn;
+  }
 
   /* Check for append flag */
 
@@ -3644,6 +3653,7 @@ gaint len;
   /* If we opened a file, figure out the prefix */
 
   if (ifile) {
+    gapicpath (oname);
     pfdf->name = oname;
     xname = gsstad(oname,"\0");
     len = 0;

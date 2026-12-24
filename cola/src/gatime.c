@@ -540,6 +540,50 @@ void ga_time_shutdown(void) {
   pool_active=0;
 }
 
+/* Start this program once more, silent, with arguments of the caller's (a batch
+   mode one among them): q commands tries the commands of a picture that way.
+   Returns the process id, which is the caller's to wait for, or 0. */
+int ga_spawn_self(char *const extra[],int threads) {
+  posix_spawn_file_actions_t actions;posix_spawnattr_t attr;
+  static const char *mine[]={"OMP_PROC_BIND=","OMP_NUM_THREADS=","GA_NUM_THREADS=","GOMP_CPU_AFFINITY=","GA_PROGRESS=",NULL};
+  char number[16],omp[40],ga[40],*argv[32],**env;
+  DIR *dir;struct dirent *entry;sigset_t empty;pid_t pid=0;int i,j,n=0,fd,total,rc=1;
+  if(!time_executable[0])return 0;
+  if(threads<1)threads=1;
+  snprintf(number,sizeof(number),"%d",threads);
+  snprintf(omp,sizeof(omp),"OMP_NUM_THREADS=%d",threads);
+  snprintf(ga,sizeof(ga),"GA_NUM_THREADS=%d",threads);
+  if(time_loader[0]) { argv[n++]=time_loader;argv[n++]="--library-path";argv[n++]=time_library_path; }
+  argv[n++]=time_executable;argv[n++]="-j";argv[n++]=number;
+  for(i=0;extra[i] && n<31;i++)argv[n++]=extra[i];
+  argv[n]=NULL;
+  for(total=0;environ[total];total++);
+  env=calloc((size_t)total+5,sizeof(*env));if(!env)return 0;
+  for(i=0,j=0;i<total;i++) {
+    int p;
+    for(p=0;mine[p] && strncmp(environ[i],mine[p],strlen(mine[p]));p++);
+    if(!mine[p])env[j++]=environ[i];
+  }
+  env[j++]="OMP_PROC_BIND=false";env[j++]=omp;env[j++]=ga;env[j++]="GA_PROGRESS=off";
+  posix_spawn_file_actions_init(&actions);
+  posix_spawnattr_init(&attr);
+  posix_spawn_file_actions_addopen(&actions,0,"/dev/null",O_RDONLY,0);
+  posix_spawn_file_actions_addopen(&actions,1,"/dev/null",O_WRONLY,0);
+  posix_spawn_file_actions_addopen(&actions,2,"/dev/null",O_WRONLY,0);
+  dir=opendir("/proc/self/fd");if(!dir)dir=opendir("/dev/fd");
+  if(dir) {
+    while((entry=readdir(dir))) { fd=atoi(entry->d_name);if(fd>2 && fd!=dirfd(dir))posix_spawn_file_actions_addclose(&actions,fd); }
+    closedir(dir);
+    sigemptyset(&empty);posix_spawnattr_setsigmask(&attr,&empty);
+    posix_spawnattr_setpgroup(&attr,0);
+    posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETPGROUP|POSIX_SPAWN_SETSIGMASK);
+    rc=posix_spawn(&pid,time_loader[0] ? time_loader : time_executable,&actions,&attr,argv,env);
+  }
+  posix_spawn_file_actions_destroy(&actions);posix_spawnattr_destroy(&attr);
+  free(env);
+  return rc ? 0 : (int)pid;
+}
+
 static int time_spawn(int n) {
   posix_spawn_file_actions_t actions;posix_spawnattr_t attr;
   char *argv[]={time_executable,"-bl","-d","gxdummy","-h","gxdummy","-j","1","--time-worker",NULL};
@@ -843,6 +887,7 @@ gaint ga_time_worker(struct gacmn *pcm,int fd) {
 void ga_time_init(const char *executable) { (void)executable; }
 void ga_time_prepare_worker(void) {}
 void ga_time_shutdown(void) {}
+int ga_spawn_self(char *const extra[],int threads) { (void)extra;(void)threads;return 0; }
 gaint ga_time_active_workers(void) { return 0; }
 gaint ga_time_worker(struct gacmn *pcm,int fd) { (void)pcm;(void)fd;return 1; }
 static int time_parallel(struct time_config *c,int t1,int t2,int incr,double *v,char *m,

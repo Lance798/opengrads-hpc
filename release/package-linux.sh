@@ -359,6 +359,8 @@ smoke_output="$(env -i HOME="${HOME:-/tmp}" PATH=/usr/bin:/bin \
 q config
 q threads
 color 0 10 -kind bluered
+draw string 2 2 smoke
+q commands
 quit
 GRADS
 )"
@@ -368,6 +370,8 @@ grep -Fq 'netcdf' <<< "$smoke_output"
 grep -Fq 'Calculation threads = 4' <<< "$smoke_output"
 # gscript's color.gs, found along the launcher's GASCRP
 grep -Fq 'clevs= 0 1 2 3 4 5 6 7 8 9 10' <<< "$smoke_output"
+# q commands starts the bundled GrADS once more to compare the pictures
+grep -Fq 'These draw the same picture, and it takes all of them.' <<< "$smoke_output"
 # A script of the user's own by the same name comes before the bundled one.
 user_root="$(mktemp -d "${TMPDIR:-/tmp}/opengrads-user-scripts.XXXXXX")"
 printf "function main(args)\nsay 'user color 'args\n" > "$user_root/color.gs"

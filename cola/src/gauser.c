@@ -40,6 +40,7 @@
 #include <stdint.h>
 #include <math.h>
 #include "grads.h"
+#include "gapict.h"
 #include "gahelp.h"
 #include "gaomp.h"
 #include "gatime.h"
@@ -625,6 +626,10 @@ FILE *pdefid=NULL;
     gxhundoq (&i,NULL,NULL);
     if (i>0) undobefore = gaundosave(pcm);
   }
+  if (gapicbegin(com,pcm)) {               /* For q commands */
+    retcod = 1;
+    goto retrn;
+  }
 
   /* Check for implied define */
   flag = 0;
@@ -691,6 +696,7 @@ FILE *pdefid=NULL;
 	   cmpwrd("his",     cmd) ||
 	   cmpwrd("repeat",  cmd) ||
 	   cmpwrd("r",       cmd)    ) {
+    gapicscript(PIC_OPENUP);
     retcod = gahistory(cmd, com, pcm);
     goto retrn;
 #endif
@@ -1104,6 +1110,7 @@ FILE *pdefid=NULL;
     goto retrn;
   }
   else if (cmpwrd("exec",cmd)) {
+    gapicscript(PIC_OPENUP);
     retcod = gaexec (com, pcm);
     goto retrn;
   }
@@ -1114,6 +1121,7 @@ FILE *pdefid=NULL;
       goto retrn;
     }
     savpcm = pcm;
+    gapicscript(0);
     rslt = gsfile(cmd,&rc,0);
     if (rc==0 && rslt!=NULL) gaprnt(2,rslt);
     if (rslt!=NULL) gree(rslt,"f193");
@@ -1295,6 +1303,10 @@ FILE *pdefid=NULL;
 	if (!strncmp(ext, ".gif",4)) fmtflg = 6;
 	if (!strncmp(ext, ".jpg",4)) fmtflg = 7;
 	if (!strncmp(ext, ".jpeg",5)) fmtflg = 7;
+	if (!strcmp(ext, ".gs")) {              /* not an image: the commands behind it */
+	  retcod = gapicwrite(cc,pcm);
+	  goto retrn;
+	}
       }
     }
     if (fmtflg == 0) {
@@ -1557,6 +1569,7 @@ FILE *pdefid=NULL;
   else {
     if (pcm->impcmd) {
       savpcm = pcm;
+      gapicscript(0);
       rslt = gsfile(com,&rc,1);
       if (rc==0 && rslt!=NULL) gaprnt(2,rslt);
       if (rslt!=NULL) gree(rslt,"f195");
@@ -1572,6 +1585,7 @@ FILE *pdefid=NULL;
 
 retrn:
   if (progress) gaprogcommand(NULL);
+  gapicend(retcod,pcm);
   if (hintcom) {
     if (retcod>0 || gahelpfailed()) gahelpafter(hintcom,pcm);   /* quit is -1 */
     gree(hintcom,"hintcom");
@@ -1619,7 +1633,7 @@ struct dbfld *fld,*nextfld;
   /* The 'basic' clean */
   pcm->pass = 0;
   for (i=0; i<10; i++) pcm->gpass[i] = 0;
-  if (!pcm->ylpflg) pcm->yllow = 0.0;
+  if (!pcm->ylpflg) pcm->ylpos = pcm->yllow = 0.0;   /* where overlays had moved the axis to */
   pcm->xexflg = 0; 
   pcm->yexflg = 0;
   pcm->shdcnt = 0;
@@ -2573,6 +2587,11 @@ void gapysavpcm(struct gacmn *pcm) {
 gaint gagsdimsize (const char *axis, const char *file, gaint *size) {
   return gadimsize(savpcm ? savpcm->pfi1 : NULL,
                    savpcm ? savpcm->pfid : NULL,axis,file,size);
+}
+
+/* Does the output of the command running go to a script's result? */
+gaint gamsgbuffered (void) {
+  return (msgflg);
 }
 
 /* Execute command on behalf of the scripting language.
@@ -3579,6 +3598,7 @@ gadouble minvals[4], maxvals[4],dval;
     gaprnt (2,"  q attr     Returns global and variable attributes for an open file\n");
     gaprnt (2,"  q cache    Returns netcdf4/hdf5 cache size for a particular file \n");
     gaprnt (2,"  q cachesf  Returns global cache scale factor\n");
+    gaprnt (2,"  q commands Returns the fewest commands that draw the picture on the screen\n");
     gaprnt (2,"  q config   Returns GrADS configuration information\n");
     gaprnt (2,"  q ctlinfo  Returns contents of data descriptor file\n");
     gaprnt (2,"  q contours Returns colors and levels of line contours\n");
@@ -3645,6 +3665,9 @@ gadouble minvals[4], maxvals[4],dval;
                "Undo is on: %i step%s can be undone (up to %i kept), %i meta buffer words used by the current plot\n",
                j,j==1?"":"s",i,cnt);
     gaprnt(2,pout);
+  }
+  else if (cmpwrd(arg,"commands")) {
+    return (gapicquery(nxtwrd(arg),pcm));
   }
   else if (cmpwrd(arg,"performance")) {
     if (nxtwrd(arg)) {
@@ -5722,6 +5745,9 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
   return (0);
 
 retrn:
+  /* The automatic colour and mark were not used; the next one gets its own */
+  pcm->ccolor = canvasstyle.ccolor;
+  pcm->cmark = canvasstyle.cmark;
   gree(pst,"f104");
   return(1);
 

@@ -110,6 +110,12 @@ libraries are available.
   shading levels); settings and open files stay. See
   [undo documentation](docs/UNDO.md).
 
+- **From a picture back to its commands.** `q commands` lists the fewest
+  commands that draw the picture on the screen, and `gxprint fig.gs` writes
+  them as a script. `animate` repeats the picture, however many variables it
+  shows, for every time. See
+  [the commands behind a picture](docs/PICTURE_COMMANDS.md).
+
 - **Modern interactive and release experience.** Optional GNU Readline adds
   command history and Tab completion. Ctrl-C clears a half-typed command, as
   in a shell, and interrupts a running one, but never ends GrADS. The release builders produce three

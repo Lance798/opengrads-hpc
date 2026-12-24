@@ -296,6 +296,7 @@ q threads
 set vpage 0 11 0 8.5
 draw recf 1 1 6 5
 printim $smoke_root/smoke.png x800 y600
+q commands
 color 0 10 -kind bluered
 quit
 GRADS
@@ -306,6 +307,8 @@ grep -Fq 'netcdf' <<< "$smoke_output"
 grep -Fq 'Calculation threads = 4' <<< "$smoke_output"
 # gscript's color.gs, found along the launcher's GASCRP
 grep -Fq 'clevs= 0 1 2 3 4 5 6 7 8 9 10' <<< "$smoke_output"
+# q commands starts the bundled GrADS once more to compare the pictures
+grep -Fq 'These draw the same picture, and it takes all of them.' <<< "$smoke_output"
 # A script of the user's own by the same name comes before the bundled one.
 mkdir -p "$smoke_root/mine"
 printf "function main(args)\nsay 'user color 'args\n" > "$smoke_root/mine/color.gs"

@@ -8,6 +8,16 @@ use fewer objects for filled grids and text. The GrADS baseline remains
 
 ### Added since 1.0.16 (not yet released)
 
+- **The commands behind a picture.** `q commands` lists the fewest commands
+  that draw the picture on the screen: without what was cleared or undone, and
+  without settings, files, and variables that make no difference to it.
+  `gxprint fig.gs` writes them as a script. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md).
+- **Animations of a whole picture.** Draw it for one time, with as many
+  variables as you like, and type `animate`, or `animate 1 24`: all of it is
+  drawn for each time before the frame is shown, with the levels of the picture
+  you drew. `set t 1 last` and then `d` does this for one variable only. See
+  [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#animating-a-picture).
 - **Clicks in the terminal display.** In tmux, a script waiting on `q pos`
   takes a click in the picture pane, and a drag inside a rubber band
   (`set rband`), so the zoom scripts (`zoom`, `zoomin`, `zoomout`) work in
@@ -165,6 +175,14 @@ Functions and commands that did not do what they say:
   as in the original, also when the value is over 500; since 1.0.10 the range
   was 1% of the value. `set gxout stat` prints a missing value at a single
   point as missing instead of what was in memory.
+- `gxprint` and `printim` right after `swap`, or after an animation, wrote an
+  empty page. They print the picture on the screen now.
+- `undo` counted `set rgb` and a `display` that gives numbers (`gxout stat`) as
+  steps, so that it seemed to do nothing. As documented, only what shows counts.
+- A `display` that fails no longer leaves its automatic color and mark to the
+  next one, and `q gxconfig` still names the plug-ins after a `reset`.
+- After `clear canvas` (`cc`, `x`) or `clear norset`, a line plot had its Y axis
+  too far to the left if the plot before it had two.
 - Long messages in color were cut off after about 245 characters, and the
   paths given to `open`, `gxprint`, and `printim` after 255. Paths may have
   4095 characters now.

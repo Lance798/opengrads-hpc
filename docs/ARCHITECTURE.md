@@ -106,6 +106,7 @@ grads main loop (grads.c)
 |---|---|---|
 | `cola/src/grads.c` | Process startup, command-line options, plug-in table parsing, main loop | New top-level option or startup configuration only. |
 | `cola/src/gauser.c` | User command parser, open/close/reinit, display evaluation, queries, output commands | Owns `bpopen` dispatch and shared backend cleanup hooks. Keep parsing thin. |
+| `cola/src/gapict.c` | The record of commands behind the picture, `q commands`, `gxprint name.gs` | A new `set` option that acts outside `struct gacmn`, or that a flag switches, needs an entry in its table `opts`. |
 | `cola/src/gaddes.c` | `.ctl` descriptor parser and `gafile` population | Parses explicit `dtype bp5`/`dtype adios2` descriptors and native BP array-dimension mappings. |
 | `cola/src/gaadios.c` | ADIOS2 BP5 metadata discovery, backend lifetime, and typed row and bulk X/Y reads | Extend BP5 attributes, selections, supported array kinds, or diagnostics. |
 | `cola/src/gasdf.c` | NetCDF/HDF self-describing open and metadata inference | Reference for metadata conventions; BP5 self-discovery belongs in `gaadios.c`. |

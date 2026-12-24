@@ -164,6 +164,12 @@ run('set antialias off\n' + old + 'd ts\ncc\nd ts\n' + snap('antialias'))
 run('set antialias off\n' + old + 'd ts\n' + snap('antialias-reference'))
 equal('antialias', 'antialias-reference')
 
+# A line with another range moves the y axis outward, but not on the next canvas.
+run(line + 'd ts\nd ts*2\n' + snap('second-axis') + 'c\n' + common + line + 'd ts\n' + snap('one-axis'))
+for command in ('cc', 'clear norset'):
+    run(line + 'd ts\nd ts*2\n' + command + '\n' + common + line + 'd ts\n' + snap('one-axis-again'))
+    equal('one-axis-again', 'one-axis')
+
 print('Clear Canvas checks passed: explicit/automatic styles, overrides, blank canvas, legacy clears, undo, axes, and antialiasing' +
       ('; rendered PNGs match.' if hardcopy == 'Cairo' else ' (Cairo image checks skipped).'))
 PY

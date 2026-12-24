@@ -885,6 +885,7 @@ gaint gadraw (char *, struct gacmn *);
 gaint gardrw (char *, struct gacmn *);
 gaint gaexec (char *, struct gacmn *);
 char *gagsdo (char *, gaint *);
+gaint gamsgbuffered (void);
 gaint gagsdimsize (const char *, const char *, gaint *);
 gaint gadimsize (struct gafile *, struct gafile *, const char *, const char *, gaint *);
 gaint gaposint (const char *, gaint *);

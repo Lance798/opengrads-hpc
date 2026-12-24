@@ -40,6 +40,7 @@
 #include "gaomp.h"
 #include "gahelp.h"
 #include "gatime.h"
+#include "gapict.h"
 
 #if USEGUI == 1
 #include "gagui.h"
@@ -101,7 +102,8 @@ int main (int argc, char *argv[])  {
   char gxdopt[16],gxpopt[16],xgeom[100]; 
   gaint txtcs=-2;
   gaint ipcflg = 0; /* for IPC friendly interaction via pipes */
-  char *icmd,*arg,*rc1;
+  gaint replayflg=0;
+  char *icmd,*arg,*rc1,*replay=NULL;
   void gasigcpu() ;
   gaint wrhstflg=0; 
   gadouble aspratio;
@@ -157,6 +159,11 @@ int main (int argc, char *argv[])  {
       if (!strcmp(argv[i],"--time-worker")) {
         /* The private binary protocol uses fd 3; no terminal or graphics. */
         ipcflg=0;hstflg=0;
+      } else if (!strcmp(argv[i],"--replay")) {
+        /* A trial of q commands: the file to run follows (gapict.c) */
+        replayflg=1;hstflg=0;
+      } else if (replayflg) {
+        replay=argv[i];replayflg=0;
       } else if (*(argv[i]+0)=='-' &&
 	  *(argv[i]+1)=='h' &&
 	  *(argv[i]+2)=='e' &&
@@ -376,6 +383,11 @@ int main (int argc, char *argv[])  {
   }
 #endif
 
+  if (replay) {
+    rc = gapicreplay(replay,&gcmn);
+    gxend();
+    return (rc);
+  }
   if (icmd) rc = gacmd(icmd,&gcmn,0);   /* execute command given on startup */
   else      rc = 0;                     /* set up for entering the main command line loop */
   
@@ -627,9 +639,6 @@ gaint i;
   gcmn.dbprec = 6;
   gcmn.loopflg = 0;
   gcmn.aaflg = 1;
-  gcmn.xgeom[0] = '\0';
-  gcmn.gxdopt[0] = '\0';
-  gcmn.gxpopt[0] = '\0';
 }
 
 /* Ctrl-C. While a command line is being typed, it starts a fresh line. While

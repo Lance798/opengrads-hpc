@@ -35,6 +35,7 @@ script_entry()
     printf '%s' "$1"
   fi
 }
+export OPENGRADS_SCRIPTS="$bundle_root/lib/scripts"      # which scripts came with GrADS, for q commands
 script_dir="$(script_entry "$bundle_root/lib/scripts")"
 export GASCRP="${GASCRP:+$GASCRP:}$script_dir:$script_dir/gscript"
 

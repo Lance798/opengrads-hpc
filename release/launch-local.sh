@@ -50,6 +50,7 @@ script_entry()
     printf '%s' "$1"
   fi
 }
+export OPENGRADS_SCRIPTS="$repo_root/lib/scripts"
 script_dir="$(script_entry "$repo_root/lib/scripts")"
 export GASCRP="${GASCRP:+$GASCRP:}$script_dir:$script_dir/gscript"
 

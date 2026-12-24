@@ -234,6 +234,9 @@ ga-> set t 1 24
 ga-> d t
 ```
 
+This is for one variable. For a picture made of several, draw it for one time
+and type [`animate`](PICTURE_COMMANDS.md#animating-a-picture).
+
 Use `set loopincr 6` to draw every sixth grid step of the looping dimension.
 For example, `set t 1 last` then `set loopincr 6` visits T=1,7,13,... without
 exceeding the endpoint. `c` resets the step to 1; `cc` and `swap` keep it.

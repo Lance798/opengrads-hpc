@@ -45,6 +45,7 @@ static struct dbfld *dblast=NULL;   /* Last dbfld struct in chain */
 
 /* gaint gxclvert(FILE *);             */
 void gatmlb (struct gacmn *);      /* time label*/
+static void gagrlb (void);         /* GrADS label */
 static char pout[1256];            /* Build error msgs here */
 static struct mapprj mpj;          /* Common map projection structure */
 static gadouble wxymin,wxymax;     /* wx symbol limits */
@@ -942,7 +943,7 @@ gaint i;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr (pcm->anncol);
   gxwide (4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1033,7 +1034,7 @@ char lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1233,7 +1234,7 @@ char lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1423,7 +1424,7 @@ gaint i,num,rc;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gxstyl(1);
   gaaxpl(pcm,0,1);
@@ -1950,7 +1951,7 @@ gaint ipen,im,i,hemflg,bcol;
   }
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (13,pcm,NULL);
 }
@@ -2044,7 +2045,7 @@ char stid[10];
     gaaxpl(pcm,5,2);
   gxcolr(pcm->anncol);
   gxwide (4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (13,pcm,NULL);
 }
@@ -2708,7 +2709,7 @@ size_t sz;
     gaaxpl(pcm,pgr1->idim,5);      /* hard coded 4's changed to 5's */
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (17,pcm,pgr1);
 }
@@ -3065,7 +3066,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
     gaaxpl(pcm,pgr->idim,5);   /* hard coded 4 changed to 5 */
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   if (barflg) gagsav (8,pcm,pgr);
   else  gagsav (6,pcm,pgr);
@@ -3154,7 +3155,7 @@ char *umask, *vmask, *cmask=NULL;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgru->idim,pgru->jdim);
   gagsav (9,pcm,pgru);
@@ -3327,7 +3328,7 @@ char *umask,*vmask,*cmask=NULL;
   }
   gxwide (4);
   gxcolr (pcm->anncol);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgru->idim,pgru->jdim);
   if (brbflg) gagsav (15,pcm,pgru);
@@ -3528,7 +3529,7 @@ char *r1mask, *r2mask, *cmask=NULL;
     gxconv (cmax1, 0.0, &x, &y, 1);
     gxplot (x,y,2);
   }
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gagsav (7,pcm,pgr1);
   pcm->gpass[3]++;
@@ -3656,7 +3657,7 @@ char *rmask,*mmask=NULL,lab[20];
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgr->idim,pgr->jdim);
   gagsav (4,pcm,pgr);
@@ -5210,7 +5211,7 @@ size_t sz;
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
   gxwide(4);
-  if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  if (pcm->pass==0 && pcm->grdsflg) gagrlb();
   if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
   gaaxpl(pcm,pgr->idim,pgr->jdim);
   gafram (pcm);
@@ -5641,7 +5642,7 @@ size_t sz;
   gxcolr (pcm->anncol);
   gxwide (4); 
   if (shpflg==0) {
-    if (pcm->pass==0 && pcm->grdsflg) gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+    if (pcm->pass==0 && pcm->grdsflg) gagrlb();
     if (pcm->pass==0 && pcm->timelabflg) gatmlb(pcm);
     gaaxpl(pcm,pgr->idim,pgr->jdim);
     gafram (pcm);
@@ -7558,7 +7559,17 @@ void gatmlb (struct gacmn *pcm) {
     sys_time();
     snprintf(dtgstr,31,"%04ld-%02ld-%02ld-%02ld:%02ld",
 	  timeobj.year, timeobj.month, timeobj.date, timeobj.hour, timeobj.minute) ;
+    gxsignal(GX_LABEL_BEGIN);
     gxchpl(dtgstr,strlen(dtgstr),pcm->pxsize-1.7,0.05,0.1,0.09,0.0);
+    gxsignal(GX_LABEL_END);
   }
+}
+
+/* The GrADS label in the lower left corner */
+
+static void gagrlb (void) {
+  gxsignal(GX_LABEL_BEGIN);
+  gxchpl("GrADS/COLA",10,0.05,0.05,0.1,0.09,0.0);
+  gxsignal(GX_LABEL_END);
 }
 
