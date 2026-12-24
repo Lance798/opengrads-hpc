@@ -2713,6 +2713,7 @@ static gaint progon=-1;            /* -1 not decided yet */
 static gaint progiterm=0;
 static gaint progutf8=0;
 static gadouble progdelay=1.0;
+static gadouble progevery=0.2;     /* from one drawing of the line to the next */
 static gadouble progt0,proglast;   /* the loop began, the line was drawn */
 static gadouble progstart;         /* the command began */
 static gadouble progquiet=0.0;     /* not before this: something is being printed */
@@ -2902,6 +2903,7 @@ char *v,*lc;
   if (v && *v) {
     if (!strcmp(v,"off") || !strcmp(v,"no") || !strcmp(v,"0")) progon = 0;
     else if (atof(v)>0.0) progdelay = atof(v);
+    if (progdelay<0.001) progevery = 0.0;    /* for tests: every step, however fast the computer is */
   }
   v = getenv("LC_TERMINAL");
   lc = getenv("TERM_PROGRAM");
@@ -2980,7 +2982,7 @@ gaint i,cols,width,fill,pct,used,known,first;
   progf = f;
   elapsed = t - progstart;
   if (elapsed < progdelay) return;
-  if (progshown && t-proglast < 0.2) return;
+  if (progshown && t-proglast < progevery) return;
   proglast = t;
 
   cols = 80;
