@@ -56,7 +56,7 @@ GS
 grads()
 {
   HOME="$home" OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 GA_PROGRESS=off \
-    "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+    "$launcher" -bl -d gxdummy -h gxdummy "$@" 2>&1
 }
 
 # 1. ~
@@ -130,7 +130,12 @@ expect 'displya ts' '  Did you mean: display?'
 block="$(awk 'index($0,"ga-> d ts")==1 {on=1; next} on && /^ga-> / {exit} on' <<< "$out")"
 grep -q 'Usage' <<< "$block" && fail 'a command that worked got a usage hint' "$block"
 grep -q 'Usage: quit' <<< "$out" && fail 'quit got a usage hint' "$out"
-hints=13
+# A program that sends the commands (-u) gets the same hints: its line ends are no part of a name
+out="$(printf 'set vrange2\nq fiel\nnosuch\nset gxout\nquit\n' | grads -u)"
+grep -Fqx '  Usage: set vrange2 x1 x2' <<< "$out" && grep -Fqx '  Did you mean: file, files?' <<< "$out" &&
+  grep -Fq '  Usage: set gxout contour' <<< "$out" || fail 'no usage hints with -u' "$out"
+grep -q 'Did you mean.*vrange' <<< "$out" && fail 'a name was suggested for itself' "$out"
+hints=17
 
 # Every name the hints and Tab offer is one GrADS takes: set options (but
 # chunksize and shpattr, which need NetCDF-4 and shapefile support in the

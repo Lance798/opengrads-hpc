@@ -3,7 +3,14 @@
 
 set -euo pipefail
 
-bundle_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Through a link to it, as in ~/bin, the folder is that of the file itself
+self="${BASH_SOURCE[0]}"
+while [[ -L "$self" ]]; do
+  target="$(readlink "$self")"
+  [[ "$target" == /* ]] || target="$(dirname -- "$self")/$target"
+  self="$target"
+done
+bundle_root="$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)"
 
 if [[ "${1:-}" == --version ]]; then
   exec bash "$bundle_root/libexec/opengrads-version" "$bundle_root"

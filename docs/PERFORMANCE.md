@@ -1020,9 +1020,9 @@ Direct Z/T display needs its own execution path. With `set lon 0`,
 `set lat 0`, `set z 1 44`, `set t 2399 2400`, a direct
 `d ave(u,lon=0,lon=90)` did not finish within a 10-second process budget.
 The existing section fast path excludes two varying result dimensions.
-Direct `d aave(...)` and `d aave(maskout(...),...)` reject varying Z/T in
-the current implementation. These are different from DEFINE, which fixes
-Z/T for the inner evaluation and assembles the requested result.
+Direct `d aave(...)` and `d aave(maskout(...),...)` refused varying Z/T when
+this was measured. Since 1.0.17 they are evaluated at each level and time, as
+DEFINE does it, unless the time workers take them.
 
 For a defined 44 x 256 Z/T result over T=2145:2400:
 

@@ -85,6 +85,52 @@ class Plots(unittest.TestCase):
                        for y in range(top, bottom+1) for x in range(left, right+1))
         self.assertGreater(red('bar'), 2000)
 
+    def test_error_bars(self):
+        """The axis has room for both ends. The range was that of the first value, and the bars were cut off."""
+        for ends in 'a;a+30', 'a+30;a':
+            pixel, (left, right, top, bottom) = self.picture('errors', 'set gxout errbar\nset y 3\nset ccolor 2\nset cthick 6\nd '+ends)
+            rows = [y for y in range(top, bottom+1) for x in range(left+3, right-2)
+                    if pixel(x, y)[0] > 200 and pixel(x, y)[1] < 120]
+            self.assertGreater(len(rows), 1000)
+            self.assertGreater(min(rows), top+3, ends)
+            self.assertLess(max(rows), bottom-3, ends)
+
+    def test_logarithmic_axes(self):
+        """Labels at the powers of ten. They were at even steps, all in the last one, and a line to a zero left the frame."""
+        def rows(pixel, box, wanted):
+            left, right, top, bottom = box
+            lines = [y for y in range(top-2, bottom+3) if sum(wanted(pixel(x, y)) for x in range(left+5, right-5)) > 0.8*(right-left)]
+            return [y for y in lines if y-1 not in lines]
+        def red(point):
+            return point[0] > 200 and point[1] < 120 and point[2] < 120
+        def blue(point):
+            return point[2] > point[0]+40                       # also when it lies between two rows
+        line = 'if(lon>5.5,pow(10,lon/4-3),%s)'                     # 0.05 to 56
+        for low in '0', '-3':
+            # with a range, and without one, which is found from what is positive
+            for setting, count in ('set vrange 1e-3 1e2', 6), ('', 5):
+                pixel, box = self.picture('log', 'set y 3\nset grid on 1 4\nset frame off\nset log1d logv\n%s\nset ccolor 2\nset cmark 0\nd %s'
+                                          % (setting, line % low))
+                left, right, top, bottom = box
+                places = rows(pixel, box, blue)
+                self.assertEqual(len(places), count, (low, setting, places))
+                for one, next_ in zip(places, places[1:]):
+                    self.assertAlmostEqual(next_-one, (places[-1]-places[0])/(count-1), delta=1.5)
+                outside = [(x, y) for y in range(850) for x in range(1100)
+                           if red(pixel(x, y)) and not (left-3 <= x <= right+3 and top-3 <= y <= bottom+3)]
+                self.assertEqual(outside, [], (low, setting))
+        # a small range is not lost between two powers of ten: 4.1 to 12, and 9.2 to 14.2 in even steps
+        for low, high in (4.1, 12), (9.2, 14.2), (0.03, 0.2), (700, 1300):
+            for swap in 'off', 'on':
+                pixel, box = self.picture('narrow', 'set y 3\nset grid off\nset frame off\nset xyrev %s\nset log1d logv\nset ccolor 2\nset cmark 0\nd %g+%g*lon'
+                                          % (swap, low, (high-low)/20))
+                left, right, top, bottom = box
+                at = [(x, y)[swap == 'off'] for y in range(top-4, bottom+5) for x in range(left-4, right+5) if red(pixel(x, y))]
+                size = bottom-top if swap == 'off' else right-left
+                self.assertGreater(max(at)-min(at), 0.55*size, (low, high, swap))
+        text = grads('open grid.ctl\nset y 3\nset log1d logv\nd %s\nset log1d loglog\nset lon 1 19\nd lon\nset log1d logv\nd -lon' % (line % '0'))
+        self.assertEqual(text.count('Linear scaling used'), 1)      # nothing to take the logarithm of
+
     def test_scatter_with_a_range(self):
         """Points beyond the range that was asked for are not in the plot."""
         pixel, (left, right, top, bottom) = self.picture(

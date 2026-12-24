@@ -7,11 +7,17 @@ alone. The GrADS baseline remains `2.2.1.oga.1`.
 
 ### New
 
+- **[A documentation website](https://lance798.github.io/opengrads-hpc/)** with
+  examples to paste, in English and Chinese.
 - **`q commands`** lists the fewest commands that draw the picture on the
   screen, and `gxprint fig.gs` saves them as a script. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md).
 - **`animate`** draws the whole picture again, with all its variables, for
   every time.
+- **Area means as a profile or a time series** with one `d`, for every kind of
+  file: `d aave(ta,g)` where height or time varies, and `d th-aave(th,g)` for
+  what is left without the mean of each level.
+- **`last` in the arguments of functions,** as in `d ave(ts,t=1,t=last)`.
 - **Clicks in the terminal display:** `q pos` and the zoom scripts work in
   tmux as in a window.
 - **`sdfopen`** opens files without values for levels or times, such as WRF
@@ -33,7 +39,8 @@ alone. The GrADS baseline remains `2.2.1.oga.1`.
 - `ave` and its relatives with the time increment `1dy` took every 19th hour of
   hourly data.
 - `g` in `aave(x,g)`, `asum(x,g)`, and the like was only the part of a limited
-  grid east of longitude 0.
+  grid east of longitude 0. `asumg(x,g)` of the globe counted one or two columns
+  twice.
 - `amax` and `amin` with a box as `x=`, `y=` took one more row and column on
   each side.
 - Ratios of small fields, such as cloud water, were missing: every divisor below
@@ -49,11 +56,12 @@ alone. The GrADS baseline remains `2.2.1.oga.1`.
 
 ### Fixed
 
-- Crashes with `asum(x,g)` on model grids in metres, commands from a pipe that
-  end without `quit`, `exec`, `vint` with a constant, long commands and titles,
-  and files that are broken or incomplete.
-- `ts(stid=...)`, bars of a vertical profile, `gxprint` after `swap` or an
-  animation, `undo` after commands that draw nothing, and more.
+- Crashes with `asum(x,g)` on model grids in metres, `repeat 12` with fewer
+  commands to repeat, commands from a pipe that end without `quit`, `exec`,
+  `vint` with a constant, long commands and titles, and files that are broken or
+  incomplete.
+- `ts(stid=...)`, bars of a vertical profile, logarithmic axes, `gxprint` after
+  `swap` or an animation, `undo` after commands that draw nothing, and more.
 
 ### When you update
 
@@ -65,6 +73,11 @@ out with `maskout(qi/(qc+qi),qc+qi-1e-8)`.
 
 ### Everything added in 1.0.17
 
+- **[A documentation website](https://lance798.github.io/opengrads-hpc/),** in
+  English and Traditional Chinese: first plots, plot types, wind vectors, colors,
+  averages, liquid water path and other calculations, scripts, settings, and what
+  is different from OpenGrADS. Its commands run with the sample files that it
+  offers for download.
 - **The commands behind a picture.** `q commands` lists the fewest commands
   that draw the picture on the screen: without what was cleared or undone, and
   without settings, files, and variables that make no difference to it.
@@ -75,6 +88,22 @@ out with `maskout(qi/(qc+qi),qc+qi-1e-8)`.
   drawn for each time before the frame is shown, with the levels of the picture
   you drew. `set t 1 last` and then `d` does this for one variable only. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#animating-a-picture).
+- **Area functions along height and time.** `aave`, `amean`, `asum`, `asumg`,
+  `atot`, `amin`, `amax`, their `loc` functions, `scorr`, and `sregr` give one
+  number for each level, time, or both when these vary: a profile, a time
+  series, or a height-time section. `d` did this since 1.0.14 for some of them,
+  by themselves and in NetCDF, HDF5, and BP5 files. Now it works for every kind
+  of file and inside of other expressions, as in `sqrt(aave(w*w,g))`, and the
+  result combines with a section: `d th-aave(th,g)` with longitude and height
+  varying shows what is left without the mean of each level. `define` and
+  `tloop` still do the same.
+- **`last` and `nx`, `ny`, `nz`, `nt`, `ne` in functions,** as `set` has them
+  since 1.0.16: `ave(ts,t=1,t=last)`, `ave(ts,t=last-11,t=last)`,
+  `aave(ts,x=1,x=nx,y=1,y=ny/2)`, `ts(t=last)-ts(t=1)`. See
+  [DIMENSIONS.md](DIMENSIONS.md#in-functions-and-after-a-variable).
+- **`fndlvl` looks for a number,** as in `fndlvl(ta,273.15,lev=1000,lev=100)` for
+  the height of the freezing level. It wanted a field, such as `ts*0+273.15`, and
+  said "Incompatible grids". Points missing in that field are left out.
 - **Clicks in the terminal display.** In tmux, a script waiting on `q pos`
   takes a click in the picture pane, and a drag inside a rubber band
   (`set rband`), so the zoom scripts (`zoom`, `zoomin`, `zoomout`) work in
@@ -96,6 +125,9 @@ out with `maskout(qi/(qc+qi),qc+qi-1e-8)`.
 - **Function calls within function calls in scripts.** The inner one may have
   several arguments, as in `subwrd(sublin(result,2),8)`. This used to end with
   "Unmatched parens on function call".
+- **`zinterp` and `pinterp` in scripts.** After `rc=gsfallow('on')` a script
+  calls these functions, which interpolate to a height or a pressure, without a
+  copy of them in its own text: `'d 'zinterp('ta','zg',3000)`.
 - **Longer names in scripts.** A compound variable such as `temp.id` may have
   up to 255 characters once `id` is filled in. Names over 16 characters used
   to be cut off, so that `temp.202301010010` and `temp.202301010019` shared
@@ -152,8 +184,13 @@ Results that were wrong without a message:
   longitude 0 to 360. On a grid of a limited area with negative longitudes
   that was the eastern part only: half of a model domain centred on 0, or of
   a globe from -180 to 180 with both ends. `g` is now every grid box of such
-  a grid. On other grids nothing changes, except that the first column of a
-  limited area that starts at longitude 0 counts in full.
+  a grid. The first column also counts in full where the grid starts at longitude
+  0 and does not go around: a limited area, or longitudes written as a list
+  (`XDEF 144 LEVELS ...`). On other grids nothing changes.
+- `asumg(x,g)` of a global grid counted longitude 0 again as 360, and on a grid
+  whose first point is half a step from 0 two columns: 0.6% too much with 360
+  columns, 2.8% with 72. Now each grid point counts once. `amin(lat,g)` and
+  `amaxlocx(x,g)` could name a latitude or a column beyond such a grid.
 - `amin`, `amax`, and their `loc` functions included one more row and column
   on each side when the box was given as `x=`, `y=`.
 - `sumg` with a missing second value, `hdivg` next to missing data, `s2g1d`,
@@ -204,6 +241,8 @@ Crashes, and commands that never came back:
 - GrADS reading its commands from a pipe or a file kept running for ever when
   they ended without `quit` (new in 1.0.16). The commands after the answer to
   "Landscape mode?" or to `pull` in a script were lost.
+- `repeat 12` and `history -30` with fewer commands in the history, and `history`
+  with a file that cannot be written. They say so now.
 - Station data with a longer report than there was when `stnmap` was run.
 - `sdfopen` of a file with a variable or attribute name over 128 characters,
   `q attr` of a long list of whole numbers and of HDF5 files, and `bpopen` of
@@ -253,14 +292,20 @@ Functions and commands that did not do what they say:
   the time series of a station, always failed.
 - Height-time plots of `min`, `max`, or `sum` over X or Y of an expression
   failed for HDF5 and BP5 with fewer than 32 times or one thread.
-- `set gxout bar` draws vertical profiles; `set csmooth linear` reaches the
-  last row and column, which had gaps; `set gxout scatter` leaves out the
+- `set gxout bar` draws vertical profiles; the axis of `set gxout errbar` has
+  room for both ends of the bars; `set csmooth linear` reaches the last row and
+  column, which had gaps; `set gxout scatter` leaves out the
   points beyond `set vrange`; `gxprint -e` accepts a border below one inch;
   `oacres` accepts its 30 radii; `q gxout` reports the general type.
 - A field that has one value everywhere is drawn from 5 below it to 5 above,
   as in the original, also when the value is over 500; since 1.0.10 the range
   was 1% of the value. `set gxout stat` prints a missing value at a single
   point as missing instead of what was in memory.
+- `set log1d` labels its axes at the powers of ten, and between them when there
+  are few. The labels were at even steps, so that all of them crowded into the
+  last power of ten. The range is found from the values when `set vrange` does
+  not give it, also when some are 0 or negative, which have no place on such an
+  axis: a line to them drew across the page, or the axis was not logarithmic.
 - `gxprint` and `printim` right after `swap`, or after an animation, wrote an
   empty page. They print the picture on the screen now.
 - `undo` counted `set rgb` and a `display` that gives numbers (`gxout stat`) as
@@ -278,6 +323,10 @@ Functions and commands that did not do what they say:
   folder named `plot`, a stray `break` is ignored as its message says, and
   `read()` and `write()` return nothing after the status and the record.
 - Two sessions that run at the same time both keep their command history.
+- The hints after an error reach programs that send GrADS its commands (`-u`)
+  without suggesting the name that was typed, and the examples for `tcorr`,
+  `tregr`, and `fndlvl` work as they stand.
+- `opengrads` starts through a link to it, as in `~/bin`.
 - The bundled scripts are found when the install folder has a blank in its
   name. In `GASCRP`, a backslash before a blank, comma, semicolon, or colon
   makes it part of a name.

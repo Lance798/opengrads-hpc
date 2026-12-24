@@ -9008,7 +9008,10 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   gaint retcod=0;     /* return code */
   gaint verbose=1;    /* Give feetback */
   gaint readhis=0;    /* Read history */
+  gaint again;        /* repeat, not history */
+  char *line;         /* a command to repeat */
 
+  again = !(cmpwrd("history",cmd) || cmpwrd("his",cmd));
   is=1;
   ie=history_length;
   com=nxtwrd(com);
@@ -9061,12 +9064,31 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   }
   if(is>ie) {i=is;is=ie;ie=i;}
   if (ie>history_length) ie=history_length;
-  for (i=1;i<=in;i++) com=nxtwrd(com);
+  if (again && ie==history_length) ie--;        /* not the command that says repeat */
+  if (is<1) is=1;
+  if (in>0 && is>ie) {                          /* such as repeat 12 as the third command */
+    i = again ? history_length-1 : history_length;
+    if (i<1) snprintf(pout,1255,"%s Error: There are no commands yet \n",again ? "Repeat" : "History");
+    else snprintf(pout,1255,"%s Error: No such command; they are numbered from 1 to %i \n",
+                  again ? "Repeat" : "History",i);
+    gaprnt (0,pout);
+    return (1);
+  }
+  for (i=1;i<=in && com;i++) com=nxtwrd(com);
+  if (com && again) {
+    gaprnt (0,"Repeat Error: Expected the numbers of commands, as history lists them \n");
+    return (1);
+  }
   if(com){
    if(verbose) printf("Writing command history to file '%s'.\n",com);
     fileout=1;
     logfile=strtok(com," ");
     logid=fopen(logfile,"a");
+    if (logid==NULL) {
+      snprintf(pout,1255,"History Error: Unable to write to file %s \n",logfile);
+      gaprnt (0,pout);
+      return (1);
+    }
     /* write only commands from current session to file */
     if(in==0) is=history_search_pos("quit # (End of session: ", -1,history_length)+2;
     if(in<2) ie=history_length-1;
@@ -9082,7 +9104,8 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
   } else
     logid=stdout;
   his_cmd=history_list();
-  if (cmpwrd("history",cmd) || cmpwrd("his",cmd) ) {
+  if (his_cmd==NULL) ie=0;
+  if (!again) {
     /* print history */
     if (pformat==1) 
       for(i=is;i<=ie;i++) 
@@ -9099,23 +9122,25 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
     if (fileout) fclose(logid);
   } else {
     /* repeat history commands */
-    if(ie==history_length) ie--;
     if(is==ie) {
       printf("  %s\n",his_cmd[is-1]->line);
     }
-    else {
+    else if (is<ie) {
       printf("  Repeating commands\n    [%d] \"%s\" ...\n    [%d] \"%s\"\n",
 	   is, his_cmd[is-1]->line, ie,his_cmd[ie-1]->line);
     }
-    for(i=is;i<=ie;i++) {
+    for(i=is;i<=ie && !gaqsig();i++) {
       if (cmpwrdl(his_cmd[i-1]->line, "his") || 
            cmpwrdl(his_cmd[i-1]->line, "history") || 
            cmpwrdl(his_cmd[i-1]->line, "r") || 
            cmpwrdl(his_cmd[i-1]->line,"repeat" ) ) {
-	printf(" [%d] \"%s\" not repeated.\n",i,his_cmd[is-1]->line);
+	printf(" [%d] \"%s\" not repeated.\n",i,his_cmd[i-1]->line);
 	continue; /* skip repeat commands */
       }
-      retcod = gacmd(his_cmd[i-1]->line,pcm,1);
+      line = strdup(his_cmd[i-1]->line);     /* the history keeps its own, unchanged */
+      if (line==NULL) return (1);
+      retcod = gacmd(line,pcm,1);
+      free (line);
       if (retcod) {
 	++nerror;
 	snprintf(pout,1255,"  Repeat:  Error in command [%d] \"%s\".\n",i,his_cmd[i-1]->line);

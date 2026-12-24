@@ -194,11 +194,24 @@ for fn in ('aave','amean','asum','atot'):
     compare(parse(text),parse(run(ctls[0],command,1,True)))
 
 # Unsupported native DISPLAY environments must not become valid only with workers.
-for expr in ('atot(f,x=1,x=8,y=1,y=6)',
-             'sin(aave(f,x=1,x=8,y=1,y=6))','2*zint(f)'):
+for expr in ('2*zint(f)',):
     text=run(ctls[0],zt.replace('set z 1 4','set z 1')+'d '+expr+'\n',error=True)
     assert not groups(text),expr
     run(ctls[0],zt.replace('set z 1 4','set z 1')+'d '+expr+'\n',1,True,error=True)
+# An area gives one number for each time in any expression, whoever evaluates it.
+for expr in ('atot(f,x=1,x=8,y=1,y=6)','sin(aave(f,x=1,x=8,y=1,y=6))',
+             'aave(f,x=last-7,x=last,y=1,y=ny/64)*2','aave(f,x=1,x=nx/64,y=ny,y=last)-1'):
+    command=zt.replace('set z 1 4','set z 1')+'define answer='+expr+'\nd answer\nd '+expr+'\n'
+    text=run(ctls[0],command);assert groups(text),expr
+    defined,direct=parse(text)
+    assert len(direct)==32,expr
+    compare([direct],[defined])
+    compare([defined,direct],parse(run(ctls[0],command,1,True)))
+    if 'last' in expr:
+        for name,number in (('last-7','249'),('ny/64','4'),('nx/64','4'),('last','256'),('ny','256')):
+            command=command.replace(name,number)
+        assert 'last' not in command and 'ny' not in command
+        compare([defined,direct],parse(run(ctls[0],command)))
 
 # Reducing a DISPLAY axis keeps the native shape (not a repeated Z/T grid).
 for expr in ('2*sum(f,z=1,z=4)','pow(mean(f,z=1,z=4),2)',

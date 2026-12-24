@@ -832,6 +832,39 @@ char * pos;
 
 
 
+/* The number of grid points along x, y, z, t, or e, where a grid coordinate
+   asks for it by name, as SET does: t=last or t=nt, and also t=last-4 or
+   x=nx/2. Returns the place after it, or NULL if there is something else. */
+
+static char *lastgrid (char *ch, const char *name, struct gafile *pfi, gadouble *v) {
+const char *dims="xyzte",*p;
+gadouble n;
+gaint i,len;
+char op;
+
+  if (name[0]=='\0' || name[1]!='\0' || (p=strchr(dims,name[0]))==NULL) return (NULL);
+  i = (gaint)(p-dims);
+  if (!strncmp(ch,"last",4)) len = 4;
+  else if (ch[0]=='n' && ch[1]==name[0]) len = 2;
+  else return (NULL);
+  ch += len;
+  if (((pfi->type==2 || pfi->type==3) && i<3) || pfi->dnum[i]<1) return (NULL);
+  *v = pfi->dnum[i];
+  op = *ch;
+  if (op=='+' || op=='-' || op=='*' || op=='/') {
+    if (ch[1]<'0' || ch[1]>'9') return (NULL);
+    if ((ch=getdbl(ch+1,&n))==NULL) return (NULL);
+    if (op=='/' && n==0.0) return (NULL);
+    if      (op=='+') *v += n;
+    else if (op=='-') *v -= n;
+    else if (op=='*') *v *= n;
+    else              *v /= n;
+    *v = floor(*v+0.5);
+  }
+  if (*ch!=',' && *ch!=')' && *ch!='\0' && *ch!='\n') return (NULL);
+  return (ch);
+}
+
 /* dimprs parses a dimension 'expression', ie, where the user
    specifies an absolute or relative dimension value.
    The format is:
@@ -930,7 +963,7 @@ char name[15],ename[20];
   }
   /* all other dimensions */
   else {
-    if ((pos=getdbl(ch,&v)) == NULL) {
+    if ((op!=0 || (pos=lastgrid(ch,name,pfi,&v)) == NULL) && (pos=getdbl(ch,&v)) == NULL) {
       gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
       gaprnt (0,"  Dimension value missing or invalid\n");
       return (NULL);

@@ -2055,6 +2055,86 @@ char stid[10];
   gagsav (13,pcm,NULL);
 }
 
+/* Which axes of the last line plot are logarithmic: X, Y */
+
+static gaint logaxis[2];
+
+/* Where a logarithmic axis may end or have a label within a power of ten: close
+   to each other for less than two of these, and further apart for more */
+
+static const gadouble logfine[7]={1.0,1.5,2.0,3.0,4.0,5.0,7.0};
+static const gadouble logwide[3]={1.0,2.0,5.0};
+
+/* The range of a logarithmic axis for values from lo to hi: whole powers of ten,
+   or for a small range, which would be lost in these, what is next to it */
+
+static void galogrange (gadouble lo, gadouble hi, gadouble *mn, gadouble *mx) {
+gadouble v,cint=0.0,c1,c2;
+gaint i,k;
+
+  if (hi/lo<3.0) {                                      /* even steps */
+    gacsel (lo,hi,&cint,&c1,&c2);
+    if (cint>0.0 && cint<lo) {
+      *mn = cint*floor(lo/cint+1e-6);
+      *mx = cint*ceil(hi/cint-1e-6);
+      if (*mx>*mn) return;
+    }
+  }
+  *mn = pow(10.0,floor(log10(lo)+1e-6));
+  *mx = pow(10.0,ceil(log10(hi)-1e-6));
+  if (hi/lo<50.0) {
+    for (k=(gaint)rint(log10(*mn)); k<=(gaint)rint(log10(*mx)); k++) {
+      for (i=0; i<7; i++) {
+        v = logfine[i]*pow(10.0,(gadouble)k);
+        if (v<=lo*(1.0+1e-6) && v>*mn) *mn = v;
+        if (v>=hi*(1.0-1e-6) && v<*mx) *mx = v;
+      }
+    }
+  }
+  if (*mx<*mn*1.2) {                                    /* one value, on such a step */
+    *mn = *mn*0.5;
+    *mx = *mx*2.0;
+  }
+}
+
+/* The smallest positive value of a line, if smaller than least */
+
+static gadouble galeast (struct gagrid *pgr, gadouble least) {
+gaint i;
+  for (i=0; i<pgr->isiz*pgr->jsiz; i++)
+    if (*(pgr->umask+i)!=0 && *(pgr->grid+i)>0.0 && *(pgr->grid+i)<least) least = *(pgr->grid+i);
+  return (least);
+}
+
+/* Where to put the labels of a logarithmic axis from lo to hi: at the powers of
+   ten, at every second or third if there are many, and also between them if there
+   are few. Returns how many; 0 for a small range, where even steps do. across: they
+   stand side by side, where long numbers need more room. tens: write them as
+   powers of ten */
+
+static gaint galoglevs (gadouble lo, gadouble hi, gaint across, gadouble *levs, gaint *tens) {
+const gadouble *part=logwide;
+gadouble v,range=log10(hi/lo);
+gaint n=0,i,k,step,parts=3;
+
+  *tens = 0;
+  if (!(lo>0.0) || !(hi/lo>3.5)) return (0);
+  if (range>3.0-1e-6) parts = 1;
+  else if (range<1.4 && !(across && (lo<0.01 || hi>10000.0))) { part = logfine; parts = 7; }
+  step = 1+(gaint)(range/8.5);
+  for (k=(gaint)floor(log10(lo)-1e-6); k<=(gaint)ceil(log10(hi)) && n<50; k++) {
+    if (k%step) continue;
+    for (i=0; i<parts; i++) {
+      v = part[i]*pow(10.0,(gadouble)k);
+      if (v<lo*(1.0-1e-6) || v>hi*(1.0+1e-6)) continue;
+      *(levs+n) = v;
+      n++;
+      if (parts==1 && (k<-3 || k>4)) *tens = 1;
+    }
+  }
+  return (n);
+}
+
 /*  Routine to set up scaling for a 1-D plot.  */
 
 void gas1d (struct gacmn *pcm, gadouble cmin, gadouble cmax, gaint dim, gaint rotflg, 
@@ -2128,6 +2208,10 @@ gaint axmov;
     }
   }
 
+  /* What log10 of the values takes, unless the range is given or there already */
+  if (pgr!=NULL && pcm->log1d>1 && axmov && cmin>0.0) galogrange (cmin,cmax,&cmn,&cmx);
+  logaxis[0] = logaxis[1] = 0;
+
   if (!pcm->ylpflg && axmov && pcm->yllow>0.0) {
     pcm->ylpos = pcm->ylpos - pcm->yllow - 0.1;
   }
@@ -2151,6 +2235,7 @@ gaint axmov;
           if (rotflg) { gxproj(galogx); gxback(gaalogx); }
           else { gxproj(galogy); gxback(gaalogy); }
           y1 = log10(cmn); y2 = log10(cmx);
+          logaxis[rotflg ? 0 : 1] = 1;
         }
       }
     } else {
@@ -2165,6 +2250,7 @@ gaint axmov;
             if (rotflg) { gxproj(galogy); gxback(gaalogy); }
             else { gxproj(galogx); gxback(gaalogx); }
             x1 = log10(x1); x2 = log10(x2);
+            logaxis[rotflg ? 1 : 0] = 1;
           }
         }
         if (pcm->log1d == 2) {
@@ -2175,6 +2261,7 @@ gaint axmov;
             if (rotflg) { gxproj(galogx); gxback(gaalogx); }
             else { gxproj(galogy); gxback(gaalogy); }
             y1 = log10(cmn); y2 = log10(cmx);
+            logaxis[rotflg ? 0 : 1] = 1;
           }
         }
         if (pcm->log1d == 3) {
@@ -2185,6 +2272,7 @@ gaint axmov;
             gxproj(galog2); gxback(gaalog2); 
             y1 = log10(cmn); y2 = log10(cmx);
             x1 = log10(x1); x2 = log10(x2);
+            logaxis[0] = logaxis[1] = 1;
           }
         }
       } 
@@ -2340,6 +2428,7 @@ gadouble x1,x2,y1,y2,xt1,xt2,yt1,yt2,d2r;
 gaint idim,jdim;
 
   d2r = M_PI/180;
+  logaxis[0] = logaxis[1] = 0;
   gxrset (3);       /* Reset all scaling */
   gxrsmapt();       /* Reset map type */
 
@@ -2505,6 +2594,7 @@ size_t sz;
   rotflg = 0;
   if (pgr1->idim==2) rotflg = 1;
   if (pcm->rotate) rotflg = !rotflg;
+  if (pcm->log1d>1 && rmin<=0.0 && rmax>0.0) rmin = galeast(pgr2,galeast(pgr1,rmax));
   gas1d (pcm, rmin, rmax, pgr1->idim, rotflg, pgr1, NULL);
 
   gxclip (pcm->xsiz1-0.01, pcm->xsiz2+0.01, pcm->ysiz1, pcm->ysiz2);
@@ -2793,7 +2883,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
       gaprnt (0,"Error in line/bar graph:  Invalid 2nd field");
       gaprnt (0,"   2nd grid ignored -- has different scaling");
     } else {
-      if (barflg==1) {
+      if (barflg) {                         /* bars and error bars: from one to the other */
         gamnmx(pgr2);
         if (pgr2->umin==0) {
           gaprnt (1,"Cannot plot data - 2nd arg all undefined values \n");
@@ -2820,6 +2910,10 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
   rotflg = 0;
   if (pgr->idim==2) rotflg = 1;
   if (pcm->rotate) rotflg = !rotflg;
+  if (pcm->log1d>1 && rmin<=0.0 && rmax>0.0) {      /* the smallest value that has a place there */
+    rmin = galeast(pgr,rmax);
+    if (barflg && flag) rmin = galeast(pgr2,rmin);
+  }
   gas1d (pcm, rmin, rmax, pgr->idim, rotflg, pgr, NULL);
 
   /* Set up graphics */
@@ -5736,6 +5830,7 @@ gadouble vmin,vmax,*tvals=0,x,y,tt;
 gadouble v,vincr,vstrt,vend;
 gadouble m,b,cs,xx,cwid,pos;
 gaint ii,len,tinc=0,colr,thck,flg,i,cnt,prec=6,sexp=0,shown=0;
+gaint logs=0,tens=0;
 gadouble big,scale=1.0;
 char lab[30],olab[30],*chlb=NULL;
  
@@ -5823,6 +5918,10 @@ char lab[30],olab[30],*chlb=NULL;
     gaprnt(0,"gaaxis internal logic check 24\n");
     return;
   }
+  /* a logarithmic axis with no word on where its labels go */
+  if (pcm->log1d && dim!=3 && logaxis[axis ? 0 : 1] &&
+      !(axis ? pcm->xlabs!=NULL || pcm->axflg || pcm->xlint!=0.0 :
+               pcm->ylabs!=NULL || pcm->ayflg || pcm->ylint!=0.0)) logs = 1;
 
   /* Handle axis flipping */
   if (axis) {
@@ -5892,6 +5991,7 @@ char lab[30],olab[30],*chlb=NULL;
     /* determine the label values */
     if (axis==1 && pcm->xlflg>0) cnt = pcm->xlflg;
     else if (axis==0 && pcm->ylflg>0) cnt = pcm->ylflg;
+    else if (logs && (cnt=galoglevs(vmin,vmax,axis,axis ? pcm->xlevs : pcm->ylevs,&tens))>0) ;
     else {
       cnt = 1.0 + (vend-vstrt)/vincr;
       if (cnt>50) cnt=50;
@@ -5951,7 +6051,8 @@ char lab[30],olab[30],*chlb=NULL;
         }
       }
       else {
-        if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
+        if (tens) snprintf(lab,29,"10`a%d`n",(gaint)rint(log10(v)));
+        else if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
         else if (dim==1 && pcm->mproj>0) len = galtch(v,lab);
         else snprintf(lab,29,"%.*g",prec,v/scale);
       }
@@ -7102,28 +7203,34 @@ void galny (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
 }
 
 void gaalnx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = pow(2.71829,xin);
+  *xout = exp(xin);
   *yout = yin;
 }
 
 void gaalny (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
   *xout = xin;
-  *yout = pow(2.71829,yin);
+  *yout = exp(yin);
+}
+
+/* What is not positive lies far beyond the low end of the axis */
+
+static gadouble galog10 (gadouble v) {
+  return (v>0.0 ? log10(v) : -400.0);
 }
 
 void galogx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = log10(xin);
+  *xout = galog10(xin);
   *yout = yin;
 }
 
 void galogy (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
   *xout = xin;
-  *yout = log10(yin);
+  *yout = galog10(yin);
 }
 
 void galog2 (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {
-  *xout = log10(xin);
-  *yout = log10(yin);
+  *xout = galog10(xin);
+  *yout = galog10(yin);
 }
 
 void gaalogx (gadouble xin, gadouble yin, gadouble *xout, gadouble *yout) {

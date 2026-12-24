@@ -140,9 +140,16 @@ text=run(ctls[0][0],command);assert len(groups(text))==4
 compare(grids(text),grids(run(ctls[0][0],command,1)))
 
 # Invalid native DISPLAY environments do not become valid only at higher N.
-for expr in ('hdivg(f,g)','hcurl(f,g)','zslice(f,kmap)','asumg(f,'+area+')','amin(f,'+area+')'):
+for expr in ('hdivg(f,g)','hcurl(f,g)','zslice(f,kmap)'):
     for n in (1,4):
         text=run(ctls[0][0],point+'d '+expr+'\n',n,error=True);assert not groups(text),expr
+# An area gives one number for each time, whoever evaluates it.
+for expr in ('asumg(f,'+area+')','amin(f,'+area+')'):
+    results=[grids(run(ctls[0][0],point+'define answer='+expr+'\nd answer\nd '+expr+'\n',n)) for n in (1,4)]
+    assert all(len(each)==2 and len(each[0])==32 for each in results),expr
+    for defined,direct in results:
+        compare([direct],[defined])
+    compare(*results)
 # Same worker PIDs serve multiple new functions; inner parallelism stays one.
 text=run(ctls[0][0],point+'define answer=amin(f,'+area+')\ndefine answer=amax(f,'+area+')\n'+xy+'define answer=zslice(f,kmap)\n')
 g=groups(text);assert len(g)==3 and g[0]==g[1]==g[2],g

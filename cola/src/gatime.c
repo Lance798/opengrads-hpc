@@ -253,7 +253,14 @@ static int time_expression(char *expr, struct gastat *pst,struct time_inputs *in
           if(i<file->vnum)field=1;
           else if(qualified) {
             if(strcmp(name,"lon") && strcmp(name,"lat") && strcmp(name,"lev"))return 0;
-          } else { for(i=0;words[i] && strcmp(name,words[i]);i++); if(!words[i])return 0; }
+          } else {
+            for(i=0;words[i] && strcmp(name,words[i]);i++);
+            /* the area functions take any beginning of "global", as in aave(ts,g),
+               and t=last or t=nt is the number of grid points */
+            if(!words[i] && (*p!=')' || strncmp(name,"global",strlen(name))) &&
+               !(start-expr>1 && start[-1]=='=' && (!strcmp(name,"last") ||
+                 (name[0]=='n' && name[1]==start[-2] && !name[2]))))return 0;
+          }
         }
       }
     } else {

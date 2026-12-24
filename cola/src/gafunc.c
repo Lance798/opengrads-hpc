@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <math.h>
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
@@ -1968,12 +1969,15 @@ static gaint aave_defined(char *,struct gastat *,gaint,gadouble *,char *);
    its longitudes may be negative, and with a point every 35 m it takes
    6x10^11 points to fill the globe. The grids are those of the files and
    defined variables that the expression reads; outside of them all data is
-   missing. */
+   missing. For the plain sum and the extremes (edge 0) it is each grid point
+   once: longitude 360 is 0 again, and a grid from 2.5 to 357.5 has no points
+   at -2.5 and 362.5, which the request for 0 to 360 would add. */
 
 struct globe {
   gadouble lo[2],hi[2];         /* longitude and latitude of the limited grids */
   gaint limited,round;          /* grids of a limited area in longitude, and others */
   gaint pole[2];                /* a grid reaches the South Pole, the North Pole */
+  struct gafile *turn;          /* the first of the others */
 };
 
 /* Add the grid of one file, or its longitudes (axis 0) or latitudes (axis 1)
@@ -1983,8 +1987,8 @@ struct globe {
 static void globe_add (struct globe *g, struct gafile *pfi, gadouble edge, gaint axis) {
 gadouble (*ab2gr) (gadouble *, gadouble);
 gadouble (*gr2ab) (gadouble *, gadouble);
-gadouble first,last,lo,hi,a,b,box;
-gaint i;
+gadouble first,last,lo,hi,a,b;
+gaint i,again;
 
   if (pfi==NULL || pfi->type==2 || pfi->type==3) return;     /* stations have no grid */
   for (i=0; i<2; i++) {
@@ -1997,19 +2001,18 @@ gaint i;
     lo = gr2ab(pfi->grvals[i],first-edge);
     hi = gr2ab(pfi->grvals[i],last+edge);
     if (i==0) {
-      a = ab2gr(pfi->abvals[0],0.0);
-      b = ab2gr(pfi->abvals[0],360.0);
+      a = gr2ab(pfi->grvals[0],first);                       /* is the first column there again? */
+      b = ab2gr(pfi->abvals[0],a+360.0);
+      again = fabs(b-floor(b+0.5))<0.01 && b<last+0.01 && b>last-1.01;
       if ((pfi->type!=4 && pfi->wrap) ||                     /* DEFINE does not set wrap */
-          (fabs(a-first)<=1.0 && fabs(b-last)<=1.0)) {       /* 0 to 360, one meridian twice */
-        g->round++;
+          (again && ab2gr(pfi->abvals[0],0.0)>first-0.51 && ab2gr(pfi->abvals[0],360.0)<last+0.51)) {
+        g->round++;                                          /* its boxes hold 0 to 360 */
+        if (g->turn==NULL) g->turn = pfi;
         continue;
       }
-      a   = gr2ab(pfi->grvals[0],first-0.5);
-      b   = gr2ab(pfi->grvals[0],last+0.5);
-      box = gr2ab(pfi->grvals[0],last)-gr2ab(pfi->grvals[0],last-1.0);
-      if (b-a>360.0001 && b-a<360.0+1.5*box) {               /* the same from -180 to 180 */
-        lo = gr2ab(pfi->grvals[0],first);
-        hi = lo+360.0;
+      if (again) {                                           /* the same from -180 to 180 */
+        lo = a;
+        hi = edge==0.0 ? gr2ab(pfi->grvals[0],floor(b+0.5)-1.0) : a+360.0;
       }
       g->limited++;
     } else {                                                 /* metres go beyond 90 */
@@ -2062,8 +2065,8 @@ gaint i,num;
 
 static void globe_limits (const char *exp1, const char *exp2, struct gastat *pst, gadouble edge) {
 struct gafile *pfi=pst->pfid;
-struct globe g = {{1e30,1e30},{-1e30,-1e30},0,0,{0,0}};
-gadouble lo=0.0,hi=360.0;
+struct globe g = {{1e30,1e30},{-1e30,-1e30},0,0,{0,0},NULL};
+gadouble lo=0.0,hi=360.0,a,b;
 
   globe_scan (&g,exp1,pst,edge);
   if (exp2!=NULL) globe_scan (&g,exp2,pst,edge);
@@ -2078,6 +2081,21 @@ gadouble lo=0.0,hi=360.0;
     pst->dmin[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],lo));
     pst->dmax[0] = pfi->gr2ab[0](pfi->grvals[0],pfi->ab2gr[0](pfi->abvals[0],hi));
   }
+  if (edge==0.0) {                                           /* each point once */
+    if (g.turn!=NULL) {
+      a = g.turn->ab2gr[0](g.turn->abvals[0],pst->dmin[0]);
+      b = g.turn->ab2gr[0](g.turn->abvals[0],pst->dmin[0]+360.0);
+      if (b-a>1.5) {
+        b = floor(b-a+0.5);                                  /* columns in one turn */
+        a = ceil(a-0.0001);
+        pst->dmin[0] = g.turn->gr2ab[0](g.turn->grvals[0],a);
+        pst->dmax[0] = g.turn->gr2ab[0](g.turn->grvals[0],a+b-1.0);
+      }
+    }
+    pst->dmin[1] = g.lo[1];
+    pst->dmax[1] = g.hi[1];
+    return;
+  }
   lo = -90.0; hi = 90.0;
   if (g.pole[0]) lo = pfi->gr2ab[1](pfi->grvals[1],pfi->ab2gr[1](pfi->abvals[1],lo));
   else lo = g.lo[1];
@@ -2085,6 +2103,72 @@ gadouble lo=0.0,hi=360.0;
   else hi = g.hi[1];
   pst->dmin[1] = lo;
   pst->dmax[1] = hi;
+}
+
+/* The area functions give one number for their region. Where Z, T, or E vary,
+   that is one for each value: a profile, a time series, or a section. The
+   result varies in these dimensions only, so that it can be combined with a
+   grid that varies in X or Y as well, as in th-aave(th,g) from west to east
+   and with height. */
+
+static gaint area_each (struct gafunc *pfc, struct gastat *pst, gaint sel, const char *name,
+                        gaint (*area)(struct gafunc *, struct gastat *, gaint)) {
+struct gastat model,one;
+struct gafile *pfi=pst->pfid;
+struct gagrid *res;
+char shown[16];
+gaint n,i,g,dim,rc=0,lv;
+
+  /* A grid of that shape */
+  model = *pst;
+  if (model.idim<2) {
+    model.idim = model.jdim;
+    model.jdim = -1;
+  } else if (model.jdim<2) model.jdim = -1;
+  rc = gaexpr("lev",&model);
+  if (rc) return (rc);
+  if (model.type!=1) {
+    gafree (&model);
+    return (1);
+  }
+  res = model.result.pgr;
+
+  n = res->isiz*res->jsiz;
+  for (i=0; i<15 && *(name+i); i++) shown[i] = tolower(*(name+i));
+  shown[i] = '\0';
+  lv = gaprogbeg(shown,0);
+  gaprogtotal(n);
+  for (i=0; i<n && rc==0; i++) {
+    one = *pst;
+    if (one.idim>1) {                    /* X or Y, if it varies, still does */
+      one.idim = one.jdim>1 ? -1 : one.jdim;
+      one.jdim = -1;
+    } else one.jdim = -1;
+    for (dim=2; dim<5; dim++) {
+      if (dim==res->idim) g = res->dimmin[dim] + i%res->isiz;
+      else if (dim==res->jdim) g = res->dimmin[dim] + i/res->isiz;
+      else continue;
+      if (dim==3) {
+        gr2t(pfi->grvals[3],(gadouble)g,&one.tmin);
+        one.tmax = one.tmin;
+      } else one.dmin[dim] = one.dmax[dim] = pfi->gr2ab[dim](pfi->grvals[dim],(gadouble)g);
+    }
+    if (gaqsig()) rc = 1;
+    else rc = area(pfc,&one,sel);
+    if (rc) break;
+    *(res->grid+i) = one.result.pgr->rmin;
+    *(res->umask+i) = one.result.pgr->umin;
+    gafree (&one);
+    gaprogstep(i+1);
+  }
+  gaprogend(lv);
+  if (rc) {
+    gagfre (res);
+    return (rc);
+  }
+  pst->type = 1;
+  pst->result.pgr = res;
+  return (0);
 }
 
 gaint aave (struct gafunc *pfc, struct gastat *pst, int sel) {
@@ -2109,13 +2193,7 @@ char *ch,*fnam,resu;
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    snprintf(pout,1255,"Error from %s  Invalid environment.  ",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"Z, T, or E can't vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,aave));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
@@ -2265,13 +2343,7 @@ gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    snprintf(pout,1255,"Error from %s  Invalid environment.  ",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"Z, T, or E can't vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,mnmx));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
@@ -2392,12 +2464,7 @@ size_t sz;
     return (1);
   }
 
-  /* Check environment.  Z or T or E can't vary.  */
-  if (pst->idim>1 || pst->jdim>1) {
-    gaprnt (0,"Error from SCORR:  Invalid environment.  ");
-    gaprnt (0,"Z, T, or E cannot vary.\n");
-    return (1);
-  }
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,sel==1 ? "scorr" : "sregr",scorr));
 
   /* Parse the dimension expressions */
   pfi = pst->pfid;
@@ -3948,8 +4015,8 @@ struct gagrid *sect=NULL;
   if (ch==NULL || dim2!=dim || gr2<gr1 || wflag==2) {
     snprintf(pout,1255,"Error from %s:  2nd dimension expression invalid\n",fnam);
     gaprnt(0,pout);
-    if (dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
-    if (gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
+    if (ch!=NULL && dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
+    if (ch!=NULL && gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
     if (wflag==2) {
       snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
       gaprnt (0,pout);
@@ -5045,8 +5112,8 @@ char *ch,*sumu,*valu;
   ch = dimprs (pfc->argpnt[2], pst, pfi, &dim2, &gr2, 1, &wflag);
   if (ch==NULL || dim2!=dim || gr2<gr1 || wflag==2) {
     gaprnt(0,"Error from GINT:  2nd dimension expression invalid\n");
-    if (dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
-    if (gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
+    if (ch!=NULL && dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
+    if (ch!=NULL && gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
     if (wflag==2)  gaprnt (0,"  offt expression not supported as an arg to GINT\n");
     return (1);
   }
@@ -9213,13 +9280,13 @@ size_t sz;
 
 
 gaint ffflvl (struct gafunc *pfc, struct gastat *pst) {
-struct gagrid *pgr1, *pgr2, *pgrv;
+struct gagrid *pgr1, *pgr2, *pgrv, *first;
 struct gafile *pfi;
 gadouble (*lvconv) (gadouble *, gadouble);
 gadouble levf, levl, *levs, clev, ulev, flev, llev, lev, lev1, lev2;
 gadouble *lvvals, *gr1, *gr2, *grv, *grr, *res;
 gaint rc, i, j, lvt, dim, wflag, cnt, size;
-char *ch, *resundef, *gr1u, *gr2u, *grru;
+char *ch, *resundef, *gr1u, *gr2u, *grru, *grvu;
 size_t sz;
 
   if (pfc->argnum!=4) {
@@ -9303,7 +9370,7 @@ size_t sz;
   }
 
   /* Get the level to find (2nd arg).   Must be an expression that
-     yields the same grid the 1st arg will yield. */
+     yields the same grid the 1st arg will yield, or one number. */
 
   rc = gaexpr(pfc->argpnt[1],pst);
   if (rc) {
@@ -9335,9 +9402,13 @@ size_t sz;
   }
   pgr1 = pst->result.pgr;
 
-  /* Check that the two grids are equivalent.  */
+  /* Check that the two grids are equivalent. One number, as in 
+     fndlvl(ta,273.15,lev=1000,lev=100), is looked for everywhere, and
+     the grid of the first level takes the result.  */
 
-  if (pgrv->idim!=pgr1->idim || pgrv->jdim != pgr1->jdim ||
+  first = NULL;
+  if (pgrv->idim==-1 && pgr1->idim!=-1) first = pgr1;
+  else if (pgrv->idim!=pgr1->idim || pgrv->jdim != pgr1->jdim ||
       gagchk(pgrv,pgr1,pgrv->idim) || gagchk(pgrv,pgr1,pgrv->jdim)) {
     gaprnt (0,"Error from FNDLVL :  Incompatible grids. \n");
     gree(levs,"f448");
@@ -9348,7 +9419,7 @@ size_t sz;
 
   /* Allocate space to hold the result and its undef mask */
 
-  size = pgrv->isiz * pgrv->jsiz;
+  size = pgr1->isiz * pgr1->jsiz;
   sz = sizeof(gadouble)*size;
   res = (gadouble *)galloc(sz,"fndlvlres");
   if (res==NULL) {
@@ -9380,6 +9451,8 @@ size_t sz;
     if (rc) {
       gree(levs,"f451");
       gree(res,"f452");
+      gree(resundef,"f452a");
+      if (first && first!=pgr1) gagfre (first);
       gagfre (pgr1);
       gagfre (pgrv);
       return (1);
@@ -9387,7 +9460,9 @@ size_t sz;
     if (pst->type==0) {
       gree(levs,"f453");
       gree(res,"f454");
+      gree(resundef,"f454a");
       gafree (pst);
+      if (first && first!=pgr1) gagfre (first);
       gagfre (pgr1);
       gagfre (pgrv);
       return (-1);
@@ -9397,9 +9472,9 @@ size_t sz;
     gr1 = pgr1->grid; gr1u = pgr1->umask;
     gr2 = pgr2->grid; gr2u = pgr2->umask;
     grr = res;        grru = resundef;
-    grv = pgrv->grid;
+    grv = pgrv->grid; grvu = pgrv->umask;
     for (j=0; j<size; j++) {
-     if (*grru == 0) {                                       /* If we haven't yet found a level...  */
+     if (*grru == 0 && *grvu != 0) {                         /* If we haven't yet found a level...  */
       if (*gr1u != 0 && *gr2u != 0) {                        /* and data is available... */
        if ((*gr1 <  *gr2 && *grv >= *gr1 && *grv <= *gr2) ||
            (*gr1 >= *gr2 && *grv <= *gr1 && *grv >= *gr2)) { /* and the level falls in this layer... */
@@ -9418,17 +9493,21 @@ size_t sz;
      gr1++; gr1u++;
      gr2++; gr2u++;
      grr++; grru++;
-     grv++;
+     if (!first) { grv++; grvu++; }
     }
-    gagfre(pgr1);
+    if (pgr1!=first) gagfre(pgr1);
     pgr1 = pgr2;
     lev1 = lev2;
   }
 
   /* Release storage and return */
 
-  gagfre (pgr1);
-  if (pgrv->idim>-1) gree(pgrv->grid,"f455");
+  if (pgr1!=first) gagfre (pgr1);
+  if (first) {
+    gagfre (pgrv);
+    pgrv = first;
+  }
+  if (pgrv->idim>-1) { gree(pgrv->grid,"f455"); gree(pgrv->umask,"f455a"); }
   if (pgrv->idim==-1) {
     pgrv->rmin = *res;
     pgrv->umin = *resundef;

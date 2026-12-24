@@ -17,6 +17,7 @@ import math
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -197,6 +198,52 @@ say '['rec']'
             with self.subTest(separator=separator):
                 text = self.grads('run mine.gs\nmine\nquit\n', GASCRP=str(folders[0])+separator+name)
                 self.assertEqual(text.count('\nmine says 8\n'), 2, text)
+
+    def test_interpolation_functions(self):
+        """zinterp is linear in height, pinterp in the logarithm of the pressure."""
+        def height(k, j, i):
+            return 100+20*i-10*j+k*(900+15*j)
+        values = [300-0.0065*height(k, j, i) for k in range(8) for j in range(3) for i in range(4)]
+        values += [height(k, j, i) for k in range(8) for j in range(3) for i in range(4)]
+        (self.folder/'a.dat').write_bytes(struct.pack('<%df' % len(values), *values))
+        (self.folder/'a.ctl').write_text(
+            'dset ^a.dat\noptions little_endian\nundef -999\nxdef 4 linear 0 1\nydef 3 linear 0 1\n'
+            'zdef 8 levels 1000 900 800 700 600 500 400 300\ntdef 1 linear 00z01jan2020 1hr\n'
+            'vars 2\nt 8 99 t\nh 8 99 h\nendvars\n')
+        said = ' '.join(self.script("""rc=gsfallow('on')
+'open a.ctl'
+'set gxout print'
+'set prnopts %.3f 12 1'
+name=zinterp('t','h',2500)
+'d 'name
+say sublin(result,2)
+name=pinterp('h','lev',650)
+'d 'name
+say sublin(result,2)
+"""))
+        numbers = [float(number) for number in re.findall(r'-?[0-9]+\.[0-9]{3}', said)]
+        part = math.log(700/650)/math.log(700/600)
+        wanted = [300-0.0065*2500]*12+[(1-part)*height(3, j, i)+part*height(4, j, i) for j in range(3) for i in range(4)]
+        self.assertEqual(len(numbers), 24, said)
+        for got, want in zip(numbers, wanted):
+            self.assertAlmostEqual(got, want, delta=0.01)
+
+    def test_commands_by_number(self):
+        """history and repeat with numbers that are not there: a message, and the session goes on."""
+        for wrong in ('repeat 12', 'repeat -30', 'repeat 12 14', 'repeat -1', 'history 12', 'history -30', 'history 30 40',
+                      'history -30 out.gs', 'history /nosuch/out.gs', 'repeat out.gs'):
+            with self.subTest(command=wrong):
+                text = self.grads('set undef 3\nset undef 4\n'+wrong+'\nq undef\nquit\n')
+                self.assertRegex(text, 'Repeat Error|History Error')
+                self.assertRegex(text, 'undef value is set to +4')
+        self.assertFalse((self.folder/'out.gs').exists())
+        text = self.grads('repeat\nrepeat 1\nhistory\nq undef\nquit\n')            # nothing to repeat yet
+        self.assertIn('[3] history', text)
+        text = self.grads('set undef 3\nset undef 4\nrepeat 1\nq undef\nrepeat -4\nq undef\nrepeat 1 2\nq undef\n'
+                          'history 1 2\nhistory 2 2 out.gs\nquit\n')
+        self.assertEqual([float(value) for value in re.findall(r'Output undef value is set to +(\S+)', text)][-3:], [3, 4, 4], text)
+        self.assertRegex(text, r'\[1\] set undef 3\n +\[2\] set undef 4')
+        self.assertEqual((self.folder/'out.gs').read_text(), "'set undef 4'\n")
 
     def test_end_of_the_commands(self):
         """Commands from a pipe or a file may end without a quit, with and without line editing."""

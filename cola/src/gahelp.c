@@ -344,10 +344,10 @@ static const struct gahelp funcs[] = {
   {"sum",      "sum(expr, dim1, dim2 <,tinc> <,-b>)", "sum(pr, t=1, t=12)", NULL},
   {"sumg",     "sumg(expr, dim1, dim2 <,tinc> <,-b>)", "sumg(pr, t=1, t=12)", NULL},
   {"tan",      "tan(expr)", NULL, NULL},
-  {"tcorr",    "tcorr(expr1, expr2, tdim1, tdim2)", "tcorr(ts, pr, t=1, t=60)", NULL},
+  {"tcorr",    "tcorr(series, expr, tdim1, tdim2)    (series: one value for each time)", "tcorr(aave(ts,g), pr, t=1, t=60)", NULL},
   {"tloop",    "tloop(expr)", "tloop(aave(ts, lon=0, lon=360, lat=-90, lat=90))", NULL},
-  {"tmave",    "tmave(mask_expr, expr, tdim1, tdim2)", NULL, NULL},
-  {"tregr",    "tregr(expr1, expr2, tdim1, tdim2)", "tregr(ts, pr, t=1, t=60)", NULL},
+  {"tmave",    "tmave(weight, expr, tdim1, tdim2)    (weight: one value for each time)", NULL, NULL},
+  {"tregr",    "tregr(series, expr, tdim1, tdim2)    (series: one value for each time)", "tregr(aave(ts,g), pr, t=1, t=60)", NULL},
   {"tvrh2q",   "tvrh2q(tv_expr, rh_expr)", NULL, NULL},
   {"tvrh2t",   "tvrh2t(tv_expr, rh_expr)", NULL, NULL},
   {"vint",     "vint(ps_expr, expr, top)", "vint(ps, q, 300)", NULL},
@@ -548,6 +548,7 @@ char w1[32],w2[32],*p,*e;
 const struct gahelp *h;
 gaint i;
 
+  for (i=strlen(com); i>0 && (com[i-1]=='\n' || com[i-1]=='\r'); i--) com[i-1] = '\0';   /* from a program (-u) */
   for (p=com; *p==' '; p++) ;
   for (i=0; p[i] && p[i]!=' ' && i<31; i++) w1[i] = p[i];
   w1[i] = '\0';

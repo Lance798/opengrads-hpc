@@ -225,6 +225,71 @@ class Functions(unittest.TestCase):
         self.same(show(['open dateline.ctl'], 'amean(v,g)', 'amin(v,g)')[0], [0])
         self.same(show(['open small.ctl', 'open globe.ctl'], 'aave(u.2,g)')[0], show(OPEN, 'aave(u,g)')[0])
 
+    def test_each_point_of_the_globe_once(self):
+        """The plain sum and the extremes: 360 is 0 again, and there are no points beyond the grid."""
+        def value(name, t, z, y, x):                             # the most in the last column, the least in the first
+            return None if (x, y) == (4, 2) else f4(1+(x % 12)+0.01*y)
+        rows = [-72+36*y for y in range(5)]
+        for name, columns, axis in (('g0', 12, 'linear 0 30'), ('g15', 12, 'linear 15 30'), ('g20', 12, 'linear 20 30'),
+                                    ('west', 12, 'linear -180 30'), ('both', 13, 'linear 0 30'), ('ends', 13, 'linear -180 30'),
+                                    ('area', 12, 'linear 100 10'),
+                                    ('uneven', 12, 'levels '+' '.join(str(30*x) for x in range(12))),
+                                    ('uneven15', 12, 'levels '+' '.join(str(15+30*x) for x in range(12))),
+                                    ('uneven20', 12, 'levels '+' '.join(str(20+30*x) for x in range(12)))):
+            write_grid(name, {'x': (columns, axis), 'y': (5, 'linear -72 36'), 'z': (1, 'levels 1000'),
+                              't': (1, 'linear 00z01jan2020 1hr')}, [('w', 0)], value)
+            values = [value('w', 0, 0, y, x) for y in range(5) for x in range(12)]
+            values = [v for v in values if v is not None]
+            with self.subTest(grid=name):
+                got = show(['open %s.ctl' % name, 'set x 3', 'set y 3'], 'asumg(w,g)', 'asumg(w*0+1,g)', 'amin(w,g)', 'amax(w,g)',
+                           'asumg(2,g)', 'amin(lat,g)', 'amax(lat,g)', 'aminlocy(w,g)', 'amaxlocy(w,g)', 'asum(w*0+1,g)',
+                           'asumg(w,x=1,x=12,y=1,y=5)')
+                self.same([number for one in got for number in one],
+                          [sum(values), 59, min(values), max(values), 120, rows[0], rows[-1], 1, 5, 59, sum(values)])
+                place = show(['open %s.ctl' % name, 'set x 3', 'set y 3'], 'aminlocx(w,g)', 'amaxlocx(w,g)')
+                self.assertEqual([(int(x[0])-1) % 12 for x in place], [0, 11], place)
+                self.assertTrue(all(1 <= x[0] <= (18 if name == 'west' else 12) for x in place), place)
+                if name != 'area':
+                    for limits in '0 330', '0 360', '-180 150', '-180 180':
+                        if name in ('both', 'uneven', 'uneven15', 'uneven20', 'ends') and (limits[0] == '-') != (name == 'ends'):
+                            continue                             # GrADS does not take these around
+                        got = show(['open %s.ctl' % name, 'set lon '+limits, 'set lat -90 90', 'define a=w*0+1', 'set x 3', 'set y 3'],
+                                   'asumg(a,g)', 'amean(a,g)')
+                        self.same([number for one in got for number in one], [59, 1])
+
+    def test_areas_along_height_and_time(self):
+        """One number for each level, for each time, or for both, in any expression. That took define or tloop."""
+        some = 'x=2,x=9,y=2,y=6'
+        expressions = ['%s(%s,%s)' % (function, variable, region)
+                       for function in ('aave', 'amean', 'asum', 'atot', 'amin', 'amax', 'amaxlocx', 'aminlocy')
+                       for variable, region in (('u', 'g'), ('m', some))]
+        expressions += ['asumg(q*1e9,global)', 'sqrt(aave(u*u,g))', 'aave(u,g)*aave(v,g)-2', 'scorr(u,v,g)', 'sregr(m,n,'+some+')',
+                        'aave(u,x-1,x+2,y-1,y+1)', 'aave(s,g)', 'aave(3,g)', 'aave(ave(u,t=1,t=4),g)']
+        for dims in ['set z 1 4', 'set t 2'], ['set z 3', 'set t 1 5'], ['set z 1 4', 'set t 1 5'], ['set z 2 3', 'set t 2 4']:
+            for expression in expressions:
+                with self.subTest(dims=dims, expression=expression):
+                    each, direct = show(OPEN+['set x 3', 'set y 4']+dims+['define p='+expression], 'p', expression)
+                    self.same(direct, each, 8)
+        # the numbers themselves
+        def values(name, t, z, rows=range(NY)):
+            return [field(name, t, z, y, x) for y in rows for x in range(NX)]
+        def mean(t, z):                                        # without the rows at the poles, which count half
+            return sum(values('u', t, z, range(1, NY-1)))/NX/(NY-2)
+        whole = 'x=1,x=%d,y=2,y=%d' % (NX, NY-1)
+        got = show(OPEN+['set x 1', 'set y 1', 'set z 1 4', 'set t 1 5'], 'amax(u,g)', 'amean(u,%s)' % whole)
+        self.same(got[0], [max(values('u', t, z)) for t in range(NT) for z in range(NZ)])
+        self.same(got[1], [mean(t, z) for t in range(NT) for z in range(NZ)])
+        got = show(OPEN+['set x 1', 'set y 1', 'set z 1 4', 'set t 2'], 'ave(amax(u,g),t=1,t=4)')
+        self.same(got[0], [sum(max(values('u', t, z)) for t in range(4))/4 for z in range(NZ)])
+        # what is left without the mean of each level, in a section from west to east, and from south to north
+        for dims, points in ((['set x 1 12', 'set y 3'], [(2, x) for x in range(NX)]),
+                             (['set x 5', 'set y 1 7'], [(y, 4) for y in range(NY)])):
+            got = show(OPEN+dims+['set z 1 4', 'set t 2'], 'u-amean(u,%s)' % whole, 'amean(u,%s)' % whole)
+            self.same(got[0], [field('u', 1, z, y, x)-mean(1, z) for z in range(NZ) for y, x in points], 4)
+            self.same(got[1], [mean(1, z) for z in range(NZ)])
+        text = grads('open globe.ctl\nset x 1\nset y 1\nset z 1 4\nd aave(nosuch,g)\nd aave(u,g,g)\nset x 1 5\nd aave(u,x-1,x+1,y=1,y=3)\nq undef')
+        self.assertEqual(text.count('DISPLAY error'), 3, text)
+
     def test_areas_that_are_too_large(self):
         """All longitudes of a grid with a point every 35 m are 10^11 points: refused, not a crash."""
         write_grid('tiny', {'x': (24, 'linear -0.0036 0.000314812'), 'y': (16, 'linear -0.0024 0.000314812'),
@@ -280,6 +345,44 @@ class Functions(unittest.TestCase):
         got = show(setup, 'vint(1000,q,500)', 'vint(s*0+1000,q,500)', 'vint(s*0+1000,q,900)')
         self.assertTrue(all(isinstance(result, list) for result in got), got)
         self.same([value*1e9 for value in got[0]], [value*1e9 for value in got[1]])
+
+    def test_level_of_a_value(self):
+        """fndlvl looks for a number, or for another one at each point, and leaves out the points without one."""
+        levels = [1000, 850, 700, 500]
+        def found(value, x, y, t=1):
+            column = [field('u', t, z, y, x) for z in range(NZ)]
+            for z in range(NZ-1):
+                low, high = column[z:z+2]
+                if min(low, high) <= value <= max(low, high):
+                    return levels[z]+(levels[z+1]-levels[z])*(value-low)/(high-low)
+            return None
+        everywhere = [(x, y) for y in range(NY) for x in range(NX)]
+        got = show(OPEN+['set x 1 12', 'set y 1 7', 'set t 2'], 'fndlvl(u,2.5,lev=1000,lev=500)', 'fndlvl(u,s*0+2.5,z=1,z=last)',
+                   'fndlvl(u,maskout(s*0+2.5,lat),z=1,z=4)', 'fndlvl(u,lon/60,z=1,z=4)')
+        self.same(got[0], [found(2.5, x, y) for x, y in everywhere], 3)
+        self.assertGreater(len(set(got[0])), 5)
+        self.same(got[1], got[0])
+        self.same(got[2], [found(2.5, x, y) if y >= 3 else None for x, y in everywhere], 3)
+        self.same(got[3], [found(x*30/60, x, y) for x, y in everywhere], 3)
+        got = show(OPEN+['set x 3', 'set y 4', 'set t 1 5'], 'fndlvl(u,2.5,z=1,z=4)')
+        self.same(got[0], [found(2.5, 2, 3, t) for t in range(NT)], 3)
+
+    def test_last_of_a_dimension(self):
+        """t=last and x=nx in the arguments, as in set t 1 last and set x 1 nx."""
+        for dims in (['set x 1 12', 'set y 1 7', 'set t 2'], ['set x 2', 'set y 3', 'set t 1 5'], ['set x 2', 'set y 3', 'set z 1 4']):
+            pairs = [('ave(u,t=1,t=last)', 'ave(u,t=1,t=5)'), ('sum(u,t=last-2,t=nt)', 'sum(u,t=3,t=5)'),
+                     ('max(u,z=nz/2,z=last)', 'max(u,z=2,z=4)'), ('aave(u,x=1,x=last,y=1,y=ny)', 'aave(u,x=1,x=12,y=1,y=7)'),
+                     ('ave(ave(u,x=1,x=nx),y=2,y=last-1)', 'ave(ave(u,x=1,x=12),y=2,y=6)')]
+            pairs += [('u(t=last)-u(t=1)', 'u(t=5)-u(t=1)')] if 't 1 5' not in dims[-1] else []
+            pairs += [('u(z=nz)', 'u(z=4)')] if 'z 1 4' not in dims[-1] else []
+            got = show(OPEN+dims, *[expression for pair in pairs for expression in pair])
+            for number, pair in enumerate(pairs):
+                with self.subTest(dims=dims, pair=pair):
+                    self.assertGreater(len([value for value in got[2*number+1] if value is not None]), 0)
+                    self.same(got[2*number], got[2*number+1], 8)
+        got = show(OPEN+['set x 1 12', 'set y 1 7'], 'ave(u,t=1,t=lastly)', 'ave(u,t=1,t=nx)', 'u(x=ny)', 'ave(u,t=1,t=last/0)',
+                   'ave(u,t=1,t=last-)', 'ave(u,lev=1000,lev=last)', 'u(t+last)')
+        self.assertTrue(all(isinstance(result, str) for result in got), got)
 
     def test_arguments(self):
         setup = OPEN+['set x 1 12', 'set y 1 7']
