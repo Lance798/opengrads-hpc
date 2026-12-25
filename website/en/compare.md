@@ -32,6 +32,7 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | Surface temperature in a height section<br><small>A variable without levels now counts at every level, as it does after `define`.</small> | `d ta-ts` | missing | **−9.3 &nbsp;−16.9 &nbsp;−30.3** | <span class="since" title="Since this version">1.0.17+</span> |
 | Heights written on one long line<br><small>A line of a ctl file was cut after 511 characters, in the middle of a number. All levels after it are wrong.</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="Since this version">1.0.17+</span> |
 | Largest value of byte data, where 255 means missing<br><small>NetCDF-4 with unsigned or 64-bit whole numbers.</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="Since this version">1.0.17+</span> |
+| The level of a file with a single one in Pa<br><small>Such as `plev = 50000`. All that was drawn from it was undefined. Evenly spaced levels were wrong, too.</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### Functions
 

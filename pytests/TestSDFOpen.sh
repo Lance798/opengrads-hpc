@@ -307,6 +307,23 @@ fi
 check_text 'Error: Variable ta has 4 dimensions in the file, but 2 in the descriptor'
 check_text 'Undef count = 0  Valid count = 3358'
 
+# A single level in Pa was at 500.99 hPa instead of 500, so that nothing was there
+# to draw, and levels of 1000, 900, and 800 hPa were at -8900 and so on. Which way
+# levels without units go was left to chance.
+for levels in 'level_pa:500 500:101' 'levels_pa:1000 800:101 201 301' 'levels_plain:1 3:101 201 301'; do
+  IFS=: read -r levels range values <<< "$levels"
+  output="$(
+    printf 'sdfopen %s/%s.nc\nset gxout print\nset prnopts %%g 3 1\nset lat 10\nset lon 100\nset z 1 last\nd v\nquit\n' \
+      "$sdf_fixtures" "$levels" | OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+  )"
+  check_text "LEV set to $range "
+  if ! grep -Eqx "$values *" <<< "$output"; then
+    printf 'SDF regression test: the levels of %s are not in order: %s\n%s\n' "$levels" "$values" "$output" >&2
+    exit 1
+  fi
+done
+
 # A descriptor may fix a dimension (t,1,z,y,x), which 1.0.14 to 1.0.16 read
 # wrongly and 1.0.17 not at all. Dimensions that it lists but the variable does
 # not have, as z,y,x for a profile, are left out, by the lengths of the others:

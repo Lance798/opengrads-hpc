@@ -32,6 +32,7 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 垂直剖面裡的地面溫度<br><small>沒有層次的變數現在每一層都有值，和先 `define` 的結果一致。</small> | `d ta-ts` | 缺值 | **−9.3 &nbsp;−16.9 &nbsp;−30.3** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 很多層的高度寫在同一行<br><small>ctl 檔的一行超過 511 個字元會被切斷，數字斷成兩個，之後的高度全錯。</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 位元組資料的最大值，255 代表缺值<br><small>NetCDF-4 的無號整數與 64 位元整數。</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="從這一版開始">1.0.17+</span> |
+| 只有一層、單位是 Pa 的檔案，那一層的高度<br><small>例如 `plev = 50000`，畫出來全是缺值。各層間隔相等時也會錯。</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 函數
 
