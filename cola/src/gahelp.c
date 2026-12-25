@@ -651,7 +651,7 @@ static const struct gahelp qrys[] = {
   {"dims",     "q dims", NULL, NULL,
                "The dimensions in force: which vary and which are fixed.",
                "gradcomdquery"},
-  {"ens",      "q ens", NULL, NULL,
+  {"ens",      "q ens <file#>", NULL, NULL,
                "The members of an ensemble.",
                "gradcomdqens"},
   {"fgvals",   "q fgvals", NULL, NULL,

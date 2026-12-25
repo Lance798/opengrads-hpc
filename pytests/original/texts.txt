@@ -310,7 +310,7 @@
  Warning: defined name not found
 @ open grid.ctl ; set lon 0 360 ; set lat -90 90 ; set gxout shaded ; d u
 > q gxout
-! the general type is what set gxout made it, here
+! the kinds of output have the names that set gxout takes, here (1.0.19)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -320,7 +320,7 @@
 +General = Display
 +1D Graphic, 1 expr = Line
 +1D Graphic, 2 expr = 0
-+2D Graphic, 1 expr = 16
++2D Graphic, 1 expr = Shaded
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > q gxinfo
@@ -1863,7 +1863,7 @@
  Warning: defined name not found
 @ open grid.ctl ; set lon 0 360 ; set lat -90 90 ; set gxout vector ; d u;v
 > q gxout
-! the general type is what set gxout made it, here
+! the kinds of output have the names that set gxout takes, here (1.0.19)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -1875,7 +1875,7 @@
 +1D Graphic, 2 expr = Vector
 +2D Graphic, 1 expr = Contour
 +2D Graphic, 2 expr = Vector
-+Station data = 6
++Station data = Vector
 > q gxinfo
  Last Graphic = Vector
  Page Size = 11 by 8.5
@@ -2299,7 +2299,7 @@
  Warning: defined name not found
 @ open region.ctl ; set gxout shaded ; d t
 > q gxout
-! the general type is what set gxout made it, here
+! the kinds of output have the names that set gxout takes, here (1.0.19)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -2309,7 +2309,7 @@
 +General = Display
 +1D Graphic, 1 expr = Line
 +1D Graphic, 2 expr = 0
-+2D Graphic, 1 expr = 16
++2D Graphic, 1 expr = Shaded
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > q gxinfo
@@ -3892,7 +3892,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > set gxout shaded ; q gxout
-! the general type is what set gxout made it, here
+! the kinds of output have the names that set gxout takes, here (1.0.19)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -3902,7 +3902,7 @@
 +General = Display
 +1D Graphic, 1 expr = Line
 +1D Graphic, 2 expr = 0
-+2D Graphic, 1 expr = 16
++2D Graphic, 1 expr = Shaded
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > set gxout grfill ; q gxout
@@ -3920,7 +3920,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > set gxout vector ; q gxout
-! the general type is what set gxout made it, here
+! the kinds of output have the names that set gxout takes, here (1.0.19)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -3932,55 +3932,103 @@
 +1D Graphic, 2 expr = Vector
 +2D Graphic, 1 expr = Grfill
 +2D Graphic, 2 expr = Vector
-+Station data = 6
++Station data = Vector
 > set gxout stat ; q gxout
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 > set gxout nosuch ; q gxout
- SET error: Missing or invalid arguments for GXOUT option
- SET error: Missing or invalid arguments for GXOUT option
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-SET error: Missing or invalid arguments for GXOUT option
+-SET error: Missing or invalid arguments for GXOUT option
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++SET error: Missing or invalid arguments for GXOUT option
++SET error: Missing or invalid arguments for GXOUT option
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 > set gxout ; q gxout
- SET error: Missing or invalid arguments for GXOUT option
- SET error: Missing or invalid arguments for GXOUT option
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-SET error: Missing or invalid arguments for GXOUT option
+-SET error: Missing or invalid arguments for GXOUT option
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++SET error: Missing or invalid arguments for GXOUT option
++SET error: Missing or invalid arguments for GXOUT option
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 > set stat on ; q gxout
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 > set stat off ; q gxout
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 > set stat ; q gxout
- SET error: Missing or invalid arguments for STAT option
- SET error: Missing or invalid arguments for STAT option
- General = Stat
- 1D Graphic, 1 expr = Line
- 1D Graphic, 2 expr = Vector
- 2D Graphic, 1 expr = Grfill
- 2D Graphic, 2 expr = Vector
- Station data = 6
+! the kinds of output have the names that set gxout takes, here (1.0.19)
+-SET error: Missing or invalid arguments for STAT option
+-SET error: Missing or invalid arguments for STAT option
+-General = Stat
+-1D Graphic, 1 expr = Line
+-1D Graphic, 2 expr = Vector
+-2D Graphic, 1 expr = Grfill
+-2D Graphic, 2 expr = Vector
+-Station data = 6
++SET error: Missing or invalid arguments for STAT option
++SET error: Missing or invalid arguments for STAT option
++General = Stat
++1D Graphic, 1 expr = Line
++1D Graphic, 2 expr = Vector
++2D Graphic, 1 expr = Grfill
++2D Graphic, 2 expr = Vector
++Station data = Vector
 @ open grid.ctl
 > set e 1 ; q dims
  E set to 1 1
@@ -4589,7 +4637,7 @@
 +q undef Returns output undef value
 +q undo Returns undo settings and meta buffer usage
 +q xinfo Returns characteristics of graphics display window
-+q xy2w Converst XY screen to world coordinates
++q xy2w Converts XY screen to world coordinates
 +q xy2gr Converts XY screen to grid coordinates
 +q w2xy Converts world to XY screen coordinates
 +q w2gr Converts world to grid coordinates
@@ -4606,8 +4654,11 @@
 > q w2xy 1
  No scaling environment
 > q xy2w
- QUERY error: Syntax is QUERY XY2W x y
- QUERY error: Syntax is QUERY XY2W x y
+! the message is like those of the other questions about positions, here (1.0.19)
+-QUERY error: Syntax is QUERY XY2W x y
+-QUERY error: Syntax is QUERY XY2W x y
++Query Error: Syntax is QUERY XY2W x y
++Query Error: Syntax is QUERY XY2W x y
 > q gr2w
  No scaling environment
 > q defval
@@ -4635,8 +4686,11 @@
  Invalid QUERY argument: strlen
  Invalid QUERY argument: strlen
 > q xy2w a b
- QUERY error: Syntax is QUERY XY2W x y
- QUERY error: Syntax is QUERY XY2W x y
+! the message is like those of the other questions about positions, here (1.0.19)
+-QUERY error: Syntax is QUERY XY2W x y
+-QUERY error: Syntax is QUERY XY2W x y
++Query Error: Syntax is QUERY XY2W x y
++Query Error: Syntax is QUERY XY2W x y
 > close 2
  Close Error: Only last file may be closed
  Close Error: Only last file may be closed

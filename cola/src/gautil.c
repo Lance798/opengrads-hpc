@@ -821,6 +821,93 @@ char * getdbl(char *ch, gadouble *val) {
   }
 }
 
+/* The arguments of a command.  Go to the next one: returns 0 if there is none. */
+
+gaint argnext (struct gaargs *a) {
+char *ch=nxtwrd(a->at);
+  if (ch==NULL) return (0);
+  a->at = ch;
+  return (1);
+}
+
+/* Is the argument this word? */
+
+gaint argis (const struct gaargs *a, const char *word) {
+  return (cmpwrd(a->at,word));
+}
+
+/* Is it a number?  If not, v stays as it is. */
+
+gaint argisint (const struct gaargs *a, gaint *v) {
+gaint i;
+  if (intprs(a->at,&i)==NULL) return (0);
+  *v = i;
+  return (1);
+}
+
+gaint argisdbl (const struct gaargs *a, gadouble *v) {
+gadouble d;
+  if (getdbl(a->at,&d)==NULL) return (0);
+  *v = d;
+  return (1);
+}
+
+/* Is there a next argument, and is it a number? */
+
+gaint argint (struct gaargs *a, gaint *v) {
+  return (argnext(a) && argisint(a,v));
+}
+
+gaint argdbl (struct gaargs *a, gadouble *v) {
+  return (argnext(a) && argisdbl(a,v));
+}
+
+/* Which of these words is it?  They stand for 0, 1, 2, and so on, or for the
+   number behind a =, from which it goes on.  Returns 0 if it is none of them. */
+
+gaint argoneof (const struct gaargs *a, const char *words, gaint *value) {
+size_t len,given=strcspn(a->at,ARGEND);
+gaint n=0;
+  while (*words) {
+    len = strcspn(words," =");
+    if (words[len]=='=') n = atoi(words+len+1);
+    if (len==given && !strncmp(words,a->at,len)) {
+      *value = n;
+      return (1);
+    }
+    n++;
+    words += strcspn(words," ");
+    words += strspn(words," ");
+  }
+  return (0);
+}
+
+/* The command from this argument on, as it was given */
+
+char *argsaid (const struct gaargs *a) {
+  return (a->com+(a->at-a->cmd));
+}
+
+/* A copy of the argument as it was given, or with a line end for its end of all
+   that follows, and room for more letters behind it.  Returns NULL, after a
+   message, if there is no memory. */
+
+char *argtext (const struct gaargs *a, const char *end, size_t more) {
+size_t len=strcspn(argsaid(a),end);
+char *copy=(char *)galloc(len+more+1,"argtext");
+  if (copy==NULL) {
+    gaprnt (0,"Memory allocation Error\n");
+    return (NULL);
+  }
+  memcpy (copy,argsaid(a),len);
+  copy[len] = '\0';
+  return (copy);
+}
+
+char *argword (const struct gaargs *a) {
+  return (argtext(a,ARGEND,0));
+}
+
 /* Converts strings to double */
 char * getflt(char *ch, gafloat *val) {
 char * pos;

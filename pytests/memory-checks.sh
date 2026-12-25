@@ -30,7 +30,7 @@ jobs="${OPENGRADS_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || printf 
 # TestProgress, TestTermDisplay, and TestNetCDFTimeWorkers.
 suites=(TestOriginal TestSDFOpen TestOpenMP TestIf TestRoll TestVersion TestAveSection TestUndo TestPrompt TestHelp
   TestGscript TestVVMTopo TestClearCanvas TestVectorExport TestDefineNames TestDimensions TestSetCommand
-  TestAxisScale TestExtremeValues TestScriptLanguage TestFunctionResults TestPlotDetails TestPictureCommands
+  TestQueryCommand TestAxisScale TestExtremeValues TestScriptLanguage TestFunctionResults TestPlotDetails TestPictureCommands
   TestSpatialReductions:binary TestSpatialReductions:h5 TestTimeSpatialFunctions:h5 TestTimeFileInputs:h5
   TestTimeRoll:h5 TestPerformance:h5)
 if [[ -n "$adios2_root" ]]; then

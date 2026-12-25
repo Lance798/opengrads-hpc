@@ -26,6 +26,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/stat.h>
 #if USENETCDF == 1
 #include "netcdf.h"
@@ -6328,16 +6329,16 @@ gaint gaoph5 (struct gafile *pfil, gaint tflag, gaint eflag) {
   else {
     filename = pfil->name;
   }
-  /* open the hdf5 file */
-  if ((fapl = H5Pcreate(H5P_FILE_ACCESS))>=0) {
+  /* open the hdf5 file.  The library has many lines to say of one that is not
+     there, which is nothing special with a template. */
+  if (access(filename,F_OK)==0 && (fapl = H5Pcreate(H5P_FILE_ACCESS))>=0) {
     if ((H5Pset_fclose_degree(fapl,H5F_CLOSE_STRONG))>=0) {
       if ((h5id = H5Fopen(filename, H5F_ACC_RDONLY, fapl))>=0) {
 	op=1;
       }
     }
+    H5Pclose(fapl);
   }
-
-  H5Pclose(fapl);
   /* if file opened, set the file id in the gafile structure */
   if (op) {
     pfil->h5id = h5id;     

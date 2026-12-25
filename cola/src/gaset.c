@@ -41,79 +41,31 @@ static struct gxpsubs *psubs=NULL; /* function pointers for printing */
 #define WRONG 2                    /* an argument is missing, or is not right */
 #define NOFILE 3                   /* no file is open */
 
-/* The arguments of a command */
-
-struct setargs {
-  char *cmd,*com;                  /* in small letters, and as it was given */
-  char *at;                        /* the word in cmd that is looked at */
-};
-
 /* An option */
 
 struct setopt {
   const char *name;
-  gaint (*set) (const struct setopt *, struct setargs *, struct gacmn *);
+  gaint (*set) (const struct setopt *, struct gaargs *, struct gacmn *);
   size_t field;                    /* where in struct gacmn it goes */
   const char *words;               /* the words it can be, or what it is called when it is a number */
 };
 
-#define WORDEND " \t\r\n"
-
-/* Go to the next argument.  Returns 0 if there is none. */
-
-static gaint next (struct setargs *a) {
-char *ch=nxtwrd(a->at);
-  if (ch==NULL) return (0);
-  a->at = ch;
-  return (1);
-}
-
-static gaint is (const struct setargs *a, const char *word) {
-  return (cmpwrd(a->at,word));
-}
-
-/* Is it a number?  If not, v stays as it is. */
-
-static gaint isint (const struct setargs *a, gaint *v) {
-gaint i;
-  if (intprs(a->at,&i)==NULL) return (0);
-  *v = i;
-  return (1);
-}
-
-static gaint isdbl (const struct setargs *a, gadouble *v) {
-gadouble d;
-  if (getdbl(a->at,&d)==NULL) return (0);
-  *v = d;
-  return (1);
-}
-
-/* Is there a next argument, and is it a number? */
-
-static gaint nextint (struct setargs *a, gaint *v) {
-  return (next(a) && isint(a,v));
-}
-
-static gaint nextdbl (struct setargs *a, gadouble *v) {
-  return (next(a) && isdbl(a,v));
-}
-
-static gaint fourdbls (struct setargs *a, gadouble *v) {
-  return (nextdbl(a,v) && nextdbl(a,v+1) && nextdbl(a,v+2) && nextdbl(a,v+3));
+static gaint fourdbls (struct gaargs *a, gadouble *v) {
+  return (argdbl(a,v) && argdbl(a,v+1) && argdbl(a,v+2) && argdbl(a,v+3));
 }
 
 /* All arguments that follow, as numbers.  Returns how many there are, or -1 if
    one of them is no number or there are more than there is room for. */
 
-static gaint intlist (struct setargs *a, gaint *v, gaint most) {
+static gaint intlist (struct gaargs *a, gaint *v, gaint most) {
 gaint n;
-  for (n=0; next(a); n++) if (n==most || intprs(a->at,v+n)==NULL) return (-1);
+  for (n=0; argnext(a); n++) if (n==most || intprs(a->at,v+n)==NULL) return (-1);
   return (n);
 }
 
-static gaint dbllist (struct setargs *a, gadouble *v, gaint most) {
+static gaint dbllist (struct gaargs *a, gadouble *v, gaint most) {
 gaint n;
-  for (n=0; next(a); n++) if (n==most || getdbl(a->at,v+n)==NULL) return (-1);
+  for (n=0; argnext(a); n++) if (n==most || getdbl(a->at,v+n)==NULL) return (-1);
   return (n);
 }
 
@@ -121,11 +73,11 @@ gaint n;
    where the pointers say, which end with NULL.  Returns 0 at one that is no
    number; the ones before it count. */
 
-static gaint moreints (struct setargs *a, ...) {
+static gaint moreints (struct gaargs *a, ...) {
 va_list to;
 gaint *v,ok=1;
   va_start (to,a);
-  while (ok && (v=va_arg(to,gaint *))!=NULL && next(a)) ok = isint(a,v);
+  while (ok && (v=va_arg(to,gaint *))!=NULL && argnext(a)) ok = argisint(a,v);
   va_end (to);
   return (ok);
 }
@@ -135,44 +87,24 @@ gaint *v,ok=1;
 /* The next argument as a number, if it is there.  If it is no number that is
    said, and otherwise it is as if it were not there.  Returns 1 if it is set. */
 
-static gaint maybeint (struct setargs *a, gaint *v, const char *said) {
-  if (!next(a)) return (0);
-  if (isint(a,v)) return (1);
+static gaint maybeint (struct gaargs *a, gaint *v, const char *said) {
+  if (!argnext(a)) return (0);
+  if (argisint(a,v)) return (1);
   gaprnt (0,said);
   return (0);
 }
 
-static gaint maybedbl (struct setargs *a, gadouble *v, const char *said) {
-  if (!next(a)) return (0);
-  if (isdbl(a,v)) return (1);
+static gaint maybedbl (struct gaargs *a, gadouble *v, const char *said) {
+  if (!argnext(a)) return (0);
+  if (argisdbl(a,v)) return (1);
   gaprnt (0,said);
   return (0);
 }
 
-/* A copy of the word that is looked at, or with a line end for its end of all
-   that follows, as it was given, and room for more letters behind it.  Returns
-   NULL, after a message, if there is no memory. */
+/* The name of a file, which gets this suffix if it hasn't got it */
 
-static char *text (const struct setargs *a, const char *end, size_t more) {
-size_t len=strcspn(a->at,end);
-char *copy=(char *)galloc(len+more+1,"settext");
-  if (copy==NULL) {
-    gaprnt (0,"Memory allocation Error\n");
-    return (NULL);
-  }
-  memcpy (copy,a->com+(a->at-a->cmd),len);
-  copy[len] = '\0';
-  return (copy);
-}
-
-static char *word (const struct setargs *a) {
-  return (text(a,WORDEND,0));
-}
-
-/* The same for the name of a file that gets this suffix, if it hasn't got it */
-
-static char *filename (const struct setargs *a, const char *suffix) {
-char *name=text(a,WORDEND,strlen(suffix));
+static char *filename (const struct gaargs *a, const char *suffix) {
+char *name=argtext(a,ARGEND,strlen(suffix));
 size_t len;
   if (name==NULL) return (NULL);
   len = strlen(name);
@@ -185,26 +117,6 @@ size_t len;
 static void instead (char **old, char *text) {
   if (*old) gree(*old,"settext");
   *old = text;
-}
-
-/* Which of these words is it?  They stand for 0, 1, 2, and so on, or for the
-   number behind a =, from which it goes on.  Returns 0 if it is none of them. */
-
-static gaint oneof (const struct setargs *a, const char *words, gaint *value) {
-size_t len,given=strcspn(a->at,WORDEND);
-gaint n=0;
-  while (*words) {
-    len = strcspn(words," =");
-    if (words[len]=='=') n = atoi(words+len+1);
-    if (len==given && !strncmp(words,a->at,len)) {
-      *value = n;
-      return (1);
-    }
-    n++;
-    words += strcspn(words," ");
-    words += strspn(words," ");
-  }
-  return (0);
 }
 
 /* The number format of a command, checked (ganumfmt) */
@@ -231,34 +143,34 @@ size_t len=strcspn(fmt,end);
 #define INTAT(pcm,opt) ((gaint *)((char *)(pcm)+(opt)->field))
 #define DBLAT(pcm,opt) ((gadouble *)((char *)(pcm)+(opt)->field))
 
-static gaint setword (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  return (next(a) && oneof(a,opt->words,INTAT(pcm,opt)) ? 0 : WRONG);
+static gaint setword (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  return (argnext(a) && argoneof(a,opt->words,INTAT(pcm,opt)) ? 0 : WRONG);
 }
 
 /* Any other word counts for nothing, without a message */
 
-static gaint setwordonly (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a)) return (WRONG);
-  oneof (a,opt->words,INTAT(pcm,opt));
+static gaint setwordonly (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a)) return (WRONG);
+  argoneof (a,opt->words,INTAT(pcm,opt));
   return (0);
 }
 
-static gaint setwordorint (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setwordorint (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint i;
-  if (!next(a)) return (WRONG);
-  if (!oneof(a,opt->words,&i) && !isint(a,&i)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  if (!argoneof(a,opt->words,&i) && !argisint(a,&i)) return (WRONG);
   *INTAT(pcm,opt) = i;
   return (0);
 }
 
-static gaint setint (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!nextint(a,INTAT(pcm,opt))) return (WRONG);
+static gaint setint (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argint(a,INTAT(pcm,opt))) return (WRONG);
   gaprntf (2,"%s = %i \n",opt->words,*INTAT(pcm,opt));
   return (0);
 }
 
-static gaint setdbl (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!nextdbl(a,DBLAT(pcm,opt))) return (WRONG);
+static gaint setdbl (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argdbl(a,DBLAT(pcm,opt))) return (WRONG);
   gaprntf (2,"%s = %g \n",opt->words,*DBLAT(pcm,opt));
   return (0);
 }
@@ -266,19 +178,19 @@ static gaint setdbl (const struct setopt *opt, struct setargs *a, struct gacmn *
 
 /* ---- the program ---- */
 
-static gaint setdefval (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdefval (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
   return (gaqdef(a->at,pcm,1));
 }
 
-static gaint setundo (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setundo (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint steps,most,now;
   (void)opt; (void)pcm;
-  if (!next(a) || (!oneof(a,"off",&steps) && !is(a,"on") && (!isint(a,&steps) || steps<0))) {
+  if (!argnext(a) || (!argoneof(a,"off",&steps) && !argis(a,"on") && (!argisint(a,&steps) || steps<0))) {
     gaprnt (0,"SET UNDO Error: operand must be on, off, or a step count\n");
     return (1);
   }
-  if (is(a,"on")) steps = UNDODEFAULT;
+  if (argis(a,"on")) steps = UNDODEFAULT;
   if (gxhundoset(steps)) {
     gaprnt (0,"SET UNDO Error: unable to allocate the undo buffer\n");
     return (1);
@@ -291,10 +203,10 @@ gaint steps,most,now;
   return (0);
 }
 
-static gaint setthreads (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setthreads (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint threads;
   (void)opt; (void)pcm;
-  if (!nextint(a,&threads) || threads<1) {
+  if (!argint(a,&threads) || threads<1) {
     gaprnt (0,"SET THREADS Error: thread count must be a positive integer\n");
     return (1);
   }
@@ -306,23 +218,23 @@ gaint threads;
   return (0);
 }
 
-static gaint setwarn (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setwarn (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)pcm;
-  return (next(a) && oneof(a,opt->words,&mfcmn.warnflg) ? 0 : WRONG);
+  return (argnext(a) && argoneof(a,opt->words,&mfcmn.warnflg) ? 0 : WRONG);
 }
 
-static gaint setimprun (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setimprun (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 char *name,*run;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"off")) {
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"off")) {
     if (pcm->impflg) gree(pcm->impnam,"settext");
     pcm->impnam = NULL;
     pcm->impflg = 0;
     gaprnt (2,"IMPrun is off\n");
     return (0);
   }
-  name = word(a);
+  name = argword(a);
   if (name==NULL) return (WRONG);
   run = (char *)galloc(strlen(name)+5,"imprun");
   if (run==NULL) {
@@ -343,7 +255,7 @@ char *name,*run;
 
 /* ---- the page and the frame ---- */
 
-static gaint setvpage (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setvpage (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[4],wide,high;
   (void)opt;
   if (nxtwrd(a->at)!=NULL && cmpwrd(nxtwrd(a->at),"off")) {
@@ -374,7 +286,7 @@ gadouble v[4],wide,high;
   return (0);
 }
 
-static gaint setparea (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setparea (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[4];
   (void)opt;
   if (nxtwrd(a->at)!=NULL && cmpwrd(nxtwrd(a->at),"off")) {
@@ -395,7 +307,7 @@ gadouble v[4];
   return (0);
 }
 
-static gaint setclip (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setclip (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[4];
   (void)opt;
   if (!fourdbls(a,v)) return (WRONG);
@@ -405,24 +317,24 @@ gadouble v[4];
   return (0);
 }
 
-static gaint setxsize (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setxsize (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint wide,high;
   (void)opt; (void)pcm;
-  if (!nextint(a,&wide) || !nextint(a,&high)) return (WRONG);
+  if (!argint(a,&wide) || !argint(a,&high)) return (WRONG);
   dsubs->gxdxsz (wide,high);
   gxfrme (9);
   return (0);
 }
 
-static gaint setdbuff (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdbuff (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"on")) {
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"on")) {
     pcm->dbflg = 1;
     gxfrme (2);
     gacln (pcm,1);
   }
-  else if (is(a,"off")) {
+  else if (argis(a,"off")) {
     if (pcm->dbflg) {
       pcm->dbflg = 0;
       gxfrme (1);
@@ -433,14 +345,14 @@ static gaint setdbuff (const struct setopt *opt, struct setargs *a, struct gacmn
   return (0);
 }
 
-static gaint setgrads (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a) || !oneof(a,opt->words,&(pcm->grdsflg))) return (WRONG);
+static gaint setgrads (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a) || !argoneof(a,opt->words,&(pcm->grdsflg))) return (WRONG);
   if (!pcm->grdsflg) pcm->timelabflg = 0;
   return (0);
 }
 
-static gaint setgrid (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a) || !oneof(a,opt->words,&(pcm->grflag))) return (WRONG);
+static gaint setgrid (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a) || !argoneof(a,opt->words,&(pcm->grflag))) return (WRONG);
   if (!moreints(a,&(pcm->grstyl),&(pcm->grcolr),&(pcm->grthck),END)) return (WRONG);
   if (pcm->grflag) {
     gaprntf (2,"grid is on, style %i color %i thickness %d\n",pcm->grstyl,pcm->grcolr,pcm->grthck);
@@ -452,34 +364,34 @@ static gaint setgrid (const struct setopt *opt, struct setargs *a, struct gacmn 
 
 /* ---- colors, lines, fonts, and patterns ---- */
 
-static gaint setbackground (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setbackground (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint color;
   (void)opt; (void)pcm;
-  if (!nextint(a,&color)) return (WRONG);
+  if (!argint(a,&color)) return (WRONG);
   gaprntf (2,"background = %i \n",color);
   gxdbck (color);
   return (0);
 }
 
-static gaint setdisplay (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdisplay (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint back;
   (void)pcm;
-  if (!next(a) || !oneof(a,opt->words,&back)) return (WRONG);    /* color and grey do nothing any more */
-  if (next(a) && !oneof(a,"black white",&back)) return (WRONG);
+  if (!argnext(a) || !argoneof(a,opt->words,&back)) return (WRONG);    /* color and grey do nothing any more */
+  if (argnext(a) && !argoneof(a,"black white",&back)) return (WRONG);
   if (back<2) gxdbck (back);
   return (0);
 }
 
-static gaint setrgb (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setrgb (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint color,red,green,blue,alpha=255;
   (void)opt; (void)pcm;
-  if (!nextint(a,&color) || !next(a)) return (WRONG);
-  if (is(a,"tile")) {
-    if (!nextint(a,&green)) return (WRONG);
+  if (!argint(a,&color) || !argnext(a)) return (WRONG);
+  if (argis(a,"tile")) {
+    if (!argint(a,&green)) return (WRONG);
     gxacol (color,-9,green,-9,alpha);
     return (0);
   }
-  if (!isint(a,&red) || !nextint(a,&green) || !nextint(a,&blue) || !moreints(a,&alpha,END)) return (WRONG);
+  if (!argisint(a,&red) || !argint(a,&green) || !argint(a,&blue) || !moreints(a,&alpha,END)) return (WRONG);
   if (color<16 || color>2048) {
     gaprnt (0,"SET RGB Error:  Color number must be between 16 and 2048 \n");
     return (1);
@@ -496,22 +408,22 @@ gaint color,red,green,blue,alpha=255;
   return (0);
 }
 
-static gaint setlwid (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlwid (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint number;
 gadouble width;
   (void)opt; (void)pcm;
-  if (!nextint(a,&number)) return (WRONG);
+  if (!argint(a,&number)) return (WRONG);
   if (number<13 || number>256) {
     gaprnt (0,"SET LWID Error: line thickness index number must be between 13 and 256\n");
     return (1);
   }
-  if (!nextdbl(a,&width)) return (WRONG);
+  if (!argdbl(a,&width)) return (WRONG);
   gxdbsetwid (number,width);
   return (0);
 }
 
-static gaint setantialias (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a) || !oneof(a,opt->words,&(pcm->aaflg))) return (WRONG);
+static gaint setantialias (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a) || !argoneof(a,opt->words,&(pcm->aaflg))) return (WRONG);
   gxsignal (pcm->aaflg ? 3 : 2);    /* tell hardware and metabuffer */
   return (0);
 }
@@ -524,11 +436,11 @@ static const char *fewfonts (void) {
   return (dsubs->gxdckfont() ? "printing plug-in" : "plug-ins");
 }
 
-static gaint sethershey (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint sethershey (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint emulate;
 const char *which;
   (void)pcm;
-  if (!next(a) || !oneof(a,opt->words,&emulate)) return (WRONG);
+  if (!argnext(a) || !argoneof(a,opt->words,&emulate)) return (WRONG);
   which = fewfonts();
   if (emulate && which) {
     gaprntf (0,"SET Error: Graphics %s do%s not support non-Hershey fonts\n",which,which[strlen(which)-1]=='s' ? "" : "es");
@@ -538,12 +450,12 @@ const char *which;
   return (0);
 }
 
-static gaint setfont (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setfont (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint font;
 const char *which;
 char *file=NULL;
   (void)opt; (void)pcm;
-  if (!nextint(a,&font)) return (WRONG);
+  if (!argint(a,&font)) return (WRONG);
   which = fewfonts();
   if (which && (font<0 || font>9)) {
     gaprntf (0,"SET FONT Error: Graphics %s only support%s fonts between 0 and 9\n",which,which[strlen(which)-1]=='s' ? "" : "s");
@@ -553,17 +465,17 @@ char *file=NULL;
     gaprnt (0,"SET FONT Error: font must be 0 to 99\n");
     return (1);
   }
-  if (next(a)) {
-    if (!is(a,"file")) {
+  if (argnext(a)) {
+    if (!argis(a,"file")) {
       gaprnt (0,"SET FONT Error: Missing keyword \"file\" in new font definition\n");
       return (1);
     }
-    if (next(a)) {                                  /* a file that has a new font */
+    if (argnext(a)) {                                  /* a file that has a new font */
       if (font<10) {
         gaprnt (0,"SET FONT Error: Cannot define new font for font numbers less than 10\n");
         return (1);
       }
-      file = text(a,"\n",0);                        /* spaces are allowed */
+      file = argtext(a,"\n",0);                        /* spaces are allowed */
       if (file==NULL) return (WRONG);
     }
   }
@@ -575,19 +487,19 @@ char *file=NULL;
   return (0);
 }
 
-static gaint settile (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint settile (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[15],i;
 char *image=NULL;
 FILE *file;
 size_t len;
   (void)opt; (void)pcm;
   for (i=0; i<15; i++) v[i] = -999;
-  if (!nextint(a,v)) return (WRONG);                /* tile number */
+  if (!argint(a,v)) return (WRONG);                /* tile number */
   if (v[0]<0 || v[0]>=COLORMAX) {
     gaprntf (0,"Tile number must be between 0 and %d\n",COLORMAX-1);
     return (WRONG);
   }
-  if (!nextint(a,v+1)) return (WRONG);              /* tile type */
+  if (!argint(a,v+1)) return (WRONG);              /* tile type */
   if (v[1]<0 || v[1]>8) {
     gaprnt (0,"Tile type must be between 0 and 8\n");
     return (WRONG);
@@ -595,8 +507,8 @@ size_t len;
   if (v[1]>0) {                                     /* what it is made of */
     if (!moreints(a,v+2,v+3,v+4,v+5,v+6,END)) return (WRONG);
   }
-  else if (next(a)) {                               /* an image */
-    image = text(a,"\n",0);                         /* spaces are allowed */
+  else if (argnext(a)) {                               /* an image */
+    image = argtext(a,"\n",0);                         /* spaces are allowed */
     if (image==NULL) return (WRONG);
     len = strlen(image);
     if (len>4 && strcmp(image+len-3,"png") && strcmp(image+len-3,"PNG")) {
@@ -619,10 +531,10 @@ size_t len;
 
 /* None of the graphics plug-ins fills in this way any more: set tile does it */
 
-static gaint setfill (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setfill (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 static const gaint angles[] = {-90,-60,-45,-30,0,30,45,60,90};
 gaint kind,v,i,most;
-  if (!next(a) || !oneof(a,opt->words,&kind)) return (WRONG);
+  if (!argnext(a) || !argoneof(a,opt->words,&kind)) return (WRONG);
   pcm->ptflg = (kind!=-2);
   if (kind<0) {
     gaprntf (2,"SET FILL values: %s\n",kind==-1 ? "on" : "off");
@@ -634,14 +546,14 @@ gaint kind,v,i,most;
     return (0);
   }
   most = (kind==2) ? 6 : 5;
-  if (!nextint(a,&v)) return (WRONG);
+  if (!argint(a,&v)) return (WRONG);
   if (v<1 || v>most) gaprntf (0,"Invalid ptrnden value:  must be integer 1 to %i\n",most);
   else pcm->ptden = v;
   if (kind==2) {
     gaprntf (2,"SET FILL values: dot %d\n",pcm->ptden);
     return (0);
   }
-  if (!nextint(a,&v)) return (WRONG);
+  if (!argint(a,&v)) return (WRONG);
   for (i=0; i<9 && angles[i]!=v; i++);
   if (i==9) {
     gaprnt (0,"Invalid ptrnang value:  must be -90, -60, -45 -30\n");
@@ -652,9 +564,9 @@ gaint kind,v,i,most;
   return (0);
 }
 
-static gaint setline (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setline (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextint(a,&(pcm->lincol))) return (WRONG);
+  if (!argint(a,&(pcm->lincol))) return (WRONG);
   if (maybeint(a,&(pcm->linstl),"SET LINE Error: Invalid linestyle value\n"))
     maybeint (a,&(pcm->linthk),"SET LINE Error: Invalid thickness value\n");
   gaprntf (2,"SET LINE values:  color = %i  style = %i  thickness = %i\n",
@@ -662,11 +574,11 @@ static gaint setline (const struct setopt *opt, struct setargs *a, struct gacmn 
   return (0);
 }
 
-static gaint setstring (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setstring (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 static const char *justs[] = {"bl","bc","br","l","c","r","tl","tc","tr"};
-  if (!nextint(a,&(pcm->strcol))) return (WRONG);
-  if (next(a)) {
-    if (!oneof(a,opt->words,&(pcm->strjst))) gaprnt (0,"SET STRING Error: Invalid justification value\n");
+  if (!argint(a,&(pcm->strcol))) return (WRONG);
+  if (argnext(a)) {
+    if (!argoneof(a,opt->words,&(pcm->strjst))) gaprnt (0,"SET STRING Error: Invalid justification value\n");
     else if (maybeint(a,&(pcm->strthk),"SET STRING Error: Invalid thickness value\n"))
       maybedbl (a,&(pcm->strrot),"SET STRING Error: Invalid rotation value\n");
   }
@@ -675,17 +587,17 @@ static const char *justs[] = {"bl","bc","br","l","c","r","tl","tc","tr"};
   return (0);
 }
 
-static gaint setstrsiz (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setstrsiz (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextdbl(a,&(pcm->strhsz))) return (WRONG);
+  if (!argdbl(a,&(pcm->strhsz))) return (WRONG);
   if (!maybedbl(a,&(pcm->strvsz),"SET STRSIZ Error:  Invalid vsize value\n")) pcm->strvsz = pcm->strhsz;
   gaprntf (2,"SET STRSIZ values:  hsize = %g  vsize = %g\n",pcm->strhsz,pcm->strvsz);
   return (0);
 }
 
-static gaint setannot (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setannot (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextint(a,&(pcm->anncol))) return (WRONG);
+  if (!argint(a,&(pcm->anncol))) return (WRONG);
   pcm->xlcol = pcm->anncol;                         /* the color of the labels, too */
   pcm->ylcol = pcm->anncol;
   maybeint (a,&(pcm->annthk),"SET ANNOT Error: Invalid thickness value\n");
@@ -696,12 +608,12 @@ static gaint setannot (const struct setopt *opt, struct setargs *a, struct gacmn
 
 /* ---- maps ---- */
 
-static gaint setmap (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmap (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"auto")) pcm->mapcol = -9;
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"auto")) pcm->mapcol = -9;
   else {
-    if (!isint(a,&(pcm->mapcol))) return (WRONG);
+    if (!argisint(a,&(pcm->mapcol))) return (WRONG);
     if (maybeint(a,&(pcm->mapstl),"SET MAP Error: Invalid linestyle value\n"))
       maybeint (a,&(pcm->mapthk),"SET MAP Error: Invalid thickness value\n");
   }
@@ -710,12 +622,12 @@ static gaint setmap (const struct setopt *opt, struct setargs *a, struct gacmn *
   return (0);
 }
 
-static gaint setmpdset (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmpdset (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 char *names[8],*ch;
 gaint n,i;
   (void)opt;
-  for (n=0; n<8 && next(a); n++) {
-    names[n] = word(a);
+  for (n=0; n<8 && argnext(a); n++) {
+    names[n] = argword(a);
     if (names[n]==NULL) break;
     if (strchr(names[n],'/')==NULL) {               /* those of GrADS are in small letters */
       for (ch=names[n]; *ch; ch++) *ch = tolower((unsigned char)*ch);
@@ -729,21 +641,21 @@ gaint n,i;
   return (0);
 }
 
-static gaint setmpt (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmpt (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint first,last,color,style=-999,thick=-999,i;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"*")) { first = 0; last = 255; }
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"*")) { first = 0; last = 255; }
   else {
-    if (!isint(a,&first)) return (WRONG);
+    if (!argisint(a,&first)) return (WRONG);
     if (first<0) first = 0;
     if (first>255) first = 255;
     last = first;
   }
-  if (!next(a)) return (WRONG);
-  if (is(a,"off")) color = -9;
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"off")) color = -9;
   else {
-    if (!isint(a,&color) || !moreints(a,&style,&thick,END)) return (WRONG);
+    if (!argisint(a,&color) || !moreints(a,&style,&thick,END)) return (WRONG);
     if (color<-1) color = -1;
     if (style!=-999 && style<1) style = 1;
     if (thick!=-999 && thick<1) thick = 1;
@@ -756,9 +668,9 @@ gaint first,last,color,style=-999,thick=-999,i;
   return (0);
 }
 
-static gaint setpoli (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setpoli (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint on,i;
-  if (!next(a) || !oneof(a,opt->words,&on)) return (WRONG);
+  if (!argnext(a) || !argoneof(a,opt->words,&on)) return (WRONG);
   for (i=1; i<3; i++) {
     if (!on) pcm->mpcols[i] = -9;
     else if (pcm->mpcols[i]==-9) pcm->mpcols[i] = -1;
@@ -766,7 +678,7 @@ gaint on,i;
   return (0);
 }
 
-static gaint setmpvals (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmpvals (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[9];
 gaint n;
 char *ch=nxtwrd(a->at);
@@ -790,7 +702,7 @@ char *ch=nxtwrd(a->at);
 
 /* xlevs and ylevs */
 
-static gaint setlabellevels (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlabellevels (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[49];
 gaint n;
   n = dbllist(a,v,49);
@@ -803,11 +715,11 @@ gaint n;
 
 /* xaxis and yaxis */
 
-static gaint setaxis (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setaxis (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi,step=0.0;
 gaint x=(opt->name[0]=='x'),ok=1;
-  if (!nextdbl(a,&lo) || !nextdbl(a,&hi)) return (WRONG);
-  if (next(a) && !isdbl(a,&step)) { ok = 0; step = 0.0; }
+  if (!argdbl(a,&lo) || !argdbl(a,&hi)) return (WRONG);
+  if (argnext(a) && !argisdbl(a,&step)) { ok = 0; step = 0.0; }
   if (x) { pcm->axmin = lo; pcm->axmax = hi; pcm->axint = step; pcm->axflg = 1; }
   else { pcm->aymin = lo; pcm->aymax = hi; pcm->ayint = step; pcm->ayflg = 1; }
   if (!ok) return (WRONG);
@@ -817,12 +729,12 @@ gaint x=(opt->name[0]=='x'),ok=1;
 
 /* xlabs and ylabs: texts with | between them */
 
-static gaint setlabels (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlabels (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 char *labels=NULL,*ch;
 gaint n=0,x=(opt->name[0]=='x');
-  if (!next(a)) return (WRONG);
-  if (!is(a,"off")) {
-    labels = text(a,"\n",0);
+  if (!argnext(a)) return (WRONG);
+  if (!argis(a,"off")) {
+    labels = argtext(a,"\n",0);
     if (labels==NULL) return (WRONG);
     n = 1;
     for (ch=labels; *ch; ch++) if (*ch=='|') { *ch = '\0'; n++; }
@@ -834,7 +746,7 @@ gaint n=0,x=(opt->name[0]=='x');
 
 /* clab, xlab, and ylab: whether there are labels, or their format */
 
-static gaint setlabel (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlabel (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 char **str,*fmt;
 gaint *flag;
   switch (opt->name[0]) {
@@ -842,22 +754,22 @@ gaint *flag;
     case 'x': str = &(pcm->xlstr); flag = &(pcm->xlab); break;
     default:  str = &(pcm->ylstr); flag = &(pcm->ylab);
   }
-  if (!next(a)) return (WRONG);
-  if (oneof(a,opt->words,flag)) return (0);
-  if (is(a,"auto")) {
+  if (!argnext(a)) return (WRONG);
+  if (argoneof(a,opt->words,flag)) return (0);
+  if (argis(a,"auto")) {
     instead (str,NULL);
     return (0);
   }
-  fmt = format(a->com+(a->at-a->cmd),"\n");
+  fmt = format(argsaid(a),"\n");
   if (fmt==NULL) return (WRONG);
   instead (str,fmt);
-  gaprntf (2,"Substitution string is: %.*s\n",(gaint)strcspn(a->at,"\n"),a->com+(a->at-a->cmd));
+  gaprntf (2,"Substitution string is: %.*s\n",(gaint)strcspn(a->at,"\n"),argsaid(a));
   return (0);
 }
 
 /* xlopts, ylopts, and clopts */
 
-static gaint setlabelopts (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlabelopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint *color,*thick,c,t;
 gadouble *size,s;
 char kind=opt->name[0];
@@ -869,10 +781,10 @@ char kind=opt->name[0];
   c = *color;
   t = *thick;
   s = *size;
-  if (!nextint(a,&c)) return (WRONG);
-  if (next(a)) {
-    if (!isint(a,&t)) return (WRONG);
-    if (next(a) && !isdbl(a,&s)) return (WRONG);
+  if (!argint(a,&c)) return (WRONG);
+  if (argnext(a)) {
+    if (!argisint(a,&t)) return (WRONG);
+    if (argnext(a) && !argisdbl(a,&s)) return (WRONG);
   }
   *color = c;
   *thick = t;
@@ -882,32 +794,32 @@ char kind=opt->name[0];
   return (0);
 }
 
-static gaint setxlpos (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!nextdbl(a,&(pcm->xlpos))) return (WRONG);
-  if (next(a)) oneof (a,opt->words,&(pcm->xlside));
+static gaint setxlpos (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argdbl(a,&(pcm->xlpos))) return (WRONG);
+  if (argnext(a)) argoneof (a,opt->words,&(pcm->xlside));
   gaprntf (2,"SET XLPOS values:  Offset = %g  Side = %s\n",pcm->xlpos,pcm->xlside ? "Top" : "Bottom");
   return (0);
 }
 
-static gaint setylpos (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!nextdbl(a,&(pcm->ylpos))) return (WRONG);
+static gaint setylpos (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argdbl(a,&(pcm->ylpos))) return (WRONG);
   pcm->ylpflg = 1;
-  if (next(a)) oneof (a,opt->words,&(pcm->ylside));
+  if (argnext(a)) argoneof (a,opt->words,&(pcm->ylside));
   gaprntf (2,"SET YLPOS values:  Offset = %g  Side = %s\n",pcm->ylpos,pcm->ylside ? "Right" : "Left");
   return (0);
 }
 
 /* axlim, which was vrange */
 
-static gaint setaxlim (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setaxlim (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"auto")) {
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"auto")) {
     pcm->aflag = 0;
     return (0);
   }
-  if (!isdbl(a,&lo) || !nextdbl(a,&hi)) return (WRONG);
+  if (!argisdbl(a,&lo) || !argdbl(a,&hi)) return (WRONG);
   pcm->rmin = lo;
   pcm->rmax = hi;
   pcm->aflag = -1;
@@ -915,10 +827,10 @@ gadouble lo,hi;
   return (0);
 }
 
-static gaint setvrange2 (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setvrange2 (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi;
   (void)opt;
-  if (!nextdbl(a,&lo) || !nextdbl(a,&hi)) return (WRONG);
+  if (!argdbl(a,&lo) || !argdbl(a,&hi)) return (WRONG);
   pcm->rmin2 = lo;
   pcm->rmax2 = hi;
   pcm->aflag2 = -1;
@@ -929,10 +841,10 @@ gadouble lo,hi;
 
 /* ---- contours and shades ---- */
 
-static gaint setcint (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setcint (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble step;
   (void)opt;
-  if (!nextdbl(a,&step)) return (WRONG);
+  if (!argdbl(a,&step)) return (WRONG);
   if (step<=0) {
     gaprnt (0,"SET Error: cint must be greater than 0.0\n");
     return (0);
@@ -942,7 +854,7 @@ gadouble step;
   return (0);
 }
 
-static gaint setclevs (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setclevs (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v[254];
 gaint n,i;
   (void)opt;
@@ -960,7 +872,7 @@ gaint n,i;
   return (0);
 }
 
-static gaint setccols (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setccols (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[255],n;
   (void)opt;
   n = intlist(a,v,255);
@@ -972,7 +884,7 @@ gaint v[255],n;
   return (0);
 }
 
-static gaint setrbcols (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setrbcols (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[255],n=0;
 char *ch=nxtwrd(a->at);
   (void)opt;
@@ -985,16 +897,16 @@ char *ch=nxtwrd(a->at);
   return (0);
 }
 
-static gaint setrbrange (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setrbrange (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi;
   (void)opt;
-  if (!nextdbl(a,&lo) || !nextdbl(a,&hi) || lo>=hi) return (WRONG);
+  if (!argdbl(a,&lo) || !argdbl(a,&hi) || lo>=hi) return (WRONG);
   pcm->rainmn = lo;
   pcm->rainmx = hi;
   return (0);
 }
 
-static gaint setfgvals (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setfgvals (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[96],n,i;
   (void)opt;
   n = intlist(a,v,96);
@@ -1008,52 +920,52 @@ gaint v[96],n,i;
   return (0);
 }
 
-static gaint setblack (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setblack (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (is(a,"off")) {
+  if (!argnext(a)) return (WRONG);
+  if (argis(a,"off")) {
     pcm->blkflg = 0;
     return (0);
   }
-  if (!isdbl(a,&lo) || !nextdbl(a,&hi)) return (WRONG);
+  if (!argisdbl(a,&lo) || !argdbl(a,&hi)) return (WRONG);
   pcm->blkmin = lo;
   pcm->blkmax = hi;
   pcm->blkflg = 1;
   return (0);
 }
 
-static gaint setclskip (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setclskip (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint skip;
 gadouble least;
   (void)opt;
-  if (!nextint(a,&skip) || skip<1) return (WRONG);
-  if (next(a)) {
-    if (!isdbl(a,&least)) return (WRONG);
+  if (!argint(a,&skip) || skip<1) return (WRONG);
+  if (argnext(a)) {
+    if (!argisdbl(a,&least)) return (WRONG);
     gxclmn (least);
   }
   pcm->clskip = skip;
   return (0);
 }
 
-static gaint setccolor (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setccolor (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint color;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (oneof(a,"revrain=-2 rainbow",&color)) {
+  if (!argnext(a)) return (WRONG);
+  if (argoneof(a,"revrain=-2 rainbow",&color)) {
     gaprntf (2,"ccolor = %srainbow \n",color==-2 ? "reverse " : "");
   }
   else {
-    if (!isint(a,&color)) return (WRONG);
+    if (!argisint(a,&color)) return (WRONG);
     gaprntf (2,"ccolor = %i \n",color);
   }
   pcm->ccolor = color;
   return (0);
 }
 
-static gaint setcstyle (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setcstyle (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextint(a,&(pcm->cstyle))) return (WRONG);
+  if (!argint(a,&(pcm->cstyle))) return (WRONG);
   if (pcm->cstyle==0) gaprnt (2,"WARNING: cstyle=0; no lines will be plotted; try using 1 instead\n");
   else gaprntf (2,"cstyle = %i \n",pcm->cstyle);
   return (0);
@@ -1105,20 +1017,20 @@ static const struct {
   {NULL,       0, 0, 0, 0, 0, 0, 0}
 };
 
-static gaint setgxout (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setgxout (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint i;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  for (i=0; outputs[i].name; i++) if (is(a,outputs[i].name)) break;
+  if (!argnext(a)) return (WRONG);
+  for (i=0; outputs[i].name; i++) if (argis(a,outputs[i].name)) break;
   if (outputs[i].name==NULL) return (WRONG);
 #if GEOTIFF!=1
-  if (is(a,"geotiff")) {
+  if (argis(a,"geotiff")) {
     gaprnt (0,"Creating GeoTIFF files is not supported in this build\n");
     return (WRONG);
   }
 #endif
 #if USESHP!=1
-  if (is(a,"shp")) {
+  if (argis(a,"shp")) {
     gaprnt (0,"Creating shapefiles is not supported in this build\n");
     return (WRONG);
   }
@@ -1133,29 +1045,29 @@ gaint i;
   return (0);
 }
 
-static gaint setarrscl (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setarrscl (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble size,value=-999.0;
   (void)opt;
-  if (!nextdbl(a,&size) || (next(a) && !isdbl(a,&value))) return (WRONG);
+  if (!argdbl(a,&size) || (argnext(a) && !argisdbl(a,&value))) return (WRONG);
   pcm->arrsiz = size;
   pcm->arrmag = value;
   pcm->arrflg = 1;
   return (0);
 }
 
-static gaint setstrmopts (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setstrmopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble v;
 gaint type;
   (void)opt;
-  if (!nextint(a,&(pcm->strmden))) return (WRONG);
-  if (next(a)) {
-    if (!isdbl(a,&v)) return (WRONG);
+  if (!argint(a,&(pcm->strmden))) return (WRONG);
+  if (argnext(a)) {
+    if (!argisdbl(a,&v)) return (WRONG);
     if (v>0.001) pcm->strmarrd = v;
-    if (next(a)) {
-      if (!isdbl(a,&v)) return (WRONG);
+    if (argnext(a)) {
+      if (!argisdbl(a,&v)) return (WRONG);
       if (v>=0.0) pcm->strmarrsz = v;
-      if (next(a)) {
-        if (!isint(a,&type)) return (WRONG);
+      if (argnext(a)) {
+        if (!argisint(a,&type)) return (WRONG);
         if (type>0 && type<3) pcm->strmarrt = type;
       }
     }
@@ -1165,18 +1077,18 @@ gaint type;
   return (0);
 }
 
-static gaint setbarbase (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a)) return (WRONG);
-  if (oneof(a,opt->words,&(pcm->barflg))) return (0);
-  if (!isdbl(a,&(pcm->barbase))) return (WRONG);
+static gaint setbarbase (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a)) return (WRONG);
+  if (argoneof(a,opt->words,&(pcm->barflg))) return (0);
+  if (!argisdbl(a,&(pcm->barbase))) return (WRONG);
   pcm->barflg = 1;
   return (0);
 }
 
-static gaint setbargap (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setbargap (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint gap;
   (void)opt;
-  if (!nextint(a,&gap)) return (WRONG);
+  if (!argint(a,&gap)) return (WRONG);
   if (gap<0 || gap>100) {
     gaprnt (0,"SET BARGAP Error: gap must be 0 to 99\n");
     return (1);
@@ -1185,21 +1097,21 @@ gaint gap;
   return (0);
 }
 
-static gaint setmdlopts (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmdlopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint blank=pcm->mdlblnk,dig3=pcm->mdldig3;
   (void)opt;
-  while (next(a)) {
-    if (!oneof(a,"noblank blank",&blank) && !oneof(a,"nodig3 dig3",&dig3)) return (WRONG);
+  while (argnext(a)) {
+    if (!argoneof(a,"noblank blank",&blank) && !argoneof(a,"nodig3 dig3",&dig3)) return (WRONG);
   }
   pcm->mdlblnk = blank;
   pcm->mdldig3 = dig3;
   return (0);
 }
 
-static gaint setdignum (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdignum (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint n;
   (void)opt;
-  if (!nextint(a,&n)) return (WRONG);
+  if (!argint(a,&n)) return (WRONG);
   if (n<0 || n>8) {
     gaprnt (0,"Invalid dignum value:  must be 0 to 8\n");
     return (0);
@@ -1209,28 +1121,28 @@ gaint n;
   return (0);
 }
 
-static gaint setwxcols (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setwxcols (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[5],i;
   (void)opt;
-  for (i=0; i<5; i++) if (!nextint(a,v+i)) return (WRONG);
+  for (i=0; i<5; i++) if (!argint(a,v+i)) return (WRONG);
   memcpy (pcm->wxcols,v,sizeof(v));
   gaprnt (2,"New WXCOLS have been set\n");
   return (0);
 }
 
-static gaint setlfcols (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setlfcols (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint above,below;
   (void)opt;
-  if (!nextint(a,&above) || !nextint(a,&below)) return (WRONG);
+  if (!argint(a,&above) || !argint(a,&below)) return (WRONG);
   pcm->lfc1 = above;
   pcm->lfc2 = below;
   gaprntf (2,"LineFill Colors: Above = %i  Below = %i\n",above,below);
   return (0);
 }
 
-static gaint setshpopts (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setshpopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextint(a,&(pcm->fillpoly))) return (WRONG);
+  if (!argint(a,&(pcm->fillpoly))) return (WRONG);
   if (maybeint(a,&(pcm->marktype),"SET SHPOPTS Error: Invalid mark type\n"))
     maybedbl (a,&(pcm->marksize),"SET SHPOPTS Error: Invalid mark size\n");
   gaprntf (2,"SET SHPOPTS values:  polygon fill color = %i  ",pcm->fillpoly);
@@ -1239,42 +1151,42 @@ static gaint setshpopts (const struct setopt *opt, struct setargs *a, struct gac
   return (0);
 }
 
-static gaint setprnopts (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setprnopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 char *fmt;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  fmt = format(a->com+(a->at-a->cmd),WORDEND);
+  if (!argnext(a)) return (WRONG);
+  fmt = format(argsaid(a),ARGEND);
   if (fmt==NULL) return (WRONG);
   instead (&(pcm->prstr),fmt);
   if (!moreints(a,&(pcm->prlnum),&(pcm->prbnum),END)) return (WRONG);
-  if (next(a)) pcm->prudef = (*(a->at)=='u');
+  if (argnext(a)) pcm->prudef = (*(a->at)=='u');
   return (0);
 }
 
 
 /* ---- widgets ---- */
 
-static gaint setrband (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setrband (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint number,button=-1,kind;
 gadouble v[4];
   (void)opt; (void)pcm;
-  if (!nextint(a,&number) || !next(a)) return (WRONG);
+  if (!argint(a,&number) || !argnext(a)) return (WRONG);
   if (*(a->at)=='m' && *(a->at+1)=='b') {
-    if (intprs(a->at+2,&button)==NULL || !next(a)) return (WRONG);
+    if (intprs(a->at+2,&button)==NULL || !argnext(a)) return (WRONG);
     if (button>3) button = 3;
   }
-  if (!oneof(a,"box=1 line",&kind) || !fourdbls(a,v)) return (WRONG);
+  if (!argoneof(a,"box=1 line",&kind) || !fourdbls(a,v)) return (WRONG);
   dsubs->gxdrbb (number,kind,v[0],v[1],v[2],v[3],button);
   return (0);
 }
 
 /* A color that is not given is that of the same part of the button before */
 
-static gaint setbutton (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setbutton (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v,n;
   (void)opt;
-  for (n=0; n<9 && next(a); n++) {
-    if (!isint(a,&v)) return (WRONG);
+  for (n=0; n<9 && argnext(a); n++) {
+    if (!argisint(a,&v)) return (WRONG);
     switch (n) {
       case 0: pcm->btnfc = pcm->btnftc = v; break;
       case 1: pcm->btnbc = pcm->btnbtc = v; break;
@@ -1293,7 +1205,7 @@ gaint v,n;
   return (0);
 }
 
-static gaint setdropmenu (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdropmenu (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint v[15],n;
   (void)opt;
   n = intlist(a,v,15);
@@ -1302,7 +1214,7 @@ gaint v[15],n;
   return (0);
 }
 
-static gaint setdialog (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdialog (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint *to[5],n;
   (void)opt;
   to[0] = &(pcm->dlgpc);
@@ -1310,11 +1222,11 @@ gaint *to[5],n;
   to[2] = &(pcm->dlgbc);
   to[3] = &(pcm->dlgoc);
   to[4] = &(pcm->dlgth);
-  for (n=0; n<5 && next(a); n++) if (!isint(a,to[n])) return (WRONG);
+  for (n=0; n<5 && argnext(a); n++) if (!argisint(a,to[n])) return (WRONG);
   if (n==0) return (WRONG);
   if (n==5) {
-    if (!next(a)) pcm->dlgnu = 0;
-    else if (is(a,"n") || is(a,"numeric")) pcm->dlgnu = 1;
+    if (!argnext(a)) pcm->dlgnu = 0;
+    else if (argis(a,"n") || argis(a,"numeric")) pcm->dlgnu = 1;
   }
   gaprntf (2,"SET DIALOG values:  Pc, Fc, Bc, Oc = %i %i %i %i ",pcm->dlgpc,pcm->dlgfc,pcm->dlgbc,pcm->dlgoc);
   gaprntf (2,pcm->dlgnu ? "Thick = %i Args = numeric\n " : "Thick = %i\n",pcm->dlgth);
@@ -1324,13 +1236,13 @@ gaint *to[5],n;
 
 /* ---- files that are written ---- */
 
-static gaint setwritegds (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setwritegds (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gawgds *wgds=pcm->wgds;
 char *options=NULL,*name;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  if (*(a->at)=='-' && (options=word(a))==NULL) return (WRONG);
-  name = next(a) ? word(a) : NULL;
+  if (!argnext(a)) return (WRONG);
+  if (*(a->at)=='-' && (options=argword(a))==NULL) return (WRONG);
+  name = argnext(a) ? argword(a) : NULL;
   if (name==NULL) {
     if (options) gree(options,"settext");
     return (WRONG);
@@ -1345,13 +1257,13 @@ char *options=NULL,*name;
 
 /* The exact fwrite, for the scaling of grids with a high resolution */
 
-static gaint setfwex (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setfwex (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt; (void)a;
   pcm->fwexflg = 1;
   return (0);
 }
 
-static gaint setfwrite (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setfwrite (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint order=pcm->fwenflg,form=pcm->fwsqflg,append=pcm->fwappend,exact;
 char *name;
   (void)opt;
@@ -1360,11 +1272,11 @@ char *name;
     gaprnt (0,"Use DISABLE FWRITE command to close file\n");
     return (0);
   }
-  if (!next(a)) return (WRONG);
-  while (oneof(a,"-le -be",&order) || oneof(a,"-st -sq",&form) || oneof(a,"-cl -ap",&append) || oneof(a,"-ex",&exact)) {
-    if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  while (argoneof(a,"-le -be",&order) || argoneof(a,"-st -sq",&form) || argoneof(a,"-cl -ap",&append) || argoneof(a,"-ex",&exact)) {
+    if (!argnext(a)) return (WRONG);
   }
-  name = word(a);
+  name = argword(a);
   if (name==NULL) return (WRONG);
   pcm->fwenflg = order;
   pcm->fwsqflg = form;
@@ -1376,18 +1288,18 @@ char *name;
   return (0);
 }
 
-static gaint setshp (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setshp (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 #if USESHP==1
 static const char *kinds[] = {"point","line","polygon"};
 gaint type=pcm->shptype,len=pcm->dblen,prec=pcm->dbprec;
 char *name;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  while (oneof(a,"-pt=1 -point=1 -ln=2 -line=2 -poly=3",&type) || is(a,"-fmt")) {
-    if (is(a,"-fmt") && (!nextint(a,&len) || !nextint(a,&prec))) return (WRONG);
-    if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  while (argoneof(a,"-pt=1 -point=1 -ln=2 -line=2 -poly=3",&type) || argis(a,"-fmt")) {
+    if (argis(a,"-fmt") && (!argint(a,&len) || !argint(a,&prec))) return (WRONG);
+    if (!argnext(a)) return (WRONG);
   }
-  name = word(a);
+  name = argword(a);
   if (name==NULL) return (WRONG);
   pcm->shptype = type;
   pcm->dblen = len;
@@ -1404,13 +1316,13 @@ char *name;
 #endif
 }
 
-static gaint setkml (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setkml (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint kind=1;                                      /* 1: an image, 2: contour lines, 3: polygons */
 char *name,*image=NULL;
 size_t len;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  while (oneof(a,"-img=1 -image=1 -ln=2 -line=2 -poly=3",&kind)) if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  while (argoneof(a,"-img=1 -image=1 -ln=2 -line=2 -poly=3",&kind)) if (!argnext(a)) return (WRONG);
 #if GEOTIFF!=1
   if (kind==1) {
     gaprnt (0,"Error: Creating TIFF images for KML output is not supported in this build.\n");
@@ -1447,13 +1359,13 @@ size_t len;
   return (0);
 }
 
-static gaint setgeotiff (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setgeotiff (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 #if GEOTIFF==1
 gaint kind=1;                                      /* 1: 4 bytes, 2: 8 bytes for each value */
 char *name;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  while (oneof(a,"-flt=1 -dbl=2",&kind)) if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  while (argoneof(a,"-flt=1 -dbl=2",&kind)) if (!argnext(a)) return (WRONG);
   name = filename(a,".tif");
   if (name==NULL) return (WRONG);
   pcm->gtifflg = kind;
@@ -1468,7 +1380,7 @@ char *name;
 #endif
 }
 
-static gaint setsdfwrite (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setsdfwrite (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 static const char *dims[] = {"the same number of dimensions as the defined variable",
   "3 dimensions: lon, lat, and lev","3 dimensions: lon, lat, and time","4 dimensions: lon, lat, lev, and time",
   "4 dimensions: lon, lat, time, and ens","5 dimensions: lon, lat, lev, time, and ens"};
@@ -1478,11 +1390,11 @@ gaint pad=0,times=0,members=0,record;              /* these begin anew with each
 gaint prec=pcm->sdfprec,type=pcm->sdfwtype,zip=pcm->sdfzip,chunk=pcm->sdfchunk;
 char *name;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  while (oneof(a,"-3dz=1 -3dt=2 -4d=3 -4de=4 -5d=5",&pad) || oneof(a,"-dbl=8 -flt=4",&prec) ||
-         oneof(a,"-nc3=1 -nc4=2",&type) || oneof(a,"-rt=1",&times) || oneof(a,"-re=2",&members) ||
-         oneof(a,"-zip=1",&zip) || oneof(a,"-chunk=1",&chunk)) {
-    if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
+  while (argoneof(a,"-3dz=1 -3dt=2 -4d=3 -4de=4 -5d=5",&pad) || argoneof(a,"-dbl=8 -flt=4",&prec) ||
+         argoneof(a,"-nc3=1 -nc4=2",&type) || argoneof(a,"-rt=1",&times) || argoneof(a,"-re=2",&members) ||
+         argoneof(a,"-zip=1",&zip) || argoneof(a,"-chunk=1",&chunk)) {
+    if (!argnext(a)) return (WRONG);
   }
   record = times+members;
 #if HAVENETCDF4 != 1
@@ -1510,7 +1422,7 @@ char *name;
     type = 2;
     chunk = 1;
   }
-  name = word(a);
+  name = argword(a);
   if (name==NULL) return (WRONG);
   pcm->sdfwpad = pad;
   pcm->sdfrecdim = record;
@@ -1528,11 +1440,11 @@ char *name;
 
 /* Both take the rest of the command as it was given */
 
-static gaint setsdfattr (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setsdfattr (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gaattr *attr,**last;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  attr = parseattr(a->com+(a->at-a->cmd));
+  if (!argnext(a)) return (WRONG);
+  attr = parseattr(argsaid(a));
   if (attr==NULL) return (WRONG);
   for (last=&(pcm->attr); *last; last=&((*last)->next));
   *last = attr;
@@ -1540,11 +1452,11 @@ struct gaattr *attr,**last;
 }
 
 #if USESHP==1
-static gaint setshpattr (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setshpattr (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct dbfld *field,**last;
   (void)opt;
-  if (!next(a)) return (WRONG);
-  field = parsedbfld(a->com+(a->at-a->cmd));
+  if (!argnext(a)) return (WRONG);
+  field = parsedbfld(argsaid(a));
   if (field==NULL) return (WRONG);
   for (last=&(pcm->dbfld); *last; last=&((*last)->next));
   *last = field;
@@ -1553,9 +1465,9 @@ struct dbfld *field,**last;
 #endif
 
 #if HAVENETCDF4 == 1
-static gaint setchunksize (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setchunksize (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
   (void)opt;
-  if (!nextint(a,&(pcm->xchunk))) return (WRONG);
+  if (!argint(a,&(pcm->xchunk))) return (WRONG);
   return (moreints(a,&(pcm->ychunk),&(pcm->zchunk),&(pcm->tchunk),&(pcm->echunk),END) ? 0 : WRONG);
 }
 #endif
@@ -1563,10 +1475,10 @@ static gaint setchunksize (const struct setopt *opt, struct setargs *a, struct g
 
 /* ---- files that are read ---- */
 
-static gaint setcachefactor (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setcachefactor (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint factor;
   (void)opt;
-  if (!nextint(a,&factor)) return (WRONG);
+  if (!argint(a,&factor)) return (WRONG);
   pcm->cachesf = (long)factor;
   setcachesf (pcm->cachesf);                       /* in gaio.c */
   gaprntf (2,"Global cache scale factor is %ld\n",pcm->cachesf);
@@ -1582,12 +1494,12 @@ struct gafile *pfi=pcm->pfi1;
   return (pfi);
 }
 
-static gaint setdfile (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setdfile (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 gaint number;
   (void)opt;
   if (pcm->pfid==NULL) return (NOFILE);
-  if (!nextint(a,&number)) return (WRONG);
+  if (!argint(a,&number)) return (WRONG);
   pfi = openfile(pcm,number);
   if (pfi==NULL) {
     gaprntf (0,"SET DFILE error:  file %i not open\n",number);
@@ -1599,10 +1511,10 @@ gaint number;
   return (0);
 }
 
-static gaint setmisswarn (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setmisswarn (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 gaint on,number;
-  if (!next(a) || !oneof(a,opt->words,&on) || !nextint(a,&number)) return (WRONG);
+  if (!argnext(a) || !argoneof(a,opt->words,&on) || !argint(a,&number)) return (WRONG);
   if (pcm->pfid==NULL) {
     gaprnt (0,"SET MISSWARN error:  no open files\n");
     return (1);
@@ -1619,14 +1531,14 @@ gaint on,number;
 /* The value that is printed or written for what is missing.  A mistake is only
    warned of. */
 
-static gaint setundef (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setundef (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 gaint number;
   (void)opt;
-  if (!next(a)) gaprnt (2,"Warning: SET UNDEF argument is missing; output undef value is unchanged.\n");
-  else if (is(a,"file")) {
-    if (!next(a)) gaprnt (2,"Warning: SET UNDEF FILE argument is missing; output undef value is unchanged.\n");
-    else if (!isint(a,&number))
+  if (!argnext(a)) gaprnt (2,"Warning: SET UNDEF argument is missing; output undef value is unchanged.\n");
+  else if (argis(a,"file")) {
+    if (!argnext(a)) gaprnt (2,"Warning: SET UNDEF FILE argument is missing; output undef value is unchanged.\n");
+    else if (!argisint(a,&number))
       gaprnt (2,"Warning: SET UNDEF FILE argument is invalid; output undef value is unchanged.\n");
     else if ((pfi=openfile(pcm,number))==NULL)
       gaprntf (2,"Warning: SET UNDEF FILE -- file %d not open, output undef value is unchanged.\n",number);
@@ -1635,7 +1547,7 @@ gaint number;
       gaprntf (2,"Output undef value copied from file %d : %s \n",number,pfi->dnam);
     }
   }
-  else if (is(a,"dfile")) {
+  else if (argis(a,"dfile")) {
     pfi = openfile(pcm,pcm->dfnum);
     if (pfi==NULL) {
       gaprntf (2,"Warning: SET UNDEF DFILE -- default file %i not open, output undef value is unchanged\n",pcm->dfnum);
@@ -1644,7 +1556,7 @@ gaint number;
       gaprntf (2,"Output undef value copied from default file %d : %s \n",pcm->dfnum,pfi->dnam);
     }
   }
-  else if (!isdbl(a,&(pcm->undef)))
+  else if (!argisdbl(a,&(pcm->undef)))
     gaprnt (2,"Warning: SET UNDEF argument is invalid, output undef value is unchanged\n");
   gaprntf (2,"Output undef value is set to %12f \n",pcm->undef);
   return (0);
@@ -1755,11 +1667,11 @@ static gaint gasetdimvalue (char *cmd, struct gafile *pfi, gaint axis,
 /* One value or two for a dimension.  Returns how many, one if they are the
    same, or 0 if they are not right. */
 
-static gaint range (struct setargs *a, struct gacmn *pcm, gaint dim, gaint world, gadouble *v1, gadouble *v2) {
+static gaint range (struct gaargs *a, struct gacmn *pcm, gaint dim, gaint world, gadouble *v1, gadouble *v2) {
   if (gasetdimvalue(a->at,pcm->pfid,dim,world,v1)) return (0);
   *v2 = *v1;
-  if (!next(a)) return (1);
-  if (gasetdimvalue(a->at,pcm->pfid,dim,world,v2) || next(a)) return (0);
+  if (!argnext(a)) return (1);
+  if (gasetdimvalue(a->at,pcm->pfid,dim,world,v2) || argnext(a)) return (0);
   if (dim==4) return (*v1==*v2 ? 1 : 2);
   return (dequal(*v1,*v2,1.0e-8)==0 ? 1 : 2);
 }
@@ -1773,12 +1685,12 @@ static const char *worlds[] = {"LON","LAT","LEV"};
 
 /* x, y, z, t, and e: in grid coordinates */
 
-static gaint setindex (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setindex (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi=pcm->pfid;
 gaint dim=(gaint)opt->field,n;
 gadouble v1,v2;
 
-  if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
   if (pfi==NULL) return (NOFILE);
   n = range(a,pcm,dim,0,&v1,&v2);
   if (n==0) return (WRONG);
@@ -1823,12 +1735,12 @@ gadouble v1,v2;
 
 /* lon, lat, and lev: in world coordinates */
 
-static gaint setworld (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setworld (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi=pcm->pfid;
 gaint dim=(gaint)opt->field,n;
 gadouble v1,v2;
 
-  if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
   if (pfi==NULL) return (NOFILE);
   n = range(a,pcm,dim,1,&v1,&v2);
   if (n==0) return (WRONG);
@@ -1843,14 +1755,14 @@ gadouble v1,v2;
   return (0);
 }
 
-static gaint settime (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint settime (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi=pcm->pfid;
 struct dt now=pcm->tmin,t1,t2;
 gaint n=1;
   (void)opt;
   if (pfi==NULL) return (NOFILE);
-  if (!next(a) || adtprs(a->at,&now,&t1)==NULL) return (WRONG);
-  if (next(a)) {
+  if (!argnext(a) || adtprs(a->at,&now,&t1)==NULL) return (WRONG);
+  if (argnext(a)) {
     n = 2;
     if (adtprs(a->at,&now,&t2)==NULL) return (WRONG);
   }
@@ -1865,13 +1777,13 @@ gaint n=1;
   return (0);
 }
 
-static gaint setens (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setens (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint first,last;
   (void)opt;
   if (pcm->pfid==NULL) return (NOFILE);
-  if (!next(a)) return (WRONG);
+  if (!argnext(a)) return (WRONG);
   first = last = gaensnamed(pcm->pfid,gakeepword(a->at));
-  if (next(a)) last = gaensnamed(pcm->pfid,gakeepword(a->at));
+  if (argnext(a)) last = gaensnamed(pcm->pfid,gakeepword(a->at));
   if (first<0 || last<0) return (WRONG);
   pcm->vdim[4] = (first!=last);
   pcm->dmin[4] = first+1;
@@ -1880,16 +1792,16 @@ gaint first,last;
   return (0);
 }
 
-static gaint setlooping (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
-  if (!next(a) || !oneof(a,opt->words,&(pcm->loopflg))) return (WRONG);
+static gaint setlooping (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+  if (!argnext(a) || !argoneof(a,opt->words,&(pcm->loopflg))) return (WRONG);
   gaprnt (2,pcm->loopflg ? "Looping is on \n" : "Looping is off \n");
   return (0);
 }
 
-static gaint setloopincr (const struct setopt *opt, struct setargs *a, struct gacmn *pcm) {
+static gaint setloopincr (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gaint step;
   (void)opt;
-  if (!next(a) || gaposint(a->at,&step)) return (WRONG);
+  if (!argnext(a) || gaposint(a->at,&step)) return (WRONG);
   pcm->loopincr = step;
   gaprntf (2,"Loop increment set to %i\n",step);
   return (0);
@@ -2043,7 +1955,7 @@ static const struct setopt options[] = {
 /* Handle set command */
 
 gaint gaset (char *cmd, char *com, struct gacmn *pcm) {
-struct setargs args;
+struct gaargs args;
 const struct setopt *opt;
 const char *ch;
 gaint rc;
@@ -2054,11 +1966,11 @@ gaint rc;
   args.cmd = cmd;
   args.com = com;
   args.at = cmd;
-  if (!next(&args)) {
+  if (!argnext(&args)) {
     gaprnt (0,"SET error:  missing operand\n");
     return (1);
   }
-  for (opt=options; opt->name; opt++) if (is(&args,opt->name)) break;
+  for (opt=options; opt->name; opt++) if (argis(&args,opt->name)) break;
   if (opt->name==NULL) {
     gaprnt (0,"SET error: Invalid operand\n");
     gaprntf (0,"  Operand = %s\n",args.at);

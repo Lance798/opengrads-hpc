@@ -897,7 +897,6 @@ void setupba(struct gaupb *);
     cleanup: Clean up an input record
     gaprnt: Process output messages
     gaprntf: The same, written as printf does (in gautil.c)
-    prntgaattr: Print out a descriptor attribute 
     gagsdo: Execute command for a script
     getpst: Allocate and initialize a gastat block              */
 
@@ -945,7 +944,6 @@ void gaprntf (gaint, const char *, ...);
 #endif
 void gaopnote (const char *);
 void gaopnotes (struct gafile *);
-gaint prntgaattr (struct gafile *, const char *, gaint, gaint);
 
 /* Functions in GAUTIL.C: progress of long calculations */
 
@@ -1350,6 +1348,23 @@ const char *e2ens (struct gafile *, gadouble );
 char *intprs (char *, gaint *);
 char *longprs (char *, long *);
 char *getdbl (char *, gadouble *);
+
+/* The arguments of a command, which are read one after the other */
+#define ARGEND " \t\r\n"
+struct gaargs {
+  char *cmd,*com;                  /* the command in small letters, and as it was given */
+  char *at;                        /* the word in cmd that is looked at */
+};
+gaint argnext (struct gaargs *);
+gaint argis (const struct gaargs *, const char *);
+gaint argisint (const struct gaargs *, gaint *);
+gaint argisdbl (const struct gaargs *, gadouble *);
+gaint argint (struct gaargs *, gaint *);
+gaint argdbl (struct gaargs *, gadouble *);
+gaint argoneof (const struct gaargs *, const char *, gaint *);
+char *argsaid (const struct gaargs *);
+char *argtext (const struct gaargs *, const char *, size_t);
+char *argword (const struct gaargs *);
 char *getflt (char *, gafloat *);
 char *dimprs (char *, struct gastat *, struct gafile *, gaint *, gadouble *, gaint, gaint *);
 void lowcas (char *);

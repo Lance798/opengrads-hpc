@@ -107,8 +107,9 @@ grads main loop (grads.c)
 | File | Main responsibility | Likely modification reason |
 |---|---|---|
 | `cola/src/grads.c` | Process startup, command-line options, plug-in table parsing, main loop | New top-level option or startup configuration only. |
-| `cola/src/gauser.c` | User command parser, open/close/reinit, display evaluation, queries, output commands | Owns `bpopen` dispatch and shared backend cleanup hooks. Keep parsing thin. |
+| `cola/src/gauser.c` | User command parser, open/close/reinit, display evaluation, output commands | Owns `bpopen` dispatch and shared backend cleanup hooks. Keep parsing thin. |
 | `cola/src/gaset.c` | The `set` command: a table of its options, and a function for each that is more than a number or one of several words | A new option needs a line in the table and one in `gahelp.c`. Read all arguments first, then set. |
+| `cola/src/gaquery.c` | The `query` command: a table of its questions, and a function that answers each | A new question needs a line in the table and one in `gahelp.c`. |
 | `cola/src/gapict.c` | The record of commands behind the picture, `q commands`, `gxprint name.gs` | A new `set` option that acts outside `struct gacmn`, or that a flag switches, needs an entry in its table `opts`. |
 | `cola/src/gaddes.c` | `.ctl` descriptor parser and `gafile` population | Parses explicit `dtype bp5`/`dtype adios2` descriptors and native BP array-dimension mappings. |
 | `cola/src/gaadios.c` | ADIOS2 BP5 metadata discovery, backend lifetime, and typed row and bulk X/Y reads | Extend BP5 attributes, selections, supported array kinds, or diagnostics. |
