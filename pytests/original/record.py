@@ -66,6 +66,7 @@ DIFFERENT = [
     ('pictures', r'set z 1 5 .*d t-h', '', 'a variable without levels has its value at every level here'),
     ('pictures', r'set gxout model ', '', 'symbols with fewer than nine variables come from whatever is in memory in the original'),
     ('texts', r'(> |; )q gxout$', '^General = (Stat|Print)', 'the general type is what set gxout made it, here'),
+    ('texts', r'> set (axlim|rband|strmden|warn)( ;|$| $)', '', 'a mistake is said to be in the option that was given, here (1.0.19)'),
     ('texts', r'> set loopincr', '^SET error: Invalid operand', 'a command of this program'),
     ('texts', r'> set t a\b', '', 'what may be given instead is said here'),
     ('texts', r'> d u\(lev=850$', 'operator, found', 'the message tells what is missing here'),

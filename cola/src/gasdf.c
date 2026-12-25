@@ -538,6 +538,17 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
 
 
 
+/* The next number of an attribute that has them with commas in between.  Returns
+   where to go on, or NULL if there is none. */
+
+static char *attnum (char *pos, gaint *val) {
+  while (*pos==' ') pos++;
+  pos = intprs(pos,val);
+  if (pos==NULL) return (NULL);
+  while (*pos==' ') pos++;
+  return (*pos==',' ? pos+1 : pos);
+}
+
 /* Retrieves self-describing file metadata and fills in the gafile structure. */
 
 gaint gadsdf(struct gafile *pfi, GASDFPARMS parms) {
@@ -1496,14 +1507,20 @@ utUnit timeunit ;
 	  ens->length = pfi->dnum[3];     /* default to length of time axis */
 	} else {
 	  /* get the ensemble length */
-	  pos1 = intprs(pos1,&ens->length);
-	  pos1++;  /* advance past the comma */
+	  pos1 = attnum(pos1,&ens->length);
+	  if (pos1==NULL) {
+	    gaprntf (0,"gadsdf: grads_length has no number for ensemble member %d\n",i);
+	    return Failure;
+	  }
 	}
 	if (notinit) {
 	  ens->gt = 1;                     /* default to start of time axis */
 	} else {
-	  pos2 = intprs(pos2,&ens->gt);
-	  pos2++;  /* advance past the comma */
+	  pos2 = attnum(pos2,&ens->gt);
+	  if (pos2==NULL) {
+	    gaprntf (0,"gadsdf: grads_tinit has no number for ensemble member %d\n",i);
+	    return Failure;
+	  }
 	}
 	/* populate the tinit structure for each ensemble */
 	gr2t(pfi->grvals[TINDEX],(gadouble)ens->gt,&ens->tinit);

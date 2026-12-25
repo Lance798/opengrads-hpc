@@ -105,7 +105,6 @@ struct picent {
 
 struct piclist { struct picent **e; gaint n,max; };
 
-static char pout[1256];                /* messages */
 extern struct gamfcmn mfcmn;            /* the calendar */
 static struct piclist all;             /* everything kept, in order */
 static struct piclist live;            /* settings in effect, and displays that left

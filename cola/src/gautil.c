@@ -36,8 +36,6 @@
 
 struct gamfcmn mfcmn;
 
-static char pout[1256];   /* Build Error msgs here */
-
 /* A complete positive decimal integer, with checked accumulation. */
 gaint gaposint (const char *str, gaint *value) {
   gaint n=0, digit, seen=0;
@@ -291,7 +289,10 @@ gadouble val,*moincr,*mnincr,rdiff;
   }
 }
 
-/* Convert from a t grid coordinate to an absolute time.           */
+/* Convert from a t grid coordinate to an absolute time.  No time is farther
+   away than a whole number of minutes, or months, can tell.       */
+
+#define FARTHEST (INT_MAX-100.0)
 
 void gr2t (gadouble *vals, gadouble gr, struct dt *dtim) {
 struct dt stim;
@@ -316,7 +317,7 @@ gadouble v;
 
   /* Do conversion if increment is in minutes.                       */
   if (*mnincr>0.1) {
-    v = *mnincr * (gr-1.0);
+    v = fmax(fmin(*mnincr * (gr-1.0),FARTHEST),-FARTHEST);
     if (v>0.0) v = v + 0.5;   /* round */
     else v = v - 0.5;
     dtim->mn = (gaint)v;
@@ -333,7 +334,7 @@ gadouble v;
      JMA There is a bug here, and some precision decisions that need attention */
 
   } else {
-    v = *moincr * (gr-1.0);
+    v = fmax(fmin(*moincr * (gr-1.0),FARTHEST),-FARTHEST);
     if (v<0.0) dtim->mo = (gaint)(v-0.9999); /* round (sort of)       */
     else dtim->mo = (gaint)(v+0.0001);
     v = v - (gadouble)dtim->mo;                /* Get fractional month  */
@@ -365,7 +366,8 @@ gadouble v;
    if time2 is earlier than time1, the result is negative.           */
 
 gaint timdif (struct dt *dtim1, struct dt *dtim2, gaint flag) {
-gaint min1,min2,mon1,mon2,yr;
+int64_t min1,min2;
+gaint mon1,mon2,yr;
 struct dt *temp;
 gaint swap,mo1,mo2;
 
@@ -410,8 +412,9 @@ gaint swap,mo1,mo2;
     } else {
       min2 = min2+mnacum[mo2]+(dtim2->dy*1440L)+(dtim2->hr*60L)+dtim2->mn;
     }
-    if (swap) return (min1-min2);
-    else return (min2-min1);
+    min2 -= min1;
+    if (min2>INT_MAX) min2 = INT_MAX;   /* they are more than 4000 years apart */
+    return ((gaint)(swap ? -min2 : min2));
   }
 }
 
@@ -450,6 +453,19 @@ gaint i,y;
 static char *mons[12] = {"jan","feb","mar","apr","may","jun",
 			 "jul","aug","sep","oct","nov","dec"};
 
+/* A number in a date, a time, or an increment of time.  Returns NULL, after a
+   message, if it is too big. */
+
+static char *dtnum (char *ch, gaint *val, const char *what) {
+char *end=intprs(ch,val);
+  if (end==NULL || *val>999999) {
+    gaprntf (0,"Syntax Error:  Invalid Date/Time %s.\n",what);
+    gaprntf (0,"  %.*s -- too large\n",(gaint)strspn(ch,"0123456789"),ch);
+    return (NULL);
+  }
+  return (end);
+}
+
 /* Parse an absolute date/time value.  Format is:
 
    12:00z 1jan 1989 (jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec)
@@ -471,7 +487,7 @@ char monam[5];
 
   if (*ch>='0' && *ch<='9') {
   flag = 0;
-    ch = intprs (ch,&val);
+    if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
     if (*ch == ':' || tolower(*ch) == 'z') {
       if (val>23) {
         gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
@@ -482,7 +498,7 @@ char monam[5];
       if (*ch == ':') {
         ch++;
         if (*ch>='0' && *ch<='9') {
-          ch = intprs (ch,&val);
+          if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
           if (val>59) {
             gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
             gaprntf (0,"  Minute = %i -- greater than 59\n",val);
@@ -495,8 +511,8 @@ char monam[5];
           }
           dtim->mn = val;
           ch++;
-          if (*ch>='0' && *ch<='9') ch = intprs (ch,&val);
-          else val = def->dy;
+          if (*ch<'0' || *ch>'9') val = def->dy;
+          else if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
         } else {
           gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
           gaprnt (0,"  Missing minute value \n");
@@ -504,17 +520,15 @@ char monam[5];
         }
       } else {
         ch++;
-        if (*ch>='0' && *ch<='9') ch = intprs (ch,&val);
-        else val = def->dy;
+        if (*ch<'0' || *ch>'9') val = def->dy;
+        else if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
       }
     } else flag = 2;
     dtim->dy = val;
   } else flag = 1;
 
-  monam[0] = tolower(*ch);
-  monam[1] = tolower(*(ch+1));
-  monam[2] = tolower(*(ch+2));
-  monam[3] = '\0';
+  for (i=0; i<3 && *(ch+i); i++) monam[i] = tolower((unsigned char)*(ch+i));
+  monam[i] = '\0';
 
   i = 0;
   while (i<12 && !cmpwrd(monam,mons[i]) ) i++;
@@ -539,12 +553,8 @@ char monam[5];
     /* parse year */
     if (*ch>='0' && *ch<='9') {
       /* use fullyear only if year 1 = 0001*/
-      if(*(ch+2)>='0' && *(ch+2)<='9') {
-	mfcmn.fullyear=1;   /* 4-digit year */
-      } else {
-	mfcmn.fullyear=0;   /* 2-digit year */
-      }
-      ch = intprs (ch,&val);
+      mfcmn.fullyear = (strspn(ch,"0123456789")>2);
+      if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
     } else {
       val = def->yr;
     }
@@ -594,7 +604,7 @@ char id[3];
 
   while (*ch>='0' && *ch<='9') {
     flag = 0;
-    ch = intprs(ch,&val);
+    if ((ch=dtnum(ch,&val,"offset"))==NULL) return (NULL);
     id[0] = *ch; id[1] = *(ch+1); id[2] = '\0';
     if (cmpwrd("yr",id)) dtim->yr = val;
     else if (cmpwrd("mo",id)) dtim->mo = val;

@@ -17,7 +17,6 @@
 #include "grads.h"
 #include "gaomp.h"
 
-static char pout[1256];     /* Build error msgs here */
 static gaint pass=0;  /* Internal pass number */
 
 /* Debugging routine to print the current stack */

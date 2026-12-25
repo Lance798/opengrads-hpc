@@ -3001,8 +3001,11 @@
 > set axlim auto
  nothing
 > set axlim
- SET error: Missing or invalid arguments for VRANGE option
- SET error: Missing or invalid arguments for VRANGE option
+! a mistake is said to be in the option that was given, here (1.0.19)
+-SET error: Missing or invalid arguments for VRANGE option
+-SET error: Missing or invalid arguments for VRANGE option
++SET error: Missing or invalid arguments for AXLIM option
++SET error: Missing or invalid arguments for AXLIM option
 > set background 1
  background = 1
 > set background
@@ -3439,8 +3442,11 @@
 > set rband 1 box 1 1 2 2
  nothing
 > set rband
- SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
- SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
+! a mistake is said to be in the option that was given, here (1.0.19)
+-SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
+-SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
++SET error: Missing or invalid arguments for RBAND option
++SET error: Missing or invalid arguments for RBAND option
 > set rbcols 2 3 4
  Number of rainbow colors = 3
 > set rbcols auto
@@ -3498,8 +3504,11 @@
 > set strmden 5
  Streamline options set to: Density 5 Spacing 0.4 Size 0.05 Type 1
 > set strmden
- SET error: Missing or invalid arguments for STRMOPTS option
- SET error: Missing or invalid arguments for STRMOPTS option
+! a mistake is said to be in the option that was given, here (1.0.19)
+-SET error: Missing or invalid arguments for STRMOPTS option
+-SET error: Missing or invalid arguments for STRMOPTS option
++SET error: Missing or invalid arguments for STRMDEN option
++SET error: Missing or invalid arguments for STRMDEN option
 > set strsiz 0.1
  SET STRSIZ values: hsize = 0.1 vsize = 0.1
 > set strsiz 0.1 0.2
@@ -3589,8 +3598,11 @@
 > set warn on
  nothing
 > set warn
- SET error: Missing or invalid arguments for STNPRINT option
- SET error: Missing or invalid arguments for STNPRINT option
+! a mistake is said to be in the option that was given, here (1.0.19)
+-SET error: Missing or invalid arguments for STNPRINT option
+-SET error: Missing or invalid arguments for STNPRINT option
++SET error: Missing or invalid arguments for WARN option
++SET error: Missing or invalid arguments for WARN option
 > set wxcols 1 2 3 4 5 6
  New WXCOLS have been set
 > set wxcols
@@ -3929,87 +3941,46 @@
  2D Graphic, 2 expr = Vector
  Station data = 6
 > set gxout nosuch ; q gxout
-! the general type is what set gxout made it, here
--SET error: Missing or invalid arguments for GXOUT option
--SET error: Missing or invalid arguments for GXOUT option
--General = Stat
--1D Graphic, 1 expr = Line
--1D Graphic, 2 expr = Vector
--2D Graphic, 1 expr = Grfill
--2D Graphic, 2 expr = Vector
--Station data = 6
-+SET error: Missing or invalid arguments for GXOUT option
-+SET error: Missing or invalid arguments for GXOUT option
-+General = Display
-+1D Graphic, 1 expr = Line
-+1D Graphic, 2 expr = Vector
-+2D Graphic, 1 expr = Grfill
-+2D Graphic, 2 expr = Vector
-+Station data = 6
+ SET error: Missing or invalid arguments for GXOUT option
+ SET error: Missing or invalid arguments for GXOUT option
+ General = Stat
+ 1D Graphic, 1 expr = Line
+ 1D Graphic, 2 expr = Vector
+ 2D Graphic, 1 expr = Grfill
+ 2D Graphic, 2 expr = Vector
+ Station data = 6
 > set gxout ; q gxout
-! the general type is what set gxout made it, here
--SET error: Missing or invalid arguments for GXOUT option
--SET error: Missing or invalid arguments for GXOUT option
--General = Stat
--1D Graphic, 1 expr = Line
--1D Graphic, 2 expr = Vector
--2D Graphic, 1 expr = Grfill
--2D Graphic, 2 expr = Vector
--Station data = 6
-+SET error: Missing or invalid arguments for GXOUT option
-+SET error: Missing or invalid arguments for GXOUT option
-+General = Display
-+1D Graphic, 1 expr = Line
-+1D Graphic, 2 expr = Vector
-+2D Graphic, 1 expr = Grfill
-+2D Graphic, 2 expr = Vector
-+Station data = 6
+ SET error: Missing or invalid arguments for GXOUT option
+ SET error: Missing or invalid arguments for GXOUT option
+ General = Stat
+ 1D Graphic, 1 expr = Line
+ 1D Graphic, 2 expr = Vector
+ 2D Graphic, 1 expr = Grfill
+ 2D Graphic, 2 expr = Vector
+ Station data = 6
 > set stat on ; q gxout
-! the general type is what set gxout made it, here
--General = Stat
--1D Graphic, 1 expr = Line
--1D Graphic, 2 expr = Vector
--2D Graphic, 1 expr = Grfill
--2D Graphic, 2 expr = Vector
--Station data = 6
-+General = Display
-+1D Graphic, 1 expr = Line
-+1D Graphic, 2 expr = Vector
-+2D Graphic, 1 expr = Grfill
-+2D Graphic, 2 expr = Vector
-+Station data = 6
+ General = Stat
+ 1D Graphic, 1 expr = Line
+ 1D Graphic, 2 expr = Vector
+ 2D Graphic, 1 expr = Grfill
+ 2D Graphic, 2 expr = Vector
+ Station data = 6
 > set stat off ; q gxout
-! the general type is what set gxout made it, here
--General = Stat
--1D Graphic, 1 expr = Line
--1D Graphic, 2 expr = Vector
--2D Graphic, 1 expr = Grfill
--2D Graphic, 2 expr = Vector
--Station data = 6
-+General = Display
-+1D Graphic, 1 expr = Line
-+1D Graphic, 2 expr = Vector
-+2D Graphic, 1 expr = Grfill
-+2D Graphic, 2 expr = Vector
-+Station data = 6
+ General = Stat
+ 1D Graphic, 1 expr = Line
+ 1D Graphic, 2 expr = Vector
+ 2D Graphic, 1 expr = Grfill
+ 2D Graphic, 2 expr = Vector
+ Station data = 6
 > set stat ; q gxout
-! the general type is what set gxout made it, here
--SET error: Missing or invalid arguments for STAT option
--SET error: Missing or invalid arguments for STAT option
--General = Stat
--1D Graphic, 1 expr = Line
--1D Graphic, 2 expr = Vector
--2D Graphic, 1 expr = Grfill
--2D Graphic, 2 expr = Vector
--Station data = 6
-+SET error: Missing or invalid arguments for STAT option
-+SET error: Missing or invalid arguments for STAT option
-+General = Display
-+1D Graphic, 1 expr = Line
-+1D Graphic, 2 expr = Vector
-+2D Graphic, 1 expr = Grfill
-+2D Graphic, 2 expr = Vector
-+Station data = 6
+ SET error: Missing or invalid arguments for STAT option
+ SET error: Missing or invalid arguments for STAT option
+ General = Stat
+ 1D Graphic, 1 expr = Line
+ 1D Graphic, 2 expr = Vector
+ 2D Graphic, 1 expr = Grfill
+ 2D Graphic, 2 expr = Vector
+ Station data = 6
 @ open grid.ctl
 > set e 1 ; q dims
  E set to 1 1
