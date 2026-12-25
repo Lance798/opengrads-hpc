@@ -62,7 +62,7 @@ libgxdX11_la_SOURCES   = gxX11.c gxdxwd.c
 grads_SOURCES =	grads.c  gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
 		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
-                gahelp.c gapict.c gauser.c gaset.c gaquery.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
+                gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
 ## These may not always be compiled but must be listed in order to go in the distribution 
@@ -160,7 +160,7 @@ libgxdummy_la_LDFLAGS = $(plugin_ldflags)
 libgradspy_la_SOURCES  = grads.c gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
 		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
-                gahelp.c gapict.c gauser.c gaset.c gaquery.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
+                gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
 ## this object file needs to be recompiled for gradspy with the SHRDOBJ flag set 

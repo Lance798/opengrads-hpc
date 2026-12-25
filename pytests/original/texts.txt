@@ -4472,8 +4472,11 @@
  DRAW error: Invalid operand
  DRAW error: Invalid operand
 > draw wxsym 100 1 1
- DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
- DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
+! the syntax has the color twice in the original (1.0.19)
+-DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
+-DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
++DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>>
++DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>>
 > draw zz
  DRAW error: Invalid operand
  DRAW error: Invalid operand

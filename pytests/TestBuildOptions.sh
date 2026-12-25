@@ -94,5 +94,5 @@ check 'with HDF4' 'USEHDF=1' gacfg gaddes gaio gaquery gasdf gauser
 check 'with GRIB2' 'GRIB2=1' gacfg gaddes gagmap gahelp gaio gauser gautil grib2scan gribmap
 check 'with HDF4 alone' 'USEHDF=1 USENETCDF=0 HAVENETCDF4=0 USEHDF5=0 USEADIOS2=0' gaddes gaio gaquery gasdf gauser gahelp
 check 'without the libraries' 'USENETCDF=0 HAVENETCDF4=0 USEHDF5=0 USEADIOS2=0 GEOTIFF=0 USESHP=0 READLINE=0' \
-  gacfg gaddes gaexpr gafunc gagx gahelp gaio gapict gaquery gaset gasdf gatime gauser gautil grads gscrpt
+  gacfg gaddes gadraw gaexpr gafunc gagx gahelp gaio gapict gaquery gaset gasdf gatime gauser gautil grads gscrpt
 printf 'Build options passed\n'

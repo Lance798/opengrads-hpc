@@ -156,7 +156,7 @@ am__libgradspy_la_SOURCES_DIST = grads.c gxsubs.c gxmeta.c gxchpl.c \
 	gxcntr.c gxstrm.c gxdb.c gxwmap.c gxshad.c gxshad2.c gaexpr.c \
 	gafunc.c gautil.c gagx.c gscrpt.c gamach.c gatxt.c galloc.c \
 	gaomp.c gatime.c gaddes.c gacfg.c gaio.c gahelp.c gapict.c \
-	gauser.c gaset.c gaquery.c gasdf.c bufrstn.c gabufr.c gabufrtbl.c gagui.c \
+	gauser.c gaset.c gaquery.c gadraw.c gasdf.c bufrstn.c gabufr.c gabufrtbl.c gagui.c \
 	gsgui.c dodstn.c gaudx.c gaadios.c
 @USEGUI_TRUE@am__objects_1 = libgradspy_la-gagui.lo \
 @USEGUI_TRUE@	libgradspy_la-gsgui.lo
@@ -178,6 +178,7 @@ am_libgradspy_la_OBJECTS = libgradspy_la-grads.lo \
 	libgradspy_la-gahelp.lo libgradspy_la-gapict.lo \
 	libgradspy_la-gauser.lo libgradspy_la-gaset.lo \
 	libgradspy_la-gaquery.lo \
+	libgradspy_la-gadraw.lo \
 	libgradspy_la-gasdf.lo \
 	libgradspy_la-bufrstn.lo libgradspy_la-gabufr.lo \
 	libgradspy_la-gabufrtbl.lo $(am__objects_1) $(am__objects_2) \
@@ -255,7 +256,7 @@ am__grads_SOURCES_DIST = grads.c gxsubs.c gxmeta.c gxchpl.c gxcntr.c \
 	gxstrm.c gxdb.c gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c \
 	gautil.c gagx.c gscrpt.c gamach.c gatxt.c galloc.c gaomp.c \
 	gatime.c gaddes.c gacfg.c gaio.c gahelp.c gapict.c gauser.c \
-	gaset.c gaquery.c \
+	gaset.c gaquery.c gadraw.c \
 	gasdf.c bufrstn.c gabufr.c gabufrtbl.c gagui.c gsgui.c \
 	dodstn.c gaudx.c gaadios.c
 @USEGUI_TRUE@am__objects_5 = gagui.$(OBJEXT) gsgui.$(OBJEXT)
@@ -272,6 +273,7 @@ am_grads_OBJECTS = grads.$(OBJEXT) gxsubs.$(OBJEXT) gxmeta.$(OBJEXT) \
 	gacfg.$(OBJEXT) gaio.$(OBJEXT) gahelp.$(OBJEXT) \
 	gapict.$(OBJEXT) gauser.$(OBJEXT) gaset.$(OBJEXT) \
 	gaquery.$(OBJEXT) \
+	gadraw.$(OBJEXT) \
 	gasdf.$(OBJEXT) \
 	bufrstn.$(OBJEXT) gabufr.$(OBJEXT) gabufrtbl.$(OBJEXT) \
 	$(am__objects_5) $(am__objects_6) $(am__objects_7) \
@@ -580,7 +582,7 @@ libgxdX11_la_SOURCES = gxX11.c gxdxwd.c
 grads_SOURCES = grads.c  gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
 		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
-                gahelp.c gapict.c gauser.c gaset.c gaquery.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
+                gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
 EXTRA_grads_SOURCES = gagmap.c gagui.c gsgui.c dodstn.c \
@@ -637,7 +639,7 @@ libgxdummy_la_LDFLAGS = $(plugin_ldflags)
 libgradspy_la_SOURCES = grads.c gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
 		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
-                gahelp.c gapict.c gauser.c gaset.c gaquery.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
+                gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
 libgradspy_la_CFLAGS = -DSHRDOBJ $(openmp_cflags)
@@ -940,6 +942,9 @@ libgradspy_la-gaset.lo: gaset.c
 
 libgradspy_la-gaquery.lo: gaquery.c
 	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gaquery.lo `test -f 'gaquery.c' || echo '$(srcdir)/'`gaquery.c
+
+libgradspy_la-gadraw.lo: gadraw.c
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gadraw.lo `test -f 'gadraw.c' || echo '$(srcdir)/'`gadraw.c
 
 libgradspy_la-gasdf.lo: gasdf.c
 	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gasdf.lo `test -f 'gasdf.c' || echo '$(srcdir)/'`gasdf.c
