@@ -456,7 +456,7 @@ GRADS_COMMANDS
   fi
 done
 
-# More than a hundred dimensions, and one whose name has more than 128 letters.
+# More than a hundred dimensions, one whose name has more than 128 letters, and a variable that has them all.
 python3 - "$test_root/dimensions.nc" <<'PY'
 import struct
 import sys
@@ -469,7 +469,7 @@ dimensions = [('d%03d' % n, 1) for n in range(150)]+[('pressure_'+'of_the_level_
 z, t, y, x = range(150, 154)
 variables = [('lon', [x], 'degrees_east', [0, 10, 20, 30]), ('lat', [y], 'degrees_north', [0, 10, 20]),
              (dimensions[z][0], [z], 'hPa', [1000, 850]), ('time', [t], 'hours since 2020-01-01 00:00', [0, 6]),
-             ('v', [t, z, y, x], 'm', range(48))]
+             ('v', [t, z, y, x], 'm', range(48)), ('all', range(154), 'm', range(48))]
 # names: more than fifteen letters, a digit in front, signs that mean something else in an expression, and another script
 variables += [(name, [t, y, x], str(n), [100*n+k for k in range(24)]) for n, name in enumerate((
     'Mass_Mixing_Ratio_of_Cloud', 'Mass_Mixing_Ratio_of_Rain', '2m_temperature', 'T-surface', '水氣'), 1)]

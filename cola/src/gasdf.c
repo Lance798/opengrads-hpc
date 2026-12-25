@@ -2812,7 +2812,14 @@ char dimname[H4_MAX_NC_NAME+1];
 #endif
 #if USENETCDF==1
     if (pfi->ncflg==1) {
-      status = nc_inq_var(pfi->ncid, i, name, NULL, &(pvar->nvardims), pvar->vardimids, &natts);
+      /* What has more dimensions than there are units is no grid, and there may be up to 1024 */
+      status = nc_inq_varndims(pfi->ncid, i, &(pvar->nvardims));
+      if (status == NC_NOERR && pvar->nvardims > (gaint)(sizeof(pvar->units)/sizeof(pvar->units[0]))) {
+	pvar->nvardims = 0;
+	status = nc_inq_var(pfi->ncid, i, name, NULL, NULL, NULL, &natts);
+      }
+      else if (status == NC_NOERR)
+	status = nc_inq_var(pfi->ncid, i, name, NULL, NULL, pvar->vardimids, &natts);
       if (status != NC_NOERR) {
 	snprintf(pout,1255,"read_metadata: nc_inq_var failed to retrieve variable info for varid %d\n",i);
 	gaprnt(0,pout);
