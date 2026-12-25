@@ -31,7 +31,7 @@ Created SVG file map.svg
 | --- | --- |
 | `white`, `black` | 背景顏色。不寫就和畫面一樣 |
 | `transparent` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.16+</span> | 沒有背景 |
-| `x1600 y1200` | PNG 的像素大小。只給其中一個也可以 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.19+</span> |
+| `x1600 y1200` | PNG 的像素大小。只給其中一個也可以 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> |
 | `-t 0` | 把 0 號色變透明，不論出現在哪裡 |
 | `-b photo.png` | 在圖的後面放一張圖片 |
 | `-e 0.2` | 向量格式的邊界寬度（英寸） |

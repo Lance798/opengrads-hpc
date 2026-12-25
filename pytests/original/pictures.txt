@@ -1364,7 +1364,7 @@
  seen 1 14008 5.204 4.143
  seen 15 9188 5.529 4.858
 > set gxout vector ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.605
 -line 1 4 218.119 5.385 4.109
 -line 1 5 32.343 5.500 4.250
@@ -1394,7 +1394,7 @@
  seen 1 10962 5.448 4.058
  seen 15 9338 5.494 4.846
 > set gxout stream ; d u;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 4 551.802 5.533 4.095
 -line 1 5 32.343 5.500 4.250
 -line 15 3 158.294 5.541 5.064
@@ -1538,7 +1538,7 @@
  seen 1 14008 5.204 4.143
  seen 15 9188 5.529 4.858
 > set gxout errbar ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.605
 -line 1 4 218.119 5.385 4.109
 -line 1 5 32.343 5.500 4.250
@@ -1562,7 +1562,7 @@
  seen 1 14008 5.204 4.143
  seen 15 9188 5.529 4.858
 > set gxout linefill ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.605
 -line 1 4 218.119 5.385 4.109
 -line 1 5 32.343 5.500 4.250
@@ -1939,7 +1939,7 @@
  seen 1 14139 5.138 4.211
  seen 15 8709 5.577 4.881
 > set gxout vector ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.691
 -line 1 4 219.426 5.327 4.191
 -line 1 5 32.000 5.500 4.250
@@ -1969,7 +1969,7 @@
  seen 1 11454 5.331 4.137
  seen 15 8831 5.573 4.878
 > set gxout stream ; d u;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 4 536.011 5.507 4.112
 -line 1 5 32.000 5.500 4.250
 -line 15 3 158.258 5.583 5.049
@@ -2113,7 +2113,7 @@
  seen 1 14139 5.138 4.211
  seen 15 8709 5.577 4.881
 > set gxout errbar ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.691
 -line 1 4 219.426 5.327 4.191
 -line 1 5 32.000 5.500 4.250
@@ -2137,7 +2137,7 @@
  seen 1 14139 5.138 4.211
  seen 15 8709 5.577 4.881
 > set gxout linefill ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.691
 -line 1 4 219.426 5.327 4.191
 -line 1 5 32.000 5.500 4.250
@@ -2499,7 +2499,7 @@
  seen 1 4063 5.423 4.094
  seen 15 2400 6.117 4.500
 > set gxout vector ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.441
 -line 1 4 52.333 5.203 3.946
 -line 1 5 32.000 6.000 4.500
@@ -2525,7 +2525,7 @@
  seen 1 3266 5.354 4.077
  seen 15 2400 6.117 4.500
 > set gxout stream ; d u;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 4 347.877 5.620 4.443
 -line 1 5 32.000 6.000 4.500
 -line 15 4 16.020 6.094 4.487
@@ -2660,7 +2660,7 @@
  seen 1 4063 5.423 4.094
  seen 15 2400 6.117 4.500
 > set gxout errbar ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.441
 -line 1 4 52.333 5.203 3.946
 -line 1 5 32.000 6.000 4.500
@@ -2681,7 +2681,7 @@
  seen 1 4063 5.423 4.094
  seen 15 2400 6.117 4.500
 > set gxout linefill ; d q;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 1.062 8.772 0.441
 -line 1 4 52.333 5.203 3.946
 -line 1 5 32.000 6.000 4.500
@@ -3645,7 +3645,7 @@
  seen 1 4615 4.470 4.170
  seen 15 2255 6.128 4.509
 > set gxout stream ; d u;v
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 4 414.243 5.441 4.272
 -line 1 5 32.000 6.000 4.500
 -line 15 4 15.020 6.102 4.486
@@ -4593,7 +4593,7 @@
  seen 1 6642 5.698 4.219
  seen 15 2283 6.006 4.500
 > set gxout grid ; d q*1000
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 4 117.703 5.641 4.212
 -line 1 5 32.000 6.000 4.500
 -line 15 4 15.240 5.976 4.488
@@ -11032,7 +11032,7 @@
  seen 14 17582 3.998 2.998
  seen 15 2300 5.738 4.528
 > set mproj nps ; set lon 60 150 ; set lat 10 80 ; set mpvals 80 130 20 60 ; set gxout grfill ; d q*1000
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 41.671 7.510 4.477
 -line 1 5 32.116 5.500 4.250
 -line 15 4 14.201 5.495 4.532
@@ -21003,7 +21003,7 @@
  seen 14 12694 6.074 3.999
  seen 15 1942 5.590 4.255
 > set gxout shaded ; d u ; run cbarn 1 1
-! lines on the border of the page are drawn here (1.0.19)
+! lines on the border of the page are drawn here (1.0.18)
 -line 1 3 158.294 5.541 5.064
 -line 1 4 16.736 3.806 2.200
 -line 1 5 49.649 7.340 4.267
@@ -21896,7 +21896,7 @@
  seen 14 4690 6.008 1.665
  seen 15 1938 5.522 4.410
 > set gxout shaded ; set lon 112 125 ; set lat 12 27 ; d t
-! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)
+! lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)
 -line 1 3 20.544 6.210 3.811
 -line 1 4 24.863 4.128 2.562
 -line 1 5 24.111 5.500 4.250

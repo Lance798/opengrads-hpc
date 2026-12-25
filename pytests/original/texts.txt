@@ -310,7 +310,7 @@
  Warning: defined name not found
 @ open grid.ctl ; set lon 0 360 ; set lat -90 90 ; set gxout shaded ; d u
 > q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -1863,7 +1863,7 @@
  Warning: defined name not found
 @ open grid.ctl ; set lon 0 360 ; set lat -90 90 ; set gxout vector ; d u;v
 > q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -2299,7 +2299,7 @@
  Warning: defined name not found
 @ open region.ctl ; set gxout shaded ; d t
 > q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -2461,13 +2461,13 @@
 > q gr2xy 3 2
  X = 3.75 Y = 2.5
 > q xy2gr 5 4
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -crashes
 +Tdim = 4.11111 Zdim = 3
 > q xy2w 5 4
  Time = 18:40Z01JAN2020 Lev = 700
 > q w2gr 12z02jan2020 600
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -crashes
 +Tdim = 7 Zdim = 3.5
 > q w2xy 12z02jan2020 600
@@ -2478,13 +2478,13 @@
 > q gr2xy 3 2
  X = 5.35714 Y = 1.35
 > q xy2gr 5 4
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -Zdim = 73.7778 Xdim = 7.14286
 +Zdim = 2.81481 Xdim = 9.57143
 > q xy2w 5 4
  Lev = 727.778 Lon = 85.7143
 > q w2gr 600 100
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -Zdim = 61 Xdim = 7
 +Zdim = 3.5 Xdim = 11
 > q w2xy 600 100
@@ -2495,13 +2495,13 @@
 > q gr2xy 3 2
  X = 2.5 Y = 1.35
 > q xy2gr 5 4
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -Ydim = -1 Xdim = 18.5714
 +Ydim = 8 Xdim = 9.57143
 > q xy2w 5 4
  Lat = -20 Lon = 85.7143
 > q w2gr 20 100
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -Ydim = 3 Xdim = 20
 +Ydim = 12 Xdim = 11
 > q w2xy 20 100
@@ -2512,13 +2512,13 @@
 > q gr2xy 3 2
  X = 3.75 Y = 1.35
 > q xy2gr 5 4
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -crashes
 +Tdim = 4.11111 Xdim = 9.57143
 > q xy2w 5 4
  Time = 18:40Z01JAN2020 Lon = 85.7143
 > q w2gr 12z02jan2020 100
-! grid coordinates are those of the axes as they are drawn (1.0.19)
+! grid coordinates are those of the axes as they are drawn (1.0.18)
 -crashes
 +Tdim = 7 Xdim = 11
 > q w2xy 12z02jan2020 100
@@ -3001,7 +3001,7 @@
 > set axlim auto
  nothing
 > set axlim
-! a mistake is said to be in the option that was given, here (1.0.19)
+! a mistake is said to be in the option that was given, here (1.0.18)
 -SET error: Missing or invalid arguments for VRANGE option
 -SET error: Missing or invalid arguments for VRANGE option
 +SET error: Missing or invalid arguments for AXLIM option
@@ -3442,7 +3442,7 @@
 > set rband 1 box 1 1 2 2
  nothing
 > set rband
-! a mistake is said to be in the option that was given, here (1.0.19)
+! a mistake is said to be in the option that was given, here (1.0.18)
 -SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
 -SET RBAND Syntax Error. Syntax is: SET RBAND num type xlo ylo xhi yhi
 +SET error: Missing or invalid arguments for RBAND option
@@ -3504,7 +3504,7 @@
 > set strmden 5
  Streamline options set to: Density 5 Spacing 0.4 Size 0.05 Type 1
 > set strmden
-! a mistake is said to be in the option that was given, here (1.0.19)
+! a mistake is said to be in the option that was given, here (1.0.18)
 -SET error: Missing or invalid arguments for STRMOPTS option
 -SET error: Missing or invalid arguments for STRMOPTS option
 +SET error: Missing or invalid arguments for STRMDEN option
@@ -3598,7 +3598,7 @@
 > set warn on
  nothing
 > set warn
-! a mistake is said to be in the option that was given, here (1.0.19)
+! a mistake is said to be in the option that was given, here (1.0.18)
 -SET error: Missing or invalid arguments for STNPRINT option
 -SET error: Missing or invalid arguments for STNPRINT option
 +SET error: Missing or invalid arguments for WARN option
@@ -3892,7 +3892,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > set gxout shaded ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = 0
@@ -3920,7 +3920,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Value
 > set gxout vector ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -3934,7 +3934,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set gxout stat ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -3948,7 +3948,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set gxout nosuch ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -SET error: Missing or invalid arguments for GXOUT option
 -SET error: Missing or invalid arguments for GXOUT option
 -General = Stat
@@ -3966,7 +3966,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set gxout ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -SET error: Missing or invalid arguments for GXOUT option
 -SET error: Missing or invalid arguments for GXOUT option
 -General = Stat
@@ -3984,7 +3984,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set stat on ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -3998,7 +3998,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set stat off ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -General = Stat
 -1D Graphic, 1 expr = Line
 -1D Graphic, 2 expr = Vector
@@ -4012,7 +4012,7 @@
 +2D Graphic, 2 expr = Vector
 +Station data = Vector
 > set stat ; q gxout
-! the kinds of output have the names that set gxout takes, here (1.0.19)
+! the kinds of output have the names that set gxout takes, here (1.0.18)
 -SET error: Missing or invalid arguments for STAT option
 -SET error: Missing or invalid arguments for STAT option
 -General = Stat
@@ -4472,7 +4472,7 @@
  DRAW error: Invalid operand
  DRAW error: Invalid operand
 > draw wxsym 100 1 1
-! the syntax has the color twice in the original (1.0.19)
+! the syntax has the color twice in the original (1.0.18)
 -DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
 -DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>><color <thick> >
 +DRAW error: Syntax is DRAW WXSYM sym x y siz <color <thickness>>
@@ -4542,7 +4542,7 @@
  SDFOPEN error: missing self-describing file pathname
  SDFOPEN error: missing self-describing file pathname
 > sdfopen nofile.nc
-! one message for a file that is not there, and that of open for a descriptor (1.0.19)
+! one message for a file that is not there, and that of open for a descriptor (1.0.18)
 -Error: nc_open failed to open file nofile.nc
 -No such file or directory
 -gadsdf: Couldn't ingest SDF metadata.
@@ -4559,7 +4559,7 @@
  XDFOPEN error: missing data descriptor file name
  XDFOPEN error: missing data descriptor file name
 > xdfopen nofile
-! one message for a file that is not there, and that of open for a descriptor (1.0.19)
+! one message for a file that is not there, and that of open for a descriptor (1.0.18)
 -gadxdf: Can't open description file
 -Scanning Descriptor File: nofile
 -gadxdf: Can't open description file
@@ -4667,7 +4667,7 @@
 > q w2xy 1
  No scaling environment
 > q xy2w
-! the message is like those of the other questions about positions, here (1.0.19)
+! the message is like those of the other questions about positions, here (1.0.18)
 -QUERY error: Syntax is QUERY XY2W x y
 -QUERY error: Syntax is QUERY XY2W x y
 +Query Error: Syntax is QUERY XY2W x y
@@ -4699,7 +4699,7 @@
  Invalid QUERY argument: strlen
  Invalid QUERY argument: strlen
 > q xy2w a b
-! the message is like those of the other questions about positions, here (1.0.19)
+! the message is like those of the other questions about positions, here (1.0.18)
 -QUERY error: Syntax is QUERY XY2W x y
 -QUERY error: Syntax is QUERY XY2W x y
 +Query Error: Syntax is QUERY XY2W x y
@@ -9402,7 +9402,7 @@
  Time values set: 2020:1:1:0 2020:1:1:0
  E set to 1 1
 > q ctlinfo
-! names are not cut after fifteen letters here (1.0.19)
+! names are not cut after fifteen letters here (1.0.18)
 -dset grid.dat
 -title one of many
 -undef -9.99e+08
@@ -9434,7 +9434,7 @@
 +code 6 33,100 with codes
 +endvars
 > q file
-! names are not cut after fifteen letters here (1.0.19)
+! names are not cut after fifteen letters here (1.0.18)
 -File 1 : one of many
 -Descriptor: names.ctl
 -Binary: grid.dat
@@ -9612,7 +9612,7 @@
  Expression = u
 @ open numbername.ctl
 > reinit ; open numbername.ctl
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -All files closed; all defined objects released;
 -All GrADS attributes have been reinitialized
 -All files closed; all defined objects released;
@@ -9638,7 +9638,7 @@
 +Time values set: 2020:1:1:0 2020:1:1:0
 +E set to 1 1
 > q ctlinfo
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -No Files Open
 -No Files Open
 +dset grid.dat
@@ -9652,7 +9652,7 @@
 +1u 6 99 starts with a number
 +endvars
 > q file
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -No Files Open
 -No Files Open
 +File 1 : one of many
@@ -9663,7 +9663,7 @@
 +Number of Variables = 1
 +1u 6 99 starts with a number
 > q dims
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -No files open
 -No files open
 +Default file number is: 1
@@ -9673,13 +9673,13 @@
 +T is fixed Time = 00Z01JAN2020 T = 1
 +E is fixed Ens = 1 E = 1
 > q attr
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -No Files Open
 -No Files Open
 +No Descriptor Attributes for File 1 : one of many
 +No Native Attributes for File 1 : one of many
 > set x 3 ; set y 4 ; set z 2 ; set t 2 ; d u
-! a name may begin with a digit here (1.0.19)
+! a name may begin with a digit here (1.0.18)
 -SET Error: No files open yet
 -SET Error: No files open yet
 -SET Error: No files open yet
@@ -11386,7 +11386,7 @@
  Time values set: 1:1:1:0 1:1:1:0
  E set to 1 1
 > q ctlinfo
-! names are not cut here (1.0.19), and a variable is described by its long_name
+! names are not cut here (1.0.18), and a variable is described by its long_name
 -dset long_names.nc
 -title
 -undef 9.96921e+36
@@ -11410,7 +11410,7 @@
 +a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words=>a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words 0 y,x found by its long name
 +endvars
 > q file
-! names are not cut here (1.0.19), and a variable is described by its long_name
+! names are not cut here (1.0.18), and a variable is described by its long_name
 -File 1 :
 -Descriptor: long_names.nc
 -Binary: long_names.nc
@@ -11433,7 +11433,7 @@
  T is fixed Time = 00Z01JAN0001 T = 1
  E is fixed Ens = 1 E = 1
 > q attr
-! names are not cut here (1.0.19), and a variable is described by its long_name
+! names are not cut here (1.0.18), and a variable is described by its long_name
 -No Descriptor Attributes for File 1 :
 -Native Attributes for File 1 :
 -lat String units degrees_north

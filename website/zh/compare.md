@@ -33,7 +33,7 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 很多層的高度寫在同一行<br><small>ctl 檔的一行超過 511 個字元會被切斷，數字斷成兩個，之後的高度全錯。</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 位元組資料的最大值，255 代表缺值<br><small>NetCDF-4 的無號整數與 64 位元整數。</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 只有一層、單位是 Pa 的檔案，那一層的高度<br><small>例如 `plev = 50000`，畫出來全是缺值。各層間隔相等時也會錯。</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="從這一版開始">1.0.18+</span> |
-| 用 `options sequential` 讀兩個位元組的整數<br><small>第二個時間應該是 201 到 206。從第二個時間起，讀到的都是旁邊的值。</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="從這一版開始">1.0.19+</span> |
+| 用 `options sequential` 讀兩個位元組的整數<br><small>第二個時間應該是 201 到 206。從第二個時間起，讀到的都是旁邊的值。</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 函數
 
@@ -41,9 +41,9 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | --- | --- | --- | --- | --- |
 | 逐時資料的日平均<br><small>`1dy` 被當成 19 小時；`24hr` 是對的。</small> | `d ave(h,t=1,t=241,1dy)` | 114 | **120** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 1、2、3、4 用 `-b` 做時間平均<br><small>每個時間依落在範圍內的比例計算。</small> | `d ave(h,t=1.5,t=5.5,-b)` | 2 | **2.5** | <span class="since" title="從這一版開始">1.0.10+</span> |
-| 1、4、9…81 每隔一個取一個，用 `-b` 平均<br><small>原版同時用間隔和 `-b` 時，間隔沒有作用。</small> | `d ave(h,t=1,t=9,2,-b)` | 16.85 | **31** | <span class="since" title="從這一版開始">1.0.19+</span> |
-| 緯向平均的最大值在第幾列<br><small>少了 X 或 Y 的場，原版會把兩個方向弄混。</small> | `d amaxlocy(ave(u,x=1,x=4),g)` | −8 | **3** | <span class="since" title="從這一版開始">1.0.19+</span> |
-| `lterp` 用 `aave`，目標網格超出來源網格的格子<br><small>原版給它來源第一行的值。</small> | `d lterp(a,b,aave)` | 1 | **缺值** | <span class="since" title="從這一版開始">1.0.19+</span> |
+| 1、4、9…81 每隔一個取一個，用 `-b` 平均<br><small>原版同時用間隔和 `-b` 時，間隔沒有作用。</small> | `d ave(h,t=1,t=9,2,-b)` | 16.85 | **31** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 緯向平均的最大值在第幾列<br><small>少了 X 或 Y 的場，原版會把兩個方向弄混。</small> | `d amaxlocy(ave(u,x=1,x=4),g)` | −8 | **3** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| `lterp` 用 `aave`，目標網格超出來源網格的格子<br><small>原版給它來源第一行的值。</small> | `d lterp(a,b,aave)` | 1 | **缺值** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 很小的場相除，例如雲水<br><small>原版把小於 1e-8 的除數都當成 0。</small> | `d (q*1e-8)/(q*2e-8)` | 缺值 | **0.5** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 用 `x=`、`y=` 指定範圍的最大值<br><small>原版四周各多算了一排。</small> | `d amax(u,x=5,x=8,y=3,y=5)` | 10.29 | **1.18** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | −20 到 20 度的網格用 `g` 做平均<br><small>原版的 `g` 只算經度 0 以東，現在是整個網格。</small> | `d amean(v,g)` | 10.24 | **0** | <span class="since" title="從這一版開始">1.0.17+</span> |
@@ -327,8 +327,8 @@ gxprint plot.pdf white
 | 折線圖裡用 `if()`：沿經度、垂直剖面或時間序列 | `d if(ta>280,ta,0)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.15+</span> |
 | `vint` 在平面圖上用常數地面氣壓，或頂端落在最低一層裡 | `d vint(1000,hus,300)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `lterp`、`stnave` 的引數打錯，而且前面還有別的場 | `d ts-lterp(tss,ps)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
-| 腳本執行自己，或腳本裡的函數不停呼叫自己 | `run loop.gs` | 程式當掉 | <span class="since" title="從這一版開始">1.0.19+</span> |
-| 間隔是 0 的平均 | `d ave(h,t=1,t=9,0)` | 一直算不完 | <span class="since" title="從這一版開始">1.0.19+</span> |
+| 腳本執行自己，或腳本裡的函數不停呼叫自己 | `run loop.gs` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 間隔是 0 的平均 | `d ave(h,t=1,t=9,0)` | 一直算不完 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `aave`、`asum` 等函數用在常數或緯向平均 | `d aave(ave(ts,x=1,x=72),g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `asum(x,g)`、`aave(x,g)` 等函數用在以公尺為間距的模式網格 | `d asum(th,g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 預設檔案是測站資料時用 `ave`、`sum`、`min`、`aave` 等函數 | `d ave(v,x=1,x=3)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
@@ -375,8 +375,8 @@ gxprint plot.pdf white
 | 指令 | 作用 | 版本 |
 | --- | --- | --- |
 | `bpopen run.bp`<br>`dtype bp5` | 直接開 ADIOS2 BP5 輸出，有沒有 ctl 檔都可以，Blosc 壓縮的從 1.0.13 起也行。1.0.17 起連模式還沒跑完的資料也能讀。 | <span class="since" title="從這一版開始">1.0.0+</span> |
-| `sdfopen` | 能開沒有經度或緯度的檔案、365 天曆法、以公尺為座標的模式網格。1.0.17 起還能開沒有高度或時間數值的檔案（例如 WRF 輸出），並在時間不等間距或檔案不完整時提醒。 1.0.19 起，時間寫成日期（`yyyymmddhhmmss`）的檔案能開；間隔不到一分鐘、或單位看不懂的檔案也能開，T 直接數步數。 | <span class="since" title="從這一版開始">1.0.9+</span> |
-| `d mass_mixing_ratio_of_rain` | 變數、`define` 的名稱、系集成員的名稱都不限長度。原版只取前 15 個字母，開頭相同的兩個變數只能讀到第一個。 | <span class="since" title="從這一版開始">1.0.19+</span> |
+| `sdfopen` | 能開沒有經度或緯度的檔案、365 天曆法、以公尺為座標的模式網格。1.0.17 起還能開沒有高度或時間數值的檔案（例如 WRF 輸出），並在時間不等間距或檔案不完整時提醒。 1.0.18 起，時間寫成日期（`yyyymmddhhmmss`）的檔案能開；間隔不到一分鐘、或單位看不懂的檔案也能開，T 直接數步數。 | <span class="since" title="從這一版開始">1.0.9+</span> |
+| `d mass_mixing_ratio_of_rain` | 變數、`define` 的名稱、系集成員的名稱都不限長度。原版只取前 15 個字母，開頭相同的兩個變數只能讀到第一個。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `dtype hdf5_grid` | 也能讀 HDF5 1.10 之後的新格式。 | <span class="since" title="從這一版開始">1.0.4+</span> |
 | `open ~/data/run.ctl` | `~` 代表家目錄。1.0.17 起路徑長度可到 4,095 個字元。 | <span class="since" title="從這一版開始">1.0.12+</span> |
 

@@ -20,7 +20,7 @@ import compare
 # on each, under 1.0.17 where no other version is given.
 VARIES = r'set (lev 1000 200|lev 0 6000|t 1 12|t 2 9|t 1 24|t 11 20)\b.*'
 AREA = r'\b(aave|amean|asum|asumg|atot|amin|amax|aminlocx|aminlocy|amaxlocx|amaxlocy|scorr|sregr)\('
-CORNER = 'lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)'
+CORNER = 'lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.18)'
 DIFFERENT = [
     ('calculations', r'\bif\(', '^crashes$', 'if() of a line crashes the original'),
     ('calculations', r'\bvint\(ps,q,900\)', '^crashes$', 'vint crashes the original where fewer than two levels are left'),
@@ -32,12 +32,12 @@ DIFFERENT = [
     ('calculations', r'\boabin\(g\.2,ts,-f\)', r'^\d+ \d+ ', 'oabin -f averages the first two reports in the original'),
     ('calculations', r'\bfndlvl\(t,\d+,', '^fails$', 'fndlvl looks for a number here'),
     ('calculations', VARIES+AREA, '^fails$', 'area functions work along height and time here'),
-    ('calculations', r',(\d+|1dy|1yr|12hr),-b\)', r'^\d+ \d+ ', 'an increment counts for nothing with -b in the original (1.0.19)'),
+    ('calculations', r',(\d+|1dy|1yr|12hr),-b\)', r'^\d+ \d+ ', 'an increment counts for nothing with -b in the original (1.0.18)'),
     ('calculations', r'> d am(in|ax)loc[xy]\((1|ave\(|mean\()', r'^1 0 ',
-     'the original mixes up X and Y of a field that lacks one of them (1.0.19)'),
-    ('calculations', r'> d scorr\(.*ave\(u,x=', '^fails$', 'scorr takes a field that lacks X or Y (1.0.19)'),
+     'the original mixes up X and Y of a field that lacks one of them (1.0.18)'),
+    ('calculations', r'> d scorr\(.*ave\(u,x=', '^fails$', 'scorr takes a field that lacks X or Y (1.0.18)'),
     ('calculations', r'> d am(in|ax)\(1,(x=7,x=3|lon=20,lon=20)', r'^1 0 ',
-     'the original gives a constant for a region that is none (1.0.19)'),
+     'the original gives a constant for a region that is none (1.0.18)'),
     ('calculations', r'(\bt=|\btime=|\bt-1|\bt\+0)[^()]*,-b\)', r'^\d+ \d+ ', '-b over time takes the wrong weights in the original (1.0.10)'),
     ('calculations', r'set lev (1000 200|0 6000)\b.*(\bps\b|t-h\b)', r'^\d+ \d+',
      'a variable without levels has its value at every level here'),
@@ -49,15 +49,15 @@ DIFFERENT = [
     ('calculations', r'define a=.*> d (aave|asum)\(a,(global|g)\)', r'^1 0 ',
      'the first column counts in full here where the grid starts at longitude 0 and does not go around'),
     ('calculations', r'\blterp\(.*,(aave|amean)\b', r'^\d+ \d+ ',
-     'the original gives boxes beside the source grid the values of its first column (1.0.19)'),
+     'the original gives boxes beside the source grid the values of its first column (1.0.18)'),
     ('calculations', r'\blterp\(.*,bessel\)', r'^\d+ \d+ ', 'lterp(...,bessel) leaves out the cubic term in the original'),
     ('pictures', r'(lon 0 350 ; set lat 20 .*|lat -60 60 ; set lev 850 ; set t 3|lon 50 ; set lat 20 .* set t (3|1 12)) > set gxout errbar ', '',
      'the axis has room for both ends of the bars here'),
-    ('texts', r'(set xyrev on|set z 1 5 ; set t 1 9) .*> q (xy2gr|w2gr)', '', 'grid coordinates are those of the axes as they are drawn (1.0.19)'),
-    # what crosses a corner of the frame is cut there, and what lies on the frame is drawn (1.0.19)
+    ('texts', r'(set xyrev on|set z 1 5 ; set t 1 9) .*> q (xy2gr|w2gr)', '', 'grid coordinates are those of the axes as they are drawn (1.0.18)'),
+    # what crosses a corner of the frame is cut there, and what lies on the frame is drawn (1.0.18)
     ('pictures', r'gxout (vector|errbar|linefill) ; d q;v|set gxout stream ; d u;v|t 2 9 > set gxout grid ; d q', '', CORNER),
     ('pictures', r'set mproj nps .*set gxout grfill |open region.* > set gxout shaded ; set lon 112 125 ', '', CORNER),
-    ('pictures', r'run cbarn 1 1', '', 'lines on the border of the page are drawn here (1.0.19)'),
+    ('pictures', r'run cbarn 1 1', '', 'lines on the border of the page are drawn here (1.0.18)'),
     ('pictures', r'set lev 1000 200 .*set gxout bar ', '', 'the original draws no bars of a vertical profile'),
     ('pictures', r'set gxout stream ; d q;v', '', 'streamlines go on where the flow is weak here (1.0.10)'),
     ('pictures', r'set clab %g% ', '', 'a % at the end of set clab is drawn here'),
@@ -65,12 +65,12 @@ DIFFERENT = [
     ('pictures', r'set log1d logv ', '', 'the axes of log1d have their labels at the powers of ten here'),
     ('pictures', r'set z 1 5 .*d t-h', '', 'a variable without levels has its value at every level here'),
     ('pictures', r'set gxout model ', '', 'symbols with fewer than nine variables come from whatever is in memory in the original'),
-    ('texts', r'> draw wxsym 100 1 1', '', 'the syntax has the color twice in the original (1.0.19)'),
-    ('texts', r'> (sdf|xdf)open nofile', '', 'one message for a file that is not there, and that of open for a descriptor (1.0.19)'),
-    ('texts', r'(> |; )q gxout$', r'= (16|17|6)$', 'the kinds of output have the names that set gxout takes, here (1.0.19)'),
+    ('texts', r'> draw wxsym 100 1 1', '', 'the syntax has the color twice in the original (1.0.18)'),
+    ('texts', r'> (sdf|xdf)open nofile', '', 'one message for a file that is not there, and that of open for a descriptor (1.0.18)'),
+    ('texts', r'(> |; )q gxout$', r'= (16|17|6)$', 'the kinds of output have the names that set gxout takes, here (1.0.18)'),
     ('texts', r'(> |; )q gxout$', '^General = (Stat|Print)', 'the general type is what set gxout made it, here'),
-    ('texts', r'> set (axlim|rband|strmden|warn)( ;|$| $)', '', 'a mistake is said to be in the option that was given, here (1.0.19)'),
-    ('texts', r'> q xy2w( a b)?$', '', 'the message is like those of the other questions about positions, here (1.0.19)'),
+    ('texts', r'> set (axlim|rband|strmden|warn)( ;|$| $)', '', 'a mistake is said to be in the option that was given, here (1.0.18)'),
+    ('texts', r'> q xy2w( a b)?$', '', 'the message is like those of the other questions about positions, here (1.0.18)'),
     ('texts', r'> set loopincr', '^SET error: Invalid operand', 'a command of this program'),
     ('texts', r'> set t a\b', '', 'what may be given instead is said here'),
     ('texts', r'> d u\(lev=850$', 'operator, found', 'the message tells what is missing here'),
@@ -83,9 +83,9 @@ DIFFERENT = [
     ('texts', r'^sdfopen (calendar_noleap|cartesian|no_coords|no_levels|packed_1|profile|zonal_mean)\.nc ', '',
      'sdfopen opens files with 365-day years, with distances, and without some of the coordinates, here'),
     ('texts', r'^sdfopen netcdf4_types\.nc ', '', 'the unsigned and 64-bit numbers of NetCDF-4 are read here, also in attributes'),
-    ('texts', r'^sdfopen long_names\.nc ', '', 'names are not cut here (1.0.19), and a variable is described by its long_name'),
-    ('texts', r'^open names\.ctl > q (ctlinfo|file)$', 'avariablewithal ', 'names are not cut after fifteen letters here (1.0.19)'),
-    ('texts', r'^open numbername\.ctl ', '', 'a name may begin with a digit here (1.0.19)'),
+    ('texts', r'^sdfopen long_names\.nc ', '', 'names are not cut here (1.0.18), and a variable is described by its long_name'),
+    ('texts', r'^open names\.ctl > q (ctlinfo|file)$', 'avariablewithal ', 'names are not cut after fifteen letters here (1.0.18)'),
+    ('texts', r'^open numbername\.ctl ', '', 'a name may begin with a digit here (1.0.18)'),
     ('texts', r'^sdfopen uneven_times\.nc ', '', 'sdfopen warns of times that are not evenly spaced, here'),
 ]
 

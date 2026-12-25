@@ -4367,7 +4367,7 @@
 > d ave(q,x=1,x=36,3)
  fails
 > d ave(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -19 0 0.00597934 0.00638682 0.00622287 0.00296445
 +fails
 > d ave(q,x-1,x+1)
@@ -4429,7 +4429,7 @@
 > d mean(q,x=1,x=36,3)
  fails
 > d mean(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -19 0 0.00597934 0.00638682 0.00622287 0.00296445
 +fails
 > d mean(q,x-1,x+1)
@@ -4491,7 +4491,7 @@
 > d sum(q,x=1,x=36,3)
  fails
 > d sum(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -19 0 0.191319 0.223539 0.213901 0.102221
 +fails
 > d sum(q,x-1,x+1)
@@ -4553,7 +4553,7 @@
 > d sumg(q,x=1,x=36,3)
  fails
 > d sumg(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -19 0 0.199571 0.232735 0.222651 0.106438
 +fails
 > d sumg(q,x-1,x+1)
@@ -4720,7 +4720,7 @@
 > d ave(q,y=2,y=18,2)
  fails
 > d ave(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -36 0 0.00300768 0.00951889 0.00626363 0.00328726
 +fails
 > d ave(q,y-1,y+1)
@@ -4766,7 +4766,7 @@
 > d mean(q,y=2,y=18,2)
  fails
 > d mean(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -36 0 0.00334173 0.00917983 0.00626773 0.00328122
 +fails
 > d mean(q,y-1,y+1)
@@ -4812,7 +4812,7 @@
 > d sum(q,y=2,y=18,2)
  fails
 > d sum(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -36 0 0.047082 0.146877 0.098711 0.0521495
 +fails
 > d sum(q,y-1,y+1)
@@ -4862,7 +4862,7 @@
 > d sumg(q,y=2,y=18,2)
  fails
 > d sumg(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -36 0 0.052571 0.153959 0.104984 0.0553886
 +fails
 > d sumg(q,y-1,y+1)
@@ -4997,7 +4997,7 @@
 > d ave(q,z=1,z=6,2)
  fails
 > d ave(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00212396 0.0103984 0.00629984 0.00315198
 +fails
 > d ave(q,z-1,z+1)
@@ -5043,7 +5043,7 @@
 > d mean(q,z=1,z=6,2)
  fails
 > d mean(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00212396 0.0103984 0.00629984 0.00315198
 +fails
 > d mean(q,z-1,z+1)
@@ -5089,7 +5089,7 @@
 > d sum(q,z=1,z=6,2)
  fails
 > d sum(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.0105808 0.0520188 0.0315001 0.0157604
 +fails
 > d sum(q,z-1,z+1)
@@ -5135,7 +5135,7 @@
 > d sumg(q,z=1,z=6,2)
  fails
 > d sumg(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.0126555 0.0624014 0.0378 0.018913
 +fails
 > d sumg(q,z-1,z+1)
@@ -5244,7 +5244,7 @@
 > d ave(q,t=3,t=9,2)
  684 12 0.00304199 0.00956526 0.00630171 0.00315134
 > d ave(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00272713 0.00996186 0.00634218 0.00317214
 +684 12 0.0028492 0.00980107 0.00632407 0.0031626
 > d ave(q,t=9,t=3)
@@ -5278,19 +5278,19 @@
 -fails
 +684 12 0.00388451 0.00855942 0.00620653 0.00310437
 > d ave(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00348031 0.00904431 0.00626136 0.00313161
 +684 12 0.0036039 0.00882967 0.0062094 0.00310554
 > d ave(q,t=1,t=20,12hr)
  684 12 0.00575676 0.00622382 0.00599889 0.0030005
 > d ave(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00470681 0.0075239 0.00611999 0.00306098
 +684 12 0.00560422 0.00638452 0.0059964 0.00299917
 > d ave(q,t+0,t=24,4)
  684 12 0.00526589 0.00685844 0.00606688 0.00303465
 > d ave(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00489002 0.00729005 0.00608742 0.00304446
 +684 12 0.00550793 0.0065804 0.00604612 0.00302424
 > d mean(q,t=1,t=12)
@@ -5302,7 +5302,7 @@
 > d mean(q,t=3,t=9,2)
  684 12 0.00304199 0.00956526 0.00630171 0.00315134
 > d mean(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00272713 0.00996186 0.00634218 0.00317214
 +684 12 0.0028492 0.00980107 0.00632407 0.0031626
 > d mean(q,t=9,t=3)
@@ -5336,19 +5336,19 @@
 -fails
 +684 12 0.00388451 0.00855942 0.00620653 0.00310437
 > d mean(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00348031 0.00904431 0.00626136 0.00313161
 +684 12 0.0036039 0.00882967 0.0062094 0.00310554
 > d mean(q,t=1,t=20,12hr)
  684 12 0.00575676 0.00622382 0.00599889 0.0030005
 > d mean(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00470681 0.0075239 0.00611999 0.00306098
 +684 12 0.00560422 0.00638452 0.0059964 0.00299917
 > d mean(q,t+0,t=24,4)
  684 12 0.00526589 0.00685844 0.00606688 0.00303465
 > d mean(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.00489002 0.00729005 0.00608742 0.00304446
 +684 12 0.00550793 0.0065804 0.00604612 0.00302424
 > d sum(q,t=1,t=12)
@@ -5360,7 +5360,7 @@
 > d sum(q,t=3,t=9,2)
  684 12 0.0121679 0.038261 0.0252068 0.0126053
 > d sum(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.0668148 0.244066 0.155383 0.0777173
 +684 12 0.0085476 0.0294032 0.0189722 0.0094878
 > d sum(q,t=9,t=3)
@@ -5394,19 +5394,19 @@
 -fails
 +684 12 0.0116535 0.0256782 0.0186196 0.00931312
 > d sum(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.250582 0.65119 0.450818 0.225476
 +684 12 0.00900974 0.0220742 0.0155235 0.00776384
 > d sum(q,t=1,t=20,12hr)
  684 12 0.0575676 0.0622382 0.0599889 0.030005
 > d sum(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.941361 1.50478 1.224 0.612196
 +684 12 0.0532401 0.060653 0.0569658 0.0284921
 > d sum(q,t+0,t=24,4)
  684 12 0.0315953 0.0411506 0.0364013 0.0182079
 > d sum(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 1.18339 1.76419 1.47316 0.736759
 +684 12 0.0302936 0.0361922 0.0332537 0.0166333
 > d sumg(q,t=1,t=12)
@@ -5416,7 +5416,7 @@
 > d sumg(q,t=3,t=9,2)
  684 12 0.0121679 0.038261 0.0252068 0.0126053
 > d sumg(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.0202677 0.0680379 0.0442288 0.0221185
 +684 12 0.0121679 0.038261 0.0252068 0.0126053
 > d sumg(q,t=9,t=3)
@@ -5444,19 +5444,19 @@
 -fails
 +684 12 0.0116535 0.0256782 0.0186196 0.00931312
 > d sumg(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.0482796 0.0996378 0.0737653 0.0368883
 +684 12 0.0116535 0.0256782 0.0186196 0.00931312
 > d sumg(q,t=1,t=20,12hr)
  684 12 0.0575676 0.0622382 0.0599889 0.030005
 > d sumg(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.115606 0.124427 0.120083 0.0600641
 +684 12 0.0575676 0.0622382 0.0599889 0.030005
 > d sumg(q,t+0,t=24,4)
  684 12 0.0315953 0.0411506 0.0364013 0.0182079
 > d sumg(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -684 12 0.121965 0.144354 0.133136 0.0665912
 +684 12 0.0315953 0.0411506 0.0364013 0.0182079
 > d min(q,t=1,t=12)
@@ -5599,7 +5599,7 @@
 > d ave(q,x=1,x=36,3)
  fails
 > d ave(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00630478 0.00630478 0.00630478 0
 +fails
 > d ave(q,x-1,x+1)
@@ -5661,7 +5661,7 @@
 > d mean(q,x=1,x=36,3)
  fails
 > d mean(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00630478 0.00630478 0.00630478 0
 +fails
 > d mean(q,x-1,x+1)
@@ -5723,7 +5723,7 @@
 > d sum(q,x=1,x=36,3)
  fails
 > d sum(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.220667 0.220667 0.220667 0
 +fails
 > d sum(q,x-1,x+1)
@@ -5785,7 +5785,7 @@
 > d sumg(q,x=1,x=36,3)
  fails
 > d sumg(q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.230851 0.230851 0.230851 0
 +fails
 > d sumg(q,x-1,x+1)
@@ -5952,7 +5952,7 @@
 > d ave(q,y=2,y=18,2)
  fails
 > d ave(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00513994 0.00513994 0.00513994 0
 +fails
 > d ave(q,y-1,y+1)
@@ -5998,7 +5998,7 @@
 > d mean(q,y=2,y=18,2)
  fails
 > d mean(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00526231 0.00526231 0.00526231 0
 +fails
 > d mean(q,y-1,y+1)
@@ -6044,7 +6044,7 @@
 > d sum(q,y=2,y=18,2)
  fails
 > d sum(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.084197 0.084197 0.084197 0
 +fails
 > d sum(q,y-1,y+1)
@@ -6090,7 +6090,7 @@
 > d sumg(q,y=2,y=18,2)
  fails
 > d sumg(q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.0902093 0.0902093 0.0902093 0
 +fails
 > d sumg(q,y-1,y+1)
@@ -6225,7 +6225,7 @@
 > d ave(q,z=1,z=6,2)
  fails
 > d ave(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00529841 0.00529841 0.00529841 0
 +fails
 > d ave(q,z-1,z+1)
@@ -6271,7 +6271,7 @@
 > d mean(q,z=1,z=6,2)
  fails
 > d mean(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00529841 0.00529841 0.00529841 0
 +fails
 > d mean(q,z-1,z+1)
@@ -6317,7 +6317,7 @@
 > d sum(q,z=1,z=6,2)
  fails
 > d sum(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.026532 0.026532 0.026532 0
 +fails
 > d sum(q,z-1,z+1)
@@ -6363,7 +6363,7 @@
 > d sumg(q,z=1,z=6,2)
  fails
 > d sumg(q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.0318714 0.0318714 0.0318714 0
 +fails
 > d sumg(q,z-1,z+1)
@@ -6472,7 +6472,7 @@
 > d ave(q,t=3,t=9,2)
  1 0 0.00358008 0.00358008 0.00358008 0
 > d ave(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00382414 0.00382414 0.00382414 0
 +1 0 0.00340611 0.00340611 0.00340611 0
 > d ave(q,t=9,t=3)
@@ -6506,19 +6506,19 @@
 -fails
 +1 0 0.00431572 0.00431572 0.00431572 0
 > d ave(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00416237 0.00416237 0.00416237 0
 +1 0 0.00390965 0.00390965 0.00390965 0
 > d ave(q,t=1,t=20,12hr)
  1 0 0.0061343 0.0061343 0.0061343 0
 > d ave(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00514563 0.00514563 0.00514563 0
 +1 0 0.00605658 0.00605658 0.00605658 0
 > d ave(q,t+0,t=24,4)
  1 0 0.00594248 0.00594248 0.00594248 0
 > d ave(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00516792 0.00516792 0.00516792 0
 +1 0 0.00601806 0.00601806 0.00601806 0
 > d mean(q,t=1,t=12)
@@ -6530,7 +6530,7 @@
 > d mean(q,t=3,t=9,2)
  1 0 0.00358008 0.00358008 0.00358008 0
 > d mean(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00382414 0.00382414 0.00382414 0
 +1 0 0.00340611 0.00340611 0.00340611 0
 > d mean(q,t=9,t=3)
@@ -6564,19 +6564,19 @@
 -fails
 +1 0 0.00431572 0.00431572 0.00431572 0
 > d mean(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00416237 0.00416237 0.00416237 0
 +1 0 0.00390965 0.00390965 0.00390965 0
 > d mean(q,t=1,t=20,12hr)
  1 0 0.0061343 0.0061343 0.0061343 0
 > d mean(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00514563 0.00514563 0.00514563 0
 +1 0 0.00605658 0.00605658 0.00605658 0
 > d mean(q,t+0,t=24,4)
  1 0 0.00594248 0.00594248 0.00594248 0
 > d mean(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.00516792 0.00516792 0.00516792 0
 +1 0 0.00601806 0.00601806 0.00601806 0
 > d sum(q,t=1,t=12)
@@ -6588,7 +6588,7 @@
 > d sum(q,t=3,t=9,2)
  1 0 0.0143203 0.0143203 0.0143203 0
 > d sum(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.0936915 0.0936915 0.0936915 0
 +1 0 0.0102183 0.0102183 0.0102183 0
 > d sum(q,t=9,t=3)
@@ -6622,19 +6622,19 @@
 -fails
 +1 0 0.0129471 0.0129471 0.0129471 0
 > d sum(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.299691 0.299691 0.299691 0
 +1 0 0.00977412 0.00977412 0.00977412 0
 > d sum(q,t=1,t=20,12hr)
  1 0 0.061343 0.061343 0.061343 0
 > d sum(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 1.02913 1.02913 1.02913 0
 +1 0 0.0575375 0.0575375 0.0575375 0
 > d sum(q,t+0,t=24,4)
  1 0 0.0356549 0.0356549 0.0356549 0
 > d sum(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 1.25064 1.25064 1.25064 0
 +1 0 0.0330993 0.0330993 0.0330993 0
 > d sumg(q,t=1,t=12)
@@ -6644,7 +6644,7 @@
 > d sumg(q,t=3,t=9,2)
  1 0 0.0143203 0.0143203 0.0143203 0
 > d sumg(q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.0240225 0.0240225 0.0240225 0
 +1 0 0.0143203 0.0143203 0.0143203 0
 > d sumg(q,t=9,t=3)
@@ -6672,19 +6672,19 @@
 -fails
 +1 0 0.0129471 0.0129471 0.0129471 0
 > d sumg(q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.0516573 0.0516573 0.0516573 0
 +1 0 0.0129471 0.0129471 0.0129471 0
 > d sumg(q,t=1,t=20,12hr)
  1 0 0.061343 0.061343 0.061343 0
 > d sumg(q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.122625 0.122625 0.122625 0
 +1 0 0.061343 0.061343 0.061343 0
 > d sumg(q,t+0,t=24,4)
  1 0 0.0356549 0.0356549 0.0356549 0
 > d sumg(q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 0.132019 0.132019 0.132019 0
 +1 0 0.0356549 0.0356549 0.0356549 0
 > d min(q,t=1,t=12)
@@ -7933,7 +7933,7 @@
 > d ave(ps,z=1,z=6,2)
  fails
 > d ave(ps,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 1000.75 1000.75 1000.75 0
 +fails
 > d ave(ps,z-1,z+1)
@@ -7979,7 +7979,7 @@
 > d mean(ps,z=1,z=6,2)
  fails
 > d mean(ps,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 1000.75 1000.75 1000.75 0
 +fails
 > d mean(ps,z-1,z+1)
@@ -8025,7 +8025,7 @@
 > d sum(ps,z=1,z=6,2)
  fails
 > d sum(ps,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 5003.73 5003.73 5003.73 0
 +fails
 > d sum(ps,z-1,z+1)
@@ -8071,7 +8071,7 @@
 > d sumg(ps,z=1,z=6,2)
  fails
 > d sumg(ps,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 6004.47 6004.47 6004.47 0
 +fails
 > d sumg(ps,z-1,z+1)
@@ -8679,7 +8679,7 @@
 > d ave(u,x=1,x=36,3)
  fails
 > d ave(u,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 1.75332 3.32033 2.58081 1.31275
 +fails
 > d ave(u,x-1,x+1)
@@ -8741,7 +8741,7 @@
 > d mean(u,x=1,x=36,3)
  fails
 > d mean(u,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 1.75332 3.32033 2.58081 1.31275
 +fails
 > d mean(u,x-1,x+1)
@@ -8803,7 +8803,7 @@
 > d sum(u,x=1,x=36,3)
  fails
 > d sum(u,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 61.3661 116.212 90.3285 45.9462
 +fails
 > d sum(u,x-1,x+1)
@@ -8865,7 +8865,7 @@
 > d sumg(u,x=1,x=36,3)
  fails
 > d sumg(u,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 67.1316 126.452 99.5129 50.6877
 +fails
 > d sumg(u,x-1,x+1)
@@ -9032,7 +9032,7 @@
 > d ave(u,y=2,y=18,2)
  fails
 > d ave(u,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -8 0 -5.64993 8.4208 0.695316 0.281614
 +fails
 > d ave(u,y-1,y+1)
@@ -9078,7 +9078,7 @@
 > d mean(u,y=2,y=18,2)
  fails
 > d mean(u,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -8 0 -4.80677 7.7995 0.911548 0.3879
 +fails
 > d mean(u,y-1,y+1)
@@ -9124,7 +9124,7 @@
 > d sum(u,y=2,y=18,2)
  fails
 > d sum(u,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -8 0 -76.9083 124.792 14.5848 6.2064
 +fails
 > d sum(u,y-1,y+1)
@@ -9170,7 +9170,7 @@
 > d sumg(u,y=2,y=18,2)
  fails
 > d sumg(u,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -8 0 -76.5696 128.659 16.809 7.24071
 +fails
 > d sumg(u,y-1,y+1)
@@ -9305,7 +9305,7 @@
 > d ave(u,z=1,z=6,2)
  fails
 > d ave(u,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 -7.78709 10.2506 0.694494 0.3057
 +fails
 > d ave(u,z-1,z+1)
@@ -9351,7 +9351,7 @@
 > d mean(u,z=1,z=6,2)
  fails
 > d mean(u,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 -7.78709 10.2506 0.694494 0.3057
 +fails
 > d mean(u,z-1,z+1)
@@ -9397,7 +9397,7 @@
 > d sum(u,z=1,z=6,2)
  fails
 > d sum(u,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 -38.9594 51.3202 3.47046 1.52695
 +fails
 > d sum(u,z-1,z+1)
@@ -9443,7 +9443,7 @@
 > d sumg(u,z=1,z=6,2)
  fails
 > d sumg(u,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -104 0 -46.6669 61.6238 4.15535 1.82322
 +fails
 > d sumg(u,z-1,z+1)
@@ -9552,7 +9552,7 @@
 > d ave(u,t=3,t=9,2)
  13 0 -1.08919 1.21691 -0.286444 -0.182606
 > d ave(u,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 1.47738 2.77817 2.01327 0.944405
 +13 0 -1.42115 1.05217 -0.549442 -0.313015
 > d ave(u,t=9,t=3)
@@ -9584,13 +9584,13 @@
 -fails
 +13 0 -0.366118 1.51753 0.385583 0.14546
 > d ave(u,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 0.666253 2.21309 1.26557 0.578031
 +13 0 -2.2302 0.409636 -1.23425 -0.650669
 > d ave(u,t=1,t=20,12hr)
  13 0 1.52747 2.51422 1.97628 0.938943
 > d ave(u,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 0.896853 2.16691 1.42088 0.661354
 +13 0 1.12181 2.18717 1.58368 0.74556
 > d ave(u,t+0,t=24,4)
@@ -9606,7 +9606,7 @@
 > d mean(u,t=3,t=9,2)
  13 0 -1.08919 1.21691 -0.286444 -0.182606
 > d mean(u,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 1.47738 2.77817 2.01327 0.944405
 +13 0 -1.42115 1.05217 -0.549442 -0.313015
 > d mean(u,t=9,t=3)
@@ -9638,13 +9638,13 @@
 -fails
 +13 0 -0.366118 1.51753 0.385583 0.14546
 > d mean(u,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 0.666253 2.21309 1.26557 0.578031
 +13 0 -2.2302 0.409636 -1.23425 -0.650669
 > d mean(u,t=1,t=20,12hr)
  13 0 1.52747 2.51422 1.97628 0.938943
 > d mean(u,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 0.896853 2.16691 1.42088 0.661354
 +13 0 1.12181 2.18717 1.58368 0.74556
 > d mean(u,t+0,t=24,4)
@@ -9660,7 +9660,7 @@
 > d sum(u,t=3,t=9,2)
  13 0 -4.35676 4.86764 -1.14578 -0.730422
 > d sum(u,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 36.1959 68.0652 49.3252 23.1379
 +13 0 -4.26344 3.15651 -1.64832 -0.939044
 > d sum(u,t=9,t=3)
@@ -9692,13 +9692,13 @@
 -fails
 +13 0 -1.09835 4.55258 1.15675 0.436379
 > d sum(u,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 47.9702 159.342 91.1208 41.6182
 +13 0 -5.57551 1.02409 -3.08563 -1.62667
 > d sum(u,t=1,t=20,12hr)
  13 0 15.2747 25.1422 19.7628 9.38943
 > d sum(u,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 179.37 433.383 284.176 132.271
 +13 0 10.6572 20.7781 15.0449 7.08282
 > d sum(u,t+0,t=24,4)
@@ -9712,7 +9712,7 @@
 > d sumg(u,t=3,t=9,2)
  13 0 -4.35676 4.86764 -1.14578 -0.730422
 > d sumg(u,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 -8.98492 7.82071 -3.08013 -1.84099
 +13 0 -4.35676 4.86764 -1.14578 -0.730422
 > d sumg(u,t=9,t=3)
@@ -9740,13 +9740,13 @@
 -fails
 +13 0 -1.09835 4.55258 1.15675 0.436379
 > d sumg(u,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 -24.3911 5.90291 -13.7558 -7.2585
 +13 0 -1.09835 4.55258 1.15675 0.436379
 > d sumg(u,t=1,t=20,12hr)
  13 0 15.2747 25.1422 19.7628 9.38943
 > d sumg(u,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -13 0 29.8576 50.3117 39.772 18.9027
 +13 0 15.2747 25.1422 19.7628 9.38943
 > d sumg(u,t+0,t=24,4)
@@ -9893,7 +9893,7 @@
 > d ave(u*q,x=1,x=36,3)
  fails
 > d ave(u*q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -6 0 0.0286588 0.0424288 0.0354416 0.0160122
 +fails
 > d ave(u*q,x-1,x+1)
@@ -9955,7 +9955,7 @@
 > d mean(u*q,x=1,x=36,3)
  fails
 > d mean(u*q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -6 0 0.0286588 0.0424288 0.0354416 0.0160122
 +fails
 > d mean(u*q,x-1,x+1)
@@ -10017,7 +10017,7 @@
 > d sum(u*q,x=1,x=36,3)
  fails
 > d sum(u*q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -6 0 1.00306 1.48501 1.24046 0.560427
 +fails
 > d sum(u*q,x-1,x+1)
@@ -10079,7 +10079,7 @@
 > d sumg(u*q,x=1,x=36,3)
  fails
 > d sumg(u*q,x=1,x=36,3,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -6 0 1.09972 1.607 1.34947 0.609754
 +fails
 > d sumg(u*q,x-1,x+1)
@@ -10246,7 +10246,7 @@
 > d ave(u*q,y=2,y=18,2)
  fails
 > d ave(u*q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0238543 0.101244 0.0282368 0.0148477
 +fails
 > d ave(u*q,y-1,y+1)
@@ -10292,7 +10292,7 @@
 > d mean(u*q,y=2,y=18,2)
  fails
 > d mean(u*q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0196737 0.0911906 0.026648 0.0139944
 +fails
 > d mean(u*q,y-1,y+1)
@@ -10338,7 +10338,7 @@
 > d sum(u*q,y=2,y=18,2)
  fails
 > d sum(u*q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.255758 1.45905 0.437026 0.229439
 +fails
 > d sum(u*q,y-1,y+1)
@@ -10388,7 +10388,7 @@
 > d sumg(u*q,y=2,y=18,2)
  fails
 > d sumg(u*q,y=2,y=18,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.251184 1.49261 0.454536 0.238488
 +fails
 > d sumg(u*q,y-1,y+1)
@@ -10523,7 +10523,7 @@
 > d ave(u*q,z=1,z=6,2)
  fails
 > d ave(u*q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -18 0 -0.0263687 0.127587 0.0372644 0.0187143
 +fails
 > d ave(u*q,z-1,z+1)
@@ -10569,7 +10569,7 @@
 > d mean(u*q,z=1,z=6,2)
  fails
 > d mean(u*q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -18 0 -0.0263687 0.127587 0.0372644 0.0187143
 +fails
 > d mean(u*q,z-1,z+1)
@@ -10615,7 +10615,7 @@
 > d sum(u*q,z=1,z=6,2)
  fails
 > d sum(u*q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -18 0 -0.131629 0.639751 0.18717 0.0939698
 +fails
 > d sum(u*q,z-1,z+1)
@@ -10661,7 +10661,7 @@
 > d sumg(u*q,z=1,z=6,2)
  fails
 > d sumg(u*q,z=1,z=6,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -18 0 -0.157164 0.767602 0.224614 0.112834
 +fails
 > d sumg(u*q,z-1,z+1)
@@ -10770,7 +10770,7 @@
 > d ave(u*q,t=3,t=9,2)
  108 0 -0.0190174 0.113837 0.0383628 0.0199775
 > d ave(u*q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0207222 0.127081 0.0389553 0.020376
 +108 0 -0.0205071 0.122466 0.0388555 0.0202562
 > d ave(u*q,t=9,t=3)
@@ -10804,19 +10804,19 @@
 -fails
 +108 0 -0.0117235 0.0849204 0.0364769 0.0189193
 > d ave(u*q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0123575 0.103291 0.0374615 0.019509
 +108 0 -0.015887 0.0914549 0.0366954 0.0189632
 > d ave(u*q,t=1,t=20,12hr)
  108 0 0.0226469 0.0428064 0.0324378 0.0165333
 > d ave(u*q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.00505026 0.0711935 0.0347777 0.0179262
 +108 0 0.0207666 0.0452465 0.0324354 0.0165035
 > d ave(u*q,t+0,t=24,4)
  108 0 0.0162614 0.0584422 0.0335792 0.017209
 > d ave(u*q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.00789422 0.0677063 0.0342735 0.0175366
 +108 0 0.0195823 0.0513294 0.0332286 0.0169874
 > d mean(u*q,t=1,t=12)
@@ -10828,7 +10828,7 @@
 > d mean(u*q,t=3,t=9,2)
  108 0 -0.0190174 0.113837 0.0383628 0.0199775
 > d mean(u*q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0207222 0.127081 0.0389553 0.020376
 +108 0 -0.0205071 0.122466 0.0388555 0.0202562
 > d mean(u*q,t=9,t=3)
@@ -10862,19 +10862,19 @@
 -fails
 +108 0 -0.0117235 0.0849204 0.0364769 0.0189193
 > d mean(u*q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.0123575 0.103291 0.0374615 0.019509
 +108 0 -0.015887 0.0914549 0.0366954 0.0189632
 > d mean(u*q,t=1,t=20,12hr)
  108 0 0.0226469 0.0428064 0.0324378 0.0165333
 > d mean(u*q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.00505026 0.0711935 0.0347777 0.0179262
 +108 0 0.0207666 0.0452465 0.0324354 0.0165035
 > d mean(u*q,t+0,t=24,4)
  108 0 0.0162614 0.0584422 0.0335792 0.017209
 > d mean(u*q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.00789422 0.0677063 0.0342735 0.0175366
 +108 0 0.0195823 0.0513294 0.0332286 0.0169874
 > d sum(u*q,t=1,t=12)
@@ -10886,7 +10886,7 @@
 > d sum(u*q,t=3,t=9,2)
  108 0 -0.0760696 0.455346 0.153451 0.0799101
 > d sum(u*q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.507693 3.11348 0.954406 0.499213
 +108 0 -0.0615215 0.367398 0.116567 0.0607685
 > d sum(u*q,t=9,t=3)
@@ -10920,19 +10920,19 @@
 -fails
 +108 0 -0.0351704 0.254761 0.109431 0.056758
 > d sum(u*q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.889738 7.43693 2.69723 1.40465
 +108 0 -0.0397174 0.228637 0.0917384 0.047408
 > d sum(u*q,t=1,t=20,12hr)
  108 0 0.226469 0.428064 0.324378 0.165333
 > d sum(u*q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 1.01005 14.2387 6.95554 3.58523
 +108 0 0.197283 0.429841 0.308137 0.156783
 > d sum(u*q,t+0,t=24,4)
  108 0 0.0975687 0.350653 0.201475 0.103254
 > d sum(u*q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 1.9104 16.3849 8.29418 4.24385
 +108 0 0.107703 0.282311 0.182757 0.0934309
 > d sumg(u*q,t=1,t=12)
@@ -10942,7 +10942,7 @@
 > d sumg(u*q,t=3,t=9,2)
  108 0 -0.0760696 0.455346 0.153451 0.0799101
 > d sumg(u*q,t=3,t=9,2,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.139858 0.836921 0.271103 0.14124
 +108 0 -0.0760696 0.455346 0.153451 0.0799101
 > d sumg(u*q,t=9,t=3)
@@ -10970,19 +10970,19 @@
 -fails
 +108 0 -0.0351704 0.254761 0.109431 0.056758
 > d sumg(u*q,time=06z1jan2020,time=00z4jan2020,1dy,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 -0.114166 0.991675 0.426273 0.219165
 +108 0 -0.0351704 0.254761 0.109431 0.056758
 > d sumg(u*q,t=1,t=20,12hr)
  108 0 0.226469 0.428064 0.324378 0.165333
 > d sumg(u*q,t=1,t=20,12hr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.451014 0.855231 0.65074 0.331568
 +108 0 0.226469 0.428064 0.324378 0.165333
 > d sumg(u*q,t+0,t=24,4)
  108 0 0.0975687 0.350653 0.201475 0.103254
 > d sumg(u*q,t+0,t=24,4,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -108 0 0.427651 1.13722 0.734511 0.375319
 +108 0 0.0975687 0.350653 0.201475 0.103254
 > d min(u*q,t=1,t=12)
@@ -12188,13 +12188,13 @@
 > d amin(1,lon=355,lon=365,lat=-5,lat=5)
  1 0 1 1 1 0
 > d amin(1,x=7,x=3,y=9,y=2)
-! the original gives a constant for a region that is none (1.0.19)
+! the original gives a constant for a region that is none (1.0.18)
 -1 0 1 1 1 0
 +fails
 > d amin(1,x=0,x=40,y=0,y=25)
  1 0 1 1 1 0
 > d amin(1,lon=20,lon=20,lat=10,lat=10)
-! the original gives a constant for a region that is none (1.0.19)
+! the original gives a constant for a region that is none (1.0.18)
 -1 0 1 1 1 0
 +fails
 > d amin(1,x=11,x=14,y=4,y=6)
@@ -12216,199 +12216,199 @@
 > d amax(1,lon=355,lon=365,lat=-5,lat=5)
  1 0 1 1 1 0
 > d amax(1,x=7,x=3,y=9,y=2)
-! the original gives a constant for a region that is none (1.0.19)
+! the original gives a constant for a region that is none (1.0.18)
 -1 0 1 1 1 0
 +fails
 > d amax(1,x=0,x=40,y=0,y=25)
  1 0 1 1 1 0
 > d amax(1,lon=20,lon=20,lat=10,lat=10)
-! the original gives a constant for a region that is none (1.0.19)
+! the original gives a constant for a region that is none (1.0.18)
 -1 0 1 1 1 0
 +fails
 > d amax(1,x=11,x=14,y=4,y=6)
  1 0 1 1 1 0
 > d aminlocx(1,lon=0,lon=360,lat=-90,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocx(1,x=1,x=36,y=1,y=19)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocx(1,global)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocx(1,g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocx(1,x=2.5,x=20.3,y=3.2,y=9.9)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 2 2 2 0
 > d aminlocx(1,lon=33,lon=77,lat=-25,lat=44)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 4 4 4 0
 > d aminlocx(1,lon=-20,lon=20,lat=60,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 -1 -1 -1 0
 > d aminlocx(1,lon=355,lon=365,lat=-5,lat=5)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 36 36 36 0
 > d aminlocx(1,x=7,x=3,y=9,y=2)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d aminlocx(1,x=0,x=40,y=0,y=25)
  1 0 0 0 0 0
 > d aminlocx(1,lon=20,lon=20,lat=10,lat=10)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d aminlocx(1,x=11,x=14,y=4,y=6)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 11 11 11 0
 > d aminlocy(1,lon=0,lon=360,lat=-90,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocy(1,x=1,x=36,y=1,y=19)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocy(1,global)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocy(1,g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d aminlocy(1,x=2.5,x=20.3,y=3.2,y=9.9)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 3 3 3 0
 > d aminlocy(1,lon=33,lon=77,lat=-25,lat=44)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 7 7 7 0
 > d aminlocy(1,lon=-20,lon=20,lat=60,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 16 16 16 0
 > d aminlocy(1,lon=355,lon=365,lat=-5,lat=5)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 9 9 9 0
 > d aminlocy(1,x=7,x=3,y=9,y=2)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d aminlocy(1,x=0,x=40,y=0,y=25)
  1 0 0 0 0 0
 > d aminlocy(1,lon=20,lon=20,lat=10,lat=10)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d aminlocy(1,x=11,x=14,y=4,y=6)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 4 4 4 0
 > d amaxlocx(1,lon=0,lon=360,lat=-90,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocx(1,x=1,x=36,y=1,y=19)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocx(1,global)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocx(1,g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocx(1,x=2.5,x=20.3,y=3.2,y=9.9)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 2 2 2 0
 > d amaxlocx(1,lon=33,lon=77,lat=-25,lat=44)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 4 4 4 0
 > d amaxlocx(1,lon=-20,lon=20,lat=60,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 -1 -1 -1 0
 > d amaxlocx(1,lon=355,lon=365,lat=-5,lat=5)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 36 36 36 0
 > d amaxlocx(1,x=7,x=3,y=9,y=2)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d amaxlocx(1,x=0,x=40,y=0,y=25)
  1 0 0 0 0 0
 > d amaxlocx(1,lon=20,lon=20,lat=10,lat=10)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d amaxlocx(1,x=11,x=14,y=4,y=6)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 11 11 11 0
 > d amaxlocy(1,lon=0,lon=360,lat=-90,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocy(1,x=1,x=36,y=1,y=19)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocy(1,global)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocy(1,g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 1 1 1 0
 > d amaxlocy(1,x=2.5,x=20.3,y=3.2,y=9.9)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 3 3 3 0
 > d amaxlocy(1,lon=33,lon=77,lat=-25,lat=44)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 7 7 7 0
 > d amaxlocy(1,lon=-20,lon=20,lat=60,lat=90)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 16 16 16 0
 > d amaxlocy(1,lon=355,lon=365,lat=-5,lat=5)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 9 9 9 0
 > d amaxlocy(1,x=7,x=3,y=9,y=2)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d amaxlocy(1,x=0,x=40,y=0,y=25)
  1 0 0 0 0 0
 > d amaxlocy(1,lon=20,lon=20,lat=10,lat=10)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +fails
 > d amaxlocy(1,x=11,x=14,y=4,y=6)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 0 0 0 0
 +1 0 4 4 4 0
 @ open grid.ctl ; set gxout print ; set prnopts %.7g 8 1 ; set warn off ; set lon 50 ; set lat 20 ; set lev 850 ; set t 1 12
@@ -12921,67 +12921,67 @@
 -1 0 0.00866243 0.00866243 0.00866243 0
 +1 0 0.00820659 0.00820659 0.00820659 0
 > d aminlocx(ave(u,x=1,x=36),g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 6 6 6 0
 +1 0 1 1 1 0
 > d aminlocx(ave(u,x=1,x=36),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 4 4 4 0
 +1 0 3 3 3 0
 > d aminlocx(mean(q,y=1,y=19),g)
  1 0 10 10 10 0
 > d aminlocx(mean(q,y=1,y=19),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 10 10 10 0
 +1 0 9 9 9 0
 > d aminlocy(ave(u,x=1,x=36),g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 1 1 1 0
 +1 0 6 6 6 0
 > d aminlocy(ave(u,x=1,x=36),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 4 4 4 0
 +1 0 6 6 6 0
 > d aminlocy(mean(q,y=1,y=19),g)
  1 0 1 1 1 0
 > d aminlocy(mean(q,y=1,y=19),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 1 1 1 0
 +1 0 4 4 4 0
 > d amaxlocx(ave(u,x=1,x=36),g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 15 15 15 0
 +1 0 1 1 1 0
 > d amaxlocx(ave(u,x=1,x=36),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 11 11 11 0
 +1 0 3 3 3 0
 > d amaxlocx(mean(q,y=1,y=19),g)
  1 0 1 1 1 0
 > d amaxlocx(mean(q,y=1,y=19),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 2 2 2 0
 +1 0 3 3 3 0
 > d amaxlocy(ave(u,x=1,x=36),g)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 1 1 1 0
 +1 0 15 15 15 0
 > d amaxlocy(ave(u,x=1,x=36),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 3 3 3 0
 +1 0 12 12 12 0
 > d amaxlocy(mean(q,y=1,y=19),g)
  1 0 1 1 1 0
 > d amaxlocy(mean(q,y=1,y=19),x=3,x=9,y=4,y=12)
-! the original mixes up X and Y of a field that lacks one of them (1.0.19)
+! the original mixes up X and Y of a field that lacks one of them (1.0.18)
 -1 0 1 1 1 0
 +1 0 4 4 4 0
 > d scorr(ave(u,x=1,x=36),lat,g)
-! scorr takes a field that lacks X or Y (1.0.19)
+! scorr takes a field that lacks X or Y (1.0.18)
 -fails
 +1 0 0.892024 0.892024 0.892024 0
 > d scorr(u,ave(u,x=1,x=36),g)
-! scorr takes a field that lacks X or Y (1.0.19)
+! scorr takes a field that lacks X or Y (1.0.18)
 -fails
 +1 0 0.0613165 0.0613165 0.0613165 0
 @ open region.ctl ; set gxout print ; set prnopts %.7g 8 1 ; set warn off ; set lon 115 ; set lat 20 ; set lev 500 ; set t 5
@@ -13046,7 +13046,7 @@
 > d ave(t,t=1,t=24,12)
  1 0 277.375 277.375 277.375 0
 > d ave(t,t=1,t=24,12,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 276.318 276.318 276.318 0
 +1 0 277.406 277.406 277.406 0
 > d ave(t,time=jan2019,time=dec2019)
@@ -13058,7 +13058,7 @@
 > d ave(t,time=jan2019,time=dec2020,1yr)
  1 0 277.375 277.375 277.375 0
 > d ave(t,time=jan2019,time=dec2020,1yr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 276.318 276.318 276.318 0
 +1 0 277.406 277.406 277.406 0
 > d ave(t,t-1,t+1)
@@ -13128,7 +13128,7 @@
 > d mean(t,t=1,t=24,12)
  1 0 277.375 277.375 277.375 0
 > d mean(t,t=1,t=24,12,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 276.318 276.318 276.318 0
 +1 0 277.406 277.406 277.406 0
 > d mean(t,time=jan2019,time=dec2019)
@@ -13140,7 +13140,7 @@
 > d mean(t,time=jan2019,time=dec2020,1yr)
  1 0 277.375 277.375 277.375 0
 > d mean(t,time=jan2019,time=dec2020,1yr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 276.318 276.318 276.318 0
 +1 0 277.406 277.406 277.406 0
 > d mean(t,t-1,t+1)
@@ -13210,7 +13210,7 @@
 > d sum(t,t=1,t=24,12)
  1 0 554.749 554.749 554.749 0
 > d sum(t,t=1,t=24,12,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 75296.8 75296.8 75296.8 0
 +1 0 416.109 416.109 416.109 0
 > d sum(t,time=jan2019,time=dec2019)
@@ -13222,7 +13222,7 @@
 > d sum(t,time=jan2019,time=dec2020,1yr)
  1 0 554.749 554.749 554.749 0
 > d sum(t,time=jan2019,time=dec2020,1yr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 75296.8 75296.8 75296.8 0
 +1 0 416.109 416.109 416.109 0
 > d sum(t,t-1,t+1)
@@ -13290,7 +13290,7 @@
 > d sumg(t,t=1,t=24,12)
  1 0 554.749 554.749 554.749 0
 > d sumg(t,t=1,t=24,12,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 6342.4 6342.4 6342.4 0
 +1 0 554.749 554.749 554.749 0
 > d sumg(t,time=jan2019,time=dec2019)
@@ -13300,7 +13300,7 @@
 > d sumg(t,time=jan2019,time=dec2020,1yr)
  1 0 554.749 554.749 554.749 0
 > d sumg(t,time=jan2019,time=dec2020,1yr,-b)
-! an increment counts for nothing with -b in the original (1.0.19)
+! an increment counts for nothing with -b in the original (1.0.18)
 -1 0 6342.4 6342.4 6342.4 0
 +1 0 554.749 554.749 554.749 0
 > d sumg(t,t-1,t+1)
