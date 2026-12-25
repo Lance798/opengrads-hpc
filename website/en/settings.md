@@ -5,7 +5,9 @@ too. After a `SET error` everything is as it was
 <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>, and a message shows how the setting is typed.
 
 Most settings of a plot hold until the picture is cleared; those of the page, the
-map, and the axes stay until `reset`.
+map, and the axes stay until `reset`. `reset settings`
+<span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> gives them their defaults without
+clearing the picture, for scripts that draw many frames.
 
 ## Region
 

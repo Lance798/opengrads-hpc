@@ -1365,14 +1365,109 @@ gaint i;
   gaprnt (1,"All files closed; all defined objects released;\n");
 }
 
+/* "reset settings" gives the options and the dimensions their defaults and leaves the
+   page as it is, and double buffering on.  A script that draws frame after frame
+   begins each of them with it.  With "keep", the options from before come back when
+   the command ends that the user gave: animate does not change what is set.  What
+   belongs to the picture stays as the script leaves it: the dimensions, the virtual
+   page, and the scaling. */
+
+static struct gacmn *kept=NULL;    /* the options from before, with texts of their own */
+static gaint keptfont,kepthersh;
+
+#define FROMTO(f,l) offsetof(struct gacmn,f), offsetof(struct gacmn,l)
+#define ONE(f) offsetof(struct gacmn,f), offsetof(struct gacmn,f)+sizeof(((struct gacmn *)0)->f)
+static const size_t keptparts[][2] = {
+  {FROMTO(paflg,clstr)}, {FROMTO(rainmn,shdcls)}, {FROMTO(ccolor,rmin)}, {FROMTO(grflag,arrflg)}, {ONE(arlflg)}, {ONE(ahdsiz)},
+  {FROMTO(hemflg,prstr)}, {FROMTO(prlnum,mpdset)}, {FROMTO(mpcols,ylpos)}, {FROMTO(xlevs,xlstr)}, {FROMTO(xlab,xlabs)},
+  {FROMTO(tlsupp,shpfname)}, {FROMTO(grdsflg,dbflg)}, {FROMTO(statflg,impnam)}, {ONE(impcmd)}, {FROMTO(ptflg,cachesf)},
+  {FROMTO(fillpoly,xgeom)}, {ONE(loopincr)} };
+#undef FROMTO
+#undef ONE
+
+static void droptexts (struct gacmn *of, gaint maps) {
+gaint i;
+  if (of->clstr) gree (of->clstr,"f199");
+  if (of->xlstr) gree (of->xlstr,"f197");
+  if (of->ylstr) gree (of->ylstr,"f198");
+  if (of->xlabs) gree (of->xlabs,"f200");
+  if (of->ylabs) gree (of->ylabs,"f201");
+  if (of->prstr) gree (of->prstr,"f202");
+  of->clstr = of->xlstr = of->ylstr = of->xlabs = of->ylabs = of->prstr = NULL;
+  if (maps) for (i=0; i<8; i++) {
+    if (of->mpdset[i]) gree (of->mpdset[i],"g1");
+    of->mpdset[i] = NULL;
+  }
+}
+
+static void copytexts (struct gacmn *to, const struct gacmn *from) {
+gaint i;
+  to->clstr = gaundostr (from->clstr,1);
+  to->xlstr = gaundostr (from->xlstr,1);
+  to->ylstr = gaundostr (from->ylstr,1);
+  to->prstr = gaundostr (from->prstr,1);
+  to->xlabs = gaundostr (from->xlabs,from->ixlabs);
+  to->ylabs = gaundostr (from->ylabs,from->iylabs);
+  to->ixlabs = from->ixlabs;
+  to->iylabs = from->iylabs;
+  for (i=0; i<8; i++) to->mpdset[i] = gaundostr (from->mpdset[i],1);
+}
+
+static void forgetkept (void) {
+  if (kept==NULL) return;
+  droptexts (kept,1);
+  gree (kept,"keptopts");
+  kept = NULL;
+}
+
+static void keepoptions (struct gacmn *pcm) {
+  if (kept) return;
+  kept = (struct gacmn *)galloc(sizeof(struct gacmn),"keptopts");
+  if (kept==NULL) return;
+  memcpy (kept,pcm,sizeof(struct gacmn));
+  copytexts (kept,pcm);
+  keptfont = gxqdf();
+  kepthersh = gxdbqhersh();
+}
+
+static void bringback (struct gacmn *pcm) {
+size_t i,at;
+  if (kept==NULL) return;
+  for (i=0; i<sizeof(keptparts)/sizeof(keptparts[0]); i++) {
+    at = keptparts[i][0];
+    memcpy ((char *)pcm+at,(char *)kept+at,keptparts[i][1]-at);
+  }
+  droptexts (pcm,1);
+  copytexts (pcm,kept);
+  gxdbsethersh (kepthersh);
+  gxchdf (keptfont);
+  forgetkept();
+  gapicback();
+}
+
 static gaint cmdreset (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-gaint reinit=argis(a,"reinit"),i;
+gaint reinit=argis(a,"reinit"),settings=0,dbflg=pcm->dbflg,sig=pcm->sig,i;
+
+  if (!reinit && argnext(a) && argis(a,"settings")) {
+    settings = 1;
+    if (argnext(a)) {
+      if (!argis(a,"keep")) {
+        gaprnt (0,"RESET error:  Invalid option\n");
+        return (1);
+      }
+      keepoptions (pcm);
+    }
+  }
+  else forgetkept();
 
   pcm->xsiz = pcm->pxsize;         /* the virtual page */
   pcm->ysiz = pcm->pysize;
   gxvpag (pcm->xsiz, pcm->ysiz, 0.0, pcm->xsiz, 0.0, pcm->ysiz);
+  droptexts (pcm,0);
   gainit();
-  for (i=1; i<5; i++) gacln (pcm,i);
+  pcm->sig = sig;                  /* Ctrl-C stays pressed */
+  if (settings) pcm->dbflg = dbflg;
+  for (i=1; i<(settings ? 2 : 5); i++) gacln (pcm,i);
   if (reinit) forgetall (pcm);
 
   if (pcm->fnum>0 && pcm->pfi1) {  /* the default file and the dimensions */
@@ -1387,6 +1482,10 @@ gaint reinit=argis(a,"reinit"),i;
   gxchdf (0);                      /* set default font to 0 */
   gxcolr (1);                      /* set color to foreground */
   gxdbsettransclr (-1);            /* unset any transparent color override */
+  if (settings) {
+    gaprnt (1,"The options and the dimensions have been reset\n");
+    return (0);
+  }
   gxfrme (1);
   if (reinit) gaprnt (1,"All GrADS attributes have been reinitialized\n");
   else gaprnt (1,"Most GrADS attributes have been reset\n");
@@ -1525,7 +1624,8 @@ char *cmd,*ccc,*comhome,*hintcom=NULL;
   *(ccc+strlen(com)+1) = '\0';
   cmd = ccc;
   lowcas (cmd);
-  if (cmpwrd("quit",cmd) || cmpwrd("reinit",cmd) || cmpwrd("reset",cmd) || cmpwrd("close",cmd))
+  if (cmpwrd("quit",cmd) || cmpwrd("reinit",cmd) || cmpwrd("close",cmd) ||
+      (cmpwrd("reset",cmd) && !(nxtwrd(cmd) && cmpwrd("settings",nxtwrd(cmd)))))
     ga_time_shutdown();
 
   gacmdlvl++;
@@ -1577,6 +1677,7 @@ char *cmd,*ccc,*comhome,*hintcom=NULL;
   }
   gacmdlvl--;
   if (gacmdlvl==0) {
+    bringback(pcm);                  /* the options that a script kept aside */
     i = gaundokeep(pcm);             /* Keep an undo step if we drew or cleared */
     gaprogreset();                   /* and take any progress line away */
     if (gacut()) gacutend(pcm,i);

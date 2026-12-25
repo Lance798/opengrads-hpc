@@ -1,0 +1,22 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Levels without units, as some tools leave them. TestSelfDescribing.sh changes the name
+// mlev and the four values.
+netcdf levels_unnamed {
+dimensions:
+  mlev = 4 ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  float mlev(mlev) ;
+    mlev:axis = "Z" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(mlev, lat, lon) ;
+data:
+  mlev = 1000, 850, 700, 500 ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4 ;
+}

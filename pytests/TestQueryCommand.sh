@@ -82,6 +82,12 @@ for name,commands in scenes.items():
     assert close(numbers(backgrid),[float(p) for p in place],0.02),(name,grid,backgrid,place)
     assert close(numbers(worldgrid),index,0.02),(name,worldgrid,grid)
     assert re.findall(r'(\S+) = ',fromgrid)==re.findall(r'(\S+) = ',world),(name,fromgrid,world)
+# On an axis of values, or of stations, grid and world are the same. It took the grid of a map drawn before it
+for lines in (('set lat 12','d q'),('set lat 12','set xyrev on','d q'),('set gxout scatter','d q;q'),('set lat 12','set lon 101','set t 1 4','d q')):
+    ask=('q gxinfo','q xy2gr 5 4','q gr2w 2 0.5','q w2gr 2 0.5') if 'set t 1 4' not in lines else ('q gxinfo','q xy2gr 5 4')
+    alone=run('open '+ctl,*lines,*ask)[-len(ask)+1:]
+    after=run('open '+ctl,'d q','c norset','d q',*lines,*ask)[-len(ask)+1:]
+    assert alone==after,(lines,alone,after)
 out=run('q xy2w','open '+ctl,'q w2xy 1 1','d q','q xy2w a b','q w2gr 100','q gr2xy','q pp2xy 1','q ll2xy')
 for o,said in zip(out[4:],('QUERY XY2W x y','QUERY W2GR Lon Lat','QUERY GR2XY Xdim Ydim','QUERY PP2XY ppx ppy','QUERY LL2XY lon lat')):
     assert 'Syntax is '+said in o,(o,said)

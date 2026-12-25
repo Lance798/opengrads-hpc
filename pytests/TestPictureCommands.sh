@@ -312,6 +312,43 @@ class Frames(unittest.TestCase):
                         '-mp4', '-mp4 -free', "-mp4 it's", '-mp4 a%d', '-fps', '-fps 0', '-fps x', 'white', '1 3 x300'):
             self.assertIn('Usage: animate', grads('open grid.ctl', 'd a', 'animate '+options)[2], options)
 
+    def test_every_frame_begins_anew(self):
+        """What a later layer sets, or was set after the picture, is not for the first layer of the next frame."""
+        pictures = {
+            'level': ['set gxout shaded', 'd a', 'set gxout contour', 'set z 3', 'd b'],
+            'labels': ['set gxout shaded', 'd a', 'set xlab off', 'set ylab off', 'set lon 105 112', 'set gxout contour', 'd b'],
+            'panels': ['set parea 1 5 1 7', 'd a', 'set parea 6 10 1 7', 'set gxout grfill', 'set grid off', 'd b'],
+            'string': ['d a', 'set string 2 c 6 30', 'set strsiz 0.3', 'draw string 5.5 4 text', 'set lev 700', 'd b'],
+        }
+        after = ['set gxout grfill', 'set lev 700', 'set lon 101 103', 'set xlopts 2 9 0.3', 'set strsiz 0.4', 'set clevs 1 2']
+        for name, picture in pictures.items():
+            out = grads('open grid.ctl', 'set t 2', *picture, *after, 'animate -free -png %s' % name, 'animate -free -gs m',
+                        'q gxout', 'd a', 'q commands')
+            self.assertIn('2D Graphic, 1 expr = Grfill', out[-3], name)                 # what was set stays set
+            self.assertIn('set clevs 1 2', out[-1], name)
+            if name != 'labels':                                                        # it has none on the axis
+                self.assertIn('set xlopts 2 9 0.3', out[-1], name)
+            hand = []
+            for t in range(1, NT+1):
+                hand += ['reinit', 'open grid.ctl', 'set t %d' % t, 'set timelab off', *picture, 'set string 1 br 4 0', 'set strsiz 0.12 0.13',
+                         'draw string 10.9 0.0801 %02dZ01JAN2020' % (t-1), 'printim hand%d.png' % t]
+            grads(*hand, 'reinit', 'run m.gs', 'printim last.png')
+            for t in range(1, NT+1):
+                self.assertEqual(pixels('%s%03d.png' % (name, t)), pixels('hand%d.png' % t), (name, t))
+            self.assertEqual(pixels('last.png'), pixels('hand%d.png' % NT), name)
+        # by hand in a script: the page and double buffering stay as they are
+        out = grads('open grid.ctl', 'set z 2', 'set gxout shaded', 'd a', 'reset settings', 'q dims', 'q gxout', 'd b',
+                    'printim both.png', 'q commands', 'reset settings now', 'c', 'd a', 'set gxout shaded', 'reset settings',
+                    'd b', 'printim one.png', 'q commands')
+        self.assertIn('Lev = 1000', out[5])
+        self.assertIn('2D Graphic, 1 expr = Contour', out[6])
+        self.assertIn('reset settings', out[9])
+        self.assertIn('Invalid option', out[10])
+        for text, name in (out[9], 'both.png'), (out[17], 'one.png'):
+            self.assertIn(SAME, text)
+            grads(*[line for line in text.strip().splitlines() if line[:1] != '*'], 'printim again.png')
+            self.assertEqual(pixels(name), pixels('again.png'))
+
     def test_undo_an_animation(self):
         before = ['open grid.ctl', 'set t 2', 'set gxout shaded', 'set clevs 0 5 10', 'd a', 'cbarn', 'set gxout contour',
                   'set clevs 3 6', 'd b', 'draw title before', 'printim before.png x300 y225', 'q commands', 'q dims']

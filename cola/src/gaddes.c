@@ -33,7 +33,8 @@ void ll2ops (gadouble *, gadouble , gadouble , gadouble *, gadouble *);
 
 /* Read the next line of a descriptor, without the blanks before it. rec gets it
    in lower case and mrec as it is; pointers into the line before are of no use
-   any more. Returns 1 at the end of the file. */
+   any more. A tab is a blank, but for the texts of attributes. Returns 1 at the
+   end of the file. */
 
 gaint garecnext (struct garec *line, FILE *f) {
 char *more;
@@ -42,8 +43,9 @@ gaint n,i;
   n = gagetline (f,&line->mrec,&line->msize);
   if (n<0) return (1);
   if (n>0 && line->mrec[n-1]=='\r') line->mrec[--n] = '\0';
-  for (i=0; line->mrec[i]==' '; i++) ;
+  for (i=0; line->mrec[i]==' ' || line->mrec[i]=='\t'; i++) ;
   if (i>0) memmove (line->mrec,line->mrec+i,n-i+1);
+  if (*(line->mrec)!='@') for (more=line->mrec; *more; more++) if (*more=='\t') *more = ' ';
   if (line->rsize<line->msize) {
     more = (char *)realloc(line->rec,line->msize);
     if (more==NULL) {

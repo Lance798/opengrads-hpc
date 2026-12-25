@@ -11,7 +11,7 @@ test_root="$(mktemp -d /tmp/opengrads-self-describing-test.XXXXXX)"
 trap 'rm -rf -- "$test_root"' EXIT
 
 python3 - "$launcher" "$build_root" "$test_root" "$repo_root/pytests/data/sdf" <<'PYTHON'
-import os,re,shutil,subprocess,sys
+import os,re,shutil,struct,subprocess,sys
 from pathlib import Path
 launcher,build,directory,fixtures=sys.argv[1:]
 root=Path(directory); fixtures=Path(fixtures)
@@ -92,6 +92,21 @@ for opened in ('sdfopen levels_pa.nc','xdfopen levels.ctl'):
     out=run(opened,'set z 1 3','q dims','set gxout print','set prnopts %g 3 1','set x 1','set y 1','d v')
     found.append((re.search(r'Lev = .*',out[2]).group(0),out[-1]))
 assert found[0]==found[1] and found[0][0].startswith('Lev = 1000 to 800 ') and '101 201 301' in found[0][1],found
+# Without units, their name and their values tell which way they go. 1000 to 500 hPa was upside down
+levels=lambda *v: struct.pack('>4f',*v)
+bare=(fixtures/'levels_unnamed.nc').read_bytes(); assert bare.count(levels(1000,850,700,500))==1 and bare.count(b'mlev')==2
+for name,given,shown,order in (('mlev',(1000,850,700,500),'1000 to 500','1 2 3 4'),('mlev',(500,700,850,1000),'500 to 1000','1 2 3 4'),
+                               ('plev',(500,700,850,1000),'1000 to 500','4 3 2 1'),('plev',(1000,850,700,500),'1000 to 500','1 2 3 4'),
+                               ('alti',(1000,850,700,500),'500 to 1000','4 3 2 1'),('mlev',(2000,1500,700,10),'10 to 2000','4 3 2 1'),
+                               ('mlev',(100000,85000,70000,500),'100000 to 500','1 2 3 4'),('mlev',(4,3,2,1),'4 to 1','1 2 3 4')):
+    (root/'bare_levels.nc').write_bytes(bare.replace(b'mlev',name.encode()).replace(levels(1000,850,700,500),levels(*given)))
+    out=run('sdfopen bare_levels.nc','set z 1 4','q dims','set gxout print','set prnopts %g 4 1','set x 1','set y 1','d v')
+    assert 'Lev = '+shown+' ' in out[2] and order in out[-1],(name,given,out[2],out[-1])
+# Tabs around what a descriptor says of a variable: the file was not opened
+(root/'tabs.ctl').write_text('dset ^bare_levels.nc\ndtype\tnetcdf\nundef -999\nxdef 2 linear 100 10\nydef 2 linear 10 10\n'
+                             'zdef 4 levels 4 3 2 1\ntdef 1 linear 1jan2000 1dy\nvars 1\n\tv=>speed\t4\tz,y,x\tof the wind\nendvars\n')
+out=run('open tabs.ctl','q file','set gxout print','set z 3','d speed')
+assert re.search(r'^ +speed +4 +z,y,x +of the wind$',out[1],re.M) and '3 3 3 3' in re.sub(r'\s+',' ',out[-1]),out
 # The first file is missing, or all of them
 shutil.copy(str(fixtures/'members_2.nc'),str(root/'late_2.nc'))
 (root/'late.ctl').write_text(template%'late_%ch.nc'); (root/'none.ctl').write_text(template%'none_%ch.nc')

@@ -37,6 +37,7 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 跑過 `gribmap` 之後，GRIB 的 ctl 檔又增減了變數<br><small>500 hPa 的溫度應該是 266.4 K。從第二個時間起，讀到的是別層或別的變數。</small> | `set t 2`<br>`d ta` | 288.7 | **`open` 會提醒重跑 `gribmap`** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 用 `xdfopen` 把多個檔案當成一個時，系集的第二個成員 | `set e 2`<br>`d v` | 缺值 | **1210** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `xdfopen` 的描述檔指定了高度變數<br><small>`zdef plev`，檔案裡是 1000、850、500 hPa。原版上下顛倒。</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 高度沒寫單位的檔案，1000 到 500<br><small>有 `axis` 屬性時；沒有的話，原版打不開。原版上下顛倒。</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 用度數設範圍後，以 `set fwex` 寫出的數字<br><small>範圍有 5 × 6 個格點，多出來的是網格以外的記憶體內容。</small> | `set lon 101 120`<br>`d ts` | 230 個 | **30 個** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | NetCDF-4 檔的標題，類型是字串時<br><small>變數說明也一樣，原版是空的。</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
@@ -81,7 +82,7 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 函數裡面再呼叫函數<br><small>裡面那個有兩個以上的引數時。</small> | `subwrd(sublin(result,2),8)` | 「Unmatched parens」錯誤 | **正常** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 在 `swap` 之後存圖<br><small>動畫播完之後也是。</small> | `'swap'`<br>`'printim plot.png'` | 空白頁 | **畫面上的圖** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 最後一行沒有換行，或指令前有 tab | `say 'last line'` | 不執行、內容錯亂 | **正常** | <span class="since" title="從這一版開始">1.0.17+</span> |
-| 畫了座標軸對調的圖之後，查頁面上某一點的格點編號<br><small>用了 `set xyrev on`，或畫時間對高度的圖。</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 畫了某些圖之後，查頁面上某一點的格點編號<br><small>用了 `set xyrev on`、畫時間對高度的圖，或在地圖上疊折線。</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ## 畫不出來或畫錯的圖 {#plots}
 

@@ -121,6 +121,8 @@ static gaint leaf=0;                   /* depth inside a command that is one */
 static gaint stale=0;                  /* settings may have gone (1), or come back (2) */
 static gaint lastreset=0;              /* number of the last reset, or next after reinit */
 static gaint lastreinit=0;             /* next number after the last reinit */
+static struct piclist aside;           /* settings that "reset settings keep" put aside, */
+static gaint asidenum=0;               /* and its number, until they are back */
 static gaint prunenext=1000;
 static char *pend=NULL;                /* the command running */
 static gadouble pendwords;             /* how much was drawn before it */
@@ -287,6 +289,7 @@ struct piccall *c;
 gaint i;
   for (i=0; i<all.n; i++) picentfree(all.e[i]);
   while ((c=calls)) { calls = c->next; free(c->cmd); picsetfree(c->deps); free(c); }
+  asidenum = aside.n = 0;
   free(all.e); free(live.e); free(opens.e); free(defs.e); free(colls.e); free(kept.e);
   memset(&kept,0,sizeof(kept));
   memset(&all,0,sizeof(all)); memset(&live,0,sizeof(live)); memset(&opens,0,sizeof(opens));
@@ -939,6 +942,7 @@ gaint i,j,n;
   for (i=0; i<opens.n; i++) opens.e[i]->mark = 1;
   for (i=0; i<defs.n; i++) defs.e[i]->mark = 1;
   for (i=0; i<colls.n; i++) colls.e[i]->mark = 1;
+  if (asidenum) for (i=0; i<all.n; i++) if (all.e[i]->kind==PIC_SET && all.e[i]->num<asidenum) all.e[i]->mark = 1;
   for (c=calls; c; c=c->next) c->keep = 0;
   for (c=cur; c; c=c->up) c->keep = 1;
   for (i=all.n-1; i>=0; i--) {                 /* what a later one needs is earlier */
@@ -1255,7 +1259,61 @@ gaint i,j,k;
     else all.e[j++] = e;
   }
   all.n = j;
+  if (lastreset>num0 && lastreset<=num1)           /* the one before it counts again */
+    for (lastreset=lastreinit, i=0; i<all.n; i++)
+      if (all.e[i]->kind==PIC_SET && all.e[i]->how==OPT_RESET && all.e[i]->num>lastreset) lastreset = all.e[i]->num;
   stale = 2;
+}
+
+/* The options are back that "reset settings keep" had put aside.  That is as if the
+   commands that had set them had been given once more. */
+
+void gapicback (void) {
+struct picent *e,*o;
+gaint i,j,bytes;
+
+  if (asidenum==0) return;
+  asidenum = 0;
+  for (i=0; i<aside.n; i++) {
+    o = aside.e[i];
+    free(pend);
+    pend = piccopy(o->cmd,strlen(o->cmd));
+    e = pend ? picnew(PIC_SET) : NULL;
+    if (e==NULL) { picstop(); return; }
+    e->call = NULL;
+    e->how = o->how;
+    e->value = o->value;
+    e->len = o->len;
+    e->key = o->key;
+    if (o->nrun==0) continue;
+    for (j=bytes=0; j<o->nrun; j++) bytes += o->run[j].len;
+    e->run = (struct picrun *)malloc(sizeof(struct picrun)*o->nrun);
+    e->val = (unsigned char *)malloc(bytes);
+    if (e->run==NULL || e->val==NULL) { picstop(); return; }
+    memcpy(e->run,o->run,sizeof(struct picrun)*o->nrun);
+    memcpy(e->val,o->val,bytes);
+    e->nrun = o->nrun;
+  }
+  aside.n = 0;
+  picsetfree(curset);
+  curset = NULL;
+  stale = 2;
+}
+
+/* Put them aside.  Those that no reset changes, such as colors, are not among them. */
+
+static void picaside (void) {
+struct picent *e;
+gaint i;
+  if (asidenum) return;
+  asidenum = picnum+1;
+  aside.n = 0;
+  for (i=0; i<live.n; i++) {
+    e = live.e[i];
+    if (e->kind!=PIC_SET || picisin(e->key,"clear canvas reset") || e->how==OPT_KEPT || e->how==OPT_NUMBER ||
+        e->how==OPT_BACK || e->how==OPT_VPAGE) continue;
+    if (picadd(&aside,e)) { picstop(); return; }
+  }
 }
 
 /* Is one of those it released wanted? */
@@ -1345,9 +1403,21 @@ gadouble words;
     for (i=all.n-1; i>=0; i--) if (all.e[i]->kind==PIC_DRAW && all.e[i]->gen==pendgen) break;
     picclear(pcm,OPT_CLEAR,"clear",before.dbflg || i<0 ? "c" : NULL);
   }
-  else if (!strcmp(w1,"reset")) picclear(pcm,OPT_RESET,"reset",NULL);
+  else if (!strcmp(w1,"reset") && !strcmp(w2,"settings")) {
+    /* The page stays as it is. When that is empty, it is like a reset */
+    if (rc==0) {
+      picword(pend,2,w1,sizeof(w1));
+      if (*w1) picaside();
+      if (picoff) return;
+      for (i=all.n-1; i>=0; i--) if (all.e[i]->kind==PIC_DRAW && all.e[i]->gen==pendgen) break;
+      if (i<0) picclear(pcm,OPT_RESET,"reset","reset settings");
+      else picsetting(pcm);
+    }
+  }
+  else if (!strcmp(w1,"reset")) { asidenum = 0; picclear(pcm,OPT_RESET,"reset",NULL); }
   else if (!strcmp(w1,"reinit")) {
     lastreset = lastreinit = picnum+1;
+    asidenum = 0;
     opens.n = defs.n = colls.n = 0;
     stale = 2;
   }

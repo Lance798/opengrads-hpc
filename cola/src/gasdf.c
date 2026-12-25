@@ -762,16 +762,31 @@ gaint i;
   return (isoneof(units,m) ? 1.0 : isoneof(units,km) ? 1000.0 : 0.0);
 }
 
+/* Levels without units: do their numbers get smaller with height?  That is so when
+   their name is that of a pressure, or when the file begins with the largest and all of
+   them can be hPa, Pa, a sigma, or layers counted from above.  A name for heights rules
+   it out. */
+
+static gaint downward (struct sdf *s, gadouble first, gadouble last) {
+static const char *const pressures[] = {"plev","pres","isobaric",NULL};
+static const char *const heights[] = {"z","height","alt","depth",NULL};
+const struct gavar *coord=s->coord[ZINDEX];
+  if (*atttext(s->pfi,coord,"units")) return (0);
+  if (!strcasecmp(atttext(s->pfi,coord,"standard_name"),"air_pressure") || beginsany(coord->longnm,pressures)) return (1);
+  if (beginsany(coord->longnm,heights)) return (0);
+  return (first>last && last>0.0 && (first<=1100.0 || (first>=50000.0 && first<=110000.0)));
+}
+
 /* Is an axis to be turned around?  Y goes from south to north here, and Z up,
    which is down with pressures, or if the file says that it is. */
 
-static gaint isreversed (struct sdf *s, gaint axis, gadouble first, gadouble second) {
+static gaint isreversed (struct sdf *s, gaint axis, const gadouble *vals, gaint n) {
 const char *positive;
   if (axis==XINDEX) return (0);
-  if (axis==YINDEX) return (second<first);
+  if (axis==YINDEX) return (vals[1]<vals[0]);
   positive = atttext(s->pfi,s->coord[axis],"positive");
-  if (*positive ? !strncasecmp(positive,"down",4) : (s->tohpa!=0.0)) return (second>first);
-  return (second<first);
+  if (*positive ? !strncasecmp(positive,"down",4) : (s->tohpa!=0.0 || downward(s,vals[0],vals[n-1]))) return (vals[1]>vals[0]);
+  return (vals[1]<vals[0]);
 }
 
 /* Set up an axis with the values that a variable has */
@@ -793,7 +808,7 @@ gadouble *vals,v,scale;
 
   if (axis==YINDEX) reversed = &(pfi->yrflg);          /* options yrev and zrev can have set them */
   if (axis==ZINDEX) reversed = &(pfi->zrflg);
-  if (reversed && n>1 && isreversed(s,axis,vals[0],vals[1])) *reversed = 1;
+  if (reversed && n>1 && isreversed(s,axis,vals,n)) *reversed = 1;
   if (reversed && *reversed) {
     for (i=0; i<n/2; i++) {
       v = vals[i];

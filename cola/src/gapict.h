@@ -25,6 +25,7 @@ gaint gapicreplay (const char *, struct gacmn *);
 gaint gapicreplaying (void);
 gaint gapicnumber (void);
 void  gapicundone (gaint, gaint);
+void  gapicback (void);
 
 /* What displays and defines calculated, for the trials of q commands */
 struct gastat;

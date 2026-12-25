@@ -264,7 +264,8 @@ tar -xzf opengrads-hpc-1.0.18-linux-x86_64.tar.gz
 ```
 
 Then run scripts of your own with both. This tells which of their pictures are not the
-same, and leaves all of them in `trial/old` and `trial/new`:
+same, and leaves all of them in `trial/old` and `trial/new`. The scripts run on copies of
+the files beside them, so that yours stay as they are:
 
 ```bash
 python3 release/try-scripts.py ~/opengrads-hpc-1.0.17-linux-x86_64 ~/opengrads-hpc-1.0.18-linux-x86_64 ~/scripts/*.gs

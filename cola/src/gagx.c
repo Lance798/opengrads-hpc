@@ -117,6 +117,21 @@ static void gayaxis (struct gacmn *pcm, struct gagrid *pgr, gaint rows) {
   pcm->yabval = gakeepscal (rows ? pgr->javals : pgr->iavals, rows ? pgr->jlinr : pgr->ilinr, pcm->ydim);
 }
 
+/* An axis without a grid: values, or stations.  There the coordinates of the grid are
+   those of the world, whatever was plotted before on this page. */
+
+static void gaxnogrid (struct gacmn *pcm, gaint dim) {
+  pcm->xdim = dim;
+  pcm->xgr2ab = pcm->xab2gr = NULL;
+  pcm->xgrval = pcm->xabval = NULL;
+}
+
+static void gaynogrid (struct gacmn *pcm, gaint dim) {
+  pcm->ydim = dim;
+  pcm->ygr2ab = pcm->yab2gr = NULL;
+  pcm->ygrval = pcm->yabval = NULL;
+}
+
 /* Copy the grid conversion and the map projection settings of the last
    plot, and put a copy back, for undo. */
 
@@ -921,7 +936,7 @@ gaint i;
 
   gamscl (pcm);       /* Do map level scaling */
   gawmap (pcm, 1);    /* Draw map */
-  pcm->xdim = 0; pcm->ydim = 1;
+  gaxnogrid (pcm,0); gaynogrid (pcm,1);
   gafram (pcm);
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
 
@@ -973,7 +988,7 @@ char lab[20];
 
   gamscl (pcm);       /* Do map level scaling */
   gawmap (pcm, 1);    /* Draw map */
-  pcm->xdim = 0; pcm->ydim = 1;
+  gaxnogrid (pcm,0); gaynogrid (pcm,1);
   gafram (pcm);
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
 
@@ -1067,8 +1082,8 @@ char lab[20];
 
   gamscl (pcm);       /* Do map level scaling */
   gawmap (pcm, 1);    /* Draw map */
-  pcm->xdim = 0;
-  pcm->ydim = 1;
+  gaxnogrid (pcm,0);
+  gaynogrid (pcm,1);
   gafram(pcm);
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
 
@@ -1373,8 +1388,8 @@ gaint i,num,rc;
 
   gamscl (pcm);       /* Do map level scaling */
   gawmap (pcm, 1);    /* Draw map */
-  pcm->xdim = 0;
-  pcm->ydim = 1;
+  gaxnogrid (pcm,0);
+  gaynogrid (pcm,1);
   gafram (pcm);
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
 
@@ -2322,14 +2337,14 @@ gaint axmov;
       }
     }
     if (rotflg) {
-      pcm->xdim = 5;  /* hard-coded 4 changed to 5 */
+      gaxnogrid (pcm,5);
       gayaxis (pcm,pgr,0);
       xt1 = y1; xt2 = y2; yt1 = x1; yt2 = x2;
       if (pcm->xflip) {xt1 = y2; xt2 = y1;}
       if (pcm->yflip) {yt1 = x2; yt2 = x1;}
     } else {
       gaxaxis (pcm,pgr,0);
-      pcm->ydim = 5;  /* hard-coded 4 changed to 5*/
+      gaynogrid (pcm,5);
       xt1 = x1; xt2 = x2; yt1 = y1; yt2 = y2;
       if (pcm->xflip) {xt1 = x2; xt2 = x1;}
       if (pcm->yflip) {yt1 = y2; yt2 = y1;}
@@ -2401,16 +2416,16 @@ gaint axmov;
       }
     }
     if (rotflg) {
-      pcm->xdim = 5;
-      pcm->ydim = dim;
+      gaxnogrid (pcm,5);
+      gaynogrid (pcm,dim);
       if (dim==3) pcm->ygrval = gakeepscal(stn->tvals,1,3);
       xt1 = cmn; xt2 = cmx; yt1 = x1; yt2 = x2;
       if (pcm->xflip) {xt1 = cmx; xt2 = cmn;}
       if (pcm->yflip) {yt1 = x2; yt2 = x1;}
       gxscal (pcm->xsiz1,pcm->xsiz2,pcm->ysiz1,pcm->ysiz2,xt1,xt2,yt1,yt2);
     } else {
-      pcm->xdim = dim;
-      pcm->ydim = 5;
+      gaxnogrid (pcm,dim);
+      gaynogrid (pcm,5);
       if (dim==3) pcm->xgrval = gakeepscal(stn->tvals,1,3);
       xt1 = x1; xt2 = x2; yt1 = cmn; yt2 = cmx;
       if (pcm->xflip) {xt1 = x1; xt2 = x2;}
@@ -3481,8 +3496,8 @@ char *r1mask, *r2mask, *cmask=NULL;
     }
   }
 
-  pcm->xdim = 5;  /* hard coded 4's changed to 5's */
-  pcm->ydim = 5;  /* hard coded 4's changed to 5's */
+  gaxnogrid (pcm,5);
+  gaynogrid (pcm,5);
 
   gamnmx (pgr1);
   gamnmx (pgr2);

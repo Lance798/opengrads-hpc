@@ -158,14 +158,18 @@ return
 
 * The picture for one time
 function frame(t)
-  'set timelab off'
+  'reset settings'
   'set t 't
+  'set timelab off'
   'set gxout shaded'
   'set clevs 0 50 100 150 200 250 300'
   'd zint(qc*rho)*1000'
   'cbarn'
   ...
 ```
+
+`reset settings` gives all options their defaults, so that nothing is left from the
+frame before. What you add belongs into `frame`, too, after that line.
 
 Range and options go along: `animate 1 last 6 -png frame -gs movie` has a loop
 over every sixth time that also writes the files, and with `-mp4 clouds` the
