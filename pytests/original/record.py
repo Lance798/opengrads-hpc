@@ -20,6 +20,7 @@ import compare
 # on each, under 1.0.17 where no other version is given.
 VARIES = r'set (lev 1000 200|lev 0 6000|t 1 12|t 2 9|t 1 24|t 11 20)\b.*'
 AREA = r'\b(aave|amean|asum|asumg|atot|amin|amax|aminlocx|aminlocy|amaxlocx|amaxlocy|scorr|sregr)\('
+CORNER = 'lines and colors that cross a corner of the frame are cut where they cross it, here (1.0.19)'
 DIFFERENT = [
     ('calculations', r'\bif\(', '^crashes$', 'if() of a line crashes the original'),
     ('calculations', r'\bvint\(ps,q,900\)', '^crashes$', 'vint crashes the original where fewer than two levels are left'),
@@ -50,7 +51,12 @@ DIFFERENT = [
     ('calculations', r'\blterp\(.*,(aave|amean)\b', r'^\d+ \d+ ',
      'the original gives boxes beside the source grid the values of its first column (1.0.19)'),
     ('calculations', r'\blterp\(.*,bessel\)', r'^\d+ \d+ ', 'lterp(...,bessel) leaves out the cubic term in the original'),
-    ('pictures', r'set gxout errbar ', '', 'the axis has room for both ends of the bars here'),
+    ('pictures', r'(lon 0 350 ; set lat 20 .*|lat -60 60 ; set lev 850 ; set t 3|lon 50 ; set lat 20 .* set t (3|1 12)) > set gxout errbar ', '',
+     'the axis has room for both ends of the bars here'),
+    # what crosses a corner of the frame is cut there, and what lies on the frame is drawn (1.0.19)
+    ('pictures', r'gxout (vector|errbar|linefill) ; d q;v|set gxout stream ; d u;v|t 2 9 > set gxout grid ; d q', '', CORNER),
+    ('pictures', r'set mproj nps .*set gxout grfill |open region.* > set gxout shaded ; set lon 112 125 ', '', CORNER),
+    ('pictures', r'run cbarn 1 1', '', 'lines on the border of the page are drawn here (1.0.19)'),
     ('pictures', r'set lev 1000 200 .*set gxout bar ', '', 'the original draws no bars of a vertical profile'),
     ('pictures', r'set gxout stream ; d q;v', '', 'streamlines go on where the flow is weak here (1.0.10)'),
     ('pictures', r'set clab %g% ', '', 'a % at the end of set clab is drawn here'),
@@ -438,7 +444,7 @@ def main():
                 for one, original, here in zip(asked, *(job.result() for job in two)):
                     item = compare.Item(one, original, here)
                     total += 1
-                    if not compare.SAME[part](original, here):
+                    if not compare.SAME[part](original, here, one):
                         other += 1
                         item.why = reason(part, setup, one, original, here) or '?'
                         if item.why == '?':

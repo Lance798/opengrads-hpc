@@ -344,7 +344,7 @@ def near(a, b, tolerance):
     return abs(a-b) <= tolerance
 
 
-def same_numbers(a, b):
+def same_numbers(a, b, asked):
     a, b = a[0].split(), b[0].split()
     if a == b or len(a) != len(b) or len(a) < 6:
         return a == b
@@ -352,8 +352,10 @@ def same_numbers(a, b):
     return a[:2] == b[:2] and all(near(float(p), float(q), 2e-5*scale) for p, q in zip(a[2:], b[2:]))
 
 
-def same_picture(a, b):
-    """In what is seen, a few dots may change their color: a line can fall on either side of the middle of one."""
+def same_picture(a, b, asked):
+    """In what is seen, a few dots may change their color: a line can fall on either side of the middle of one.
+    Where a streamline ends hangs on the last digit, which is not the same on each kind of processor."""
+    part = 2e-3 if 'gxout stream' in asked else 2e-5
     kinds = []
     for lines in a, b:
         kind = {}
@@ -374,7 +376,7 @@ def same_picture(a, b):
                 return False
             places = 0.05 if p[0] >= 200 else 100
         else:
-            if not near(p[0], q[0], 0.002+2e-5*p[0]):
+            if not near(p[0], q[0], 0.002+part*p[0]):
                 return False
             places = 0.002 if p[0] >= 1 else 0.02 if p[0] >= 0.1 else 100
         if not (near(p[1], q[1], places) and near(p[2], q[2], places)):
@@ -382,7 +384,7 @@ def same_picture(a, b):
     return True
 
 
-def same_text(a, b):
+def same_text(a, b, asked):
     a, b = '\n'.join(a), '\n'.join(b)
     if a == b:
         return True
@@ -464,7 +466,7 @@ def main():
                 for item, got in zip(items, job.result()):
                     asked += 1
                     other += item.original != item.here
-                    if SAME[part](item.here, got):
+                    if SAME[part](item.here, got, item.asked):
                         continue
                     bad += 1
                     if bad <= 40:
