@@ -2942,9 +2942,7 @@ size_t sz;
   pfi->ppw = NULL;
   pfi->calendar=0;
   pfi->nsdfdims = 0; 
-  for (i=0; i<100; i++) pfi->sdfdimids[i]=-1;
-  for (i=0; i<100; i++) pfi->sdfdimsiz[i]=-1;
-  for (i=0; i<100; i++) pfi->sdfdimnam[i][0]='\0';
+  pfi->sdfdims = NULL;
   pfi->cachesize = -1;   /* if <0, a good default cache size has not been calcuated */
   return (pfi);
 }
@@ -2977,6 +2975,8 @@ gaint i;
   if (pfi->tstrt)  gree(pfi->tstrt,"f62");
   if (pfi->tcnt)   gree(pfi->tcnt,"f63");
   if (pfi->pvar1)  gree(pfi->pvar1,"f64");
+  for (i=0; i<pfi->nsdfdims; i++) gree(pfi->sdfdims[i].name,"sdfdimname");
+  if (pfi->sdfdims) gree(pfi->sdfdims,"sdfdims");
   if (pfi->ens1)   gree(pfi->ens1,"f65");
   for (i=0; i<9; i++) { if (pfi->ppi[i]) gree(pfi->ppi[i],"f66"); pfi->ppi[i]=NULL; }
   for (i=0; i<9; i++) { if (pfi->ppf[i]) gree(pfi->ppf[i],"f67"); pfi->ppf[i]=NULL; }

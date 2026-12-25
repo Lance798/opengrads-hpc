@@ -5537,7 +5537,7 @@ gadouble minvals[4], maxvals[4],dval;
 #if USENETCDF == 1
     if (pfi->ncflg == 1) {
       for (i=0;i<pfi->nsdfdims;i++) {
-        n_atts = ncpattrs(pfi->ncid, pfi->sdfdimnam[i], pfi->sdfdimnam[i], hdrflg, fnum, pfi->title);
+        n_atts = ncpattrs(pfi->ncid, pfi->sdfdims[i].name, pfi->sdfdims[i].name, hdrflg, fnum, pfi->title);
         if (hdrflg && n_atts>0) hdrflg=0;
       }
     }

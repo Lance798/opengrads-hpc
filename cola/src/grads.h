@@ -348,6 +348,13 @@ struct gastat {
 };
 
 
+/* A dimension of a netcdf or hdf4 file */
+
+struct sdfdim {
+  gaint id,size;
+  char *name;
+};
+
 /* Description of a data file.                                        */
   struct gafile {
   struct gafile *pforw;      /* Forward pointer to next gafile block.
@@ -482,11 +489,9 @@ struct gastat {
   struct bufrinfo *bufrinfo;   /* x,y pairs from descriptor file */ 
   gabufr_dset *bufrdset;       /* pointer to parsed bufr data */
   struct gaattr *attr;         /* pointer to link list of attribute metadata */
-  gaint nsdfdims; 
-  gaint sdfdimids[100];
-  gaint sdfdimsiz[100];
+  gaint nsdfdims;              /* number of dimensions in a netcdf or hdf4 file */
+  struct sdfdim *sdfdims;      /* those dimensions */
   gaint time_type;             /* temporary flag for SDF time handling */
-  char sdfdimnam[100][129];
   long cachesize;            /* default netcdf4/hdf5 cache size */
   gaint adios2flg;             /* 1==ADIOS2 BP5 gridded data */
   void *adios2;                /* backend-owned ADIOS2 state */

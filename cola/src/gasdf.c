@@ -73,13 +73,13 @@ static gaint sdf_named_axis(struct gafile *pfi, char **names, struct gavar **coo
   *coord = NULL;
   for (j=0; names[j]; j++) {
     for (i=0; i<pfi->nsdfdims; i++) {
-      if (strcasecmp(pfi->sdfdimnam[i], names[j])) continue;
-      var = find_var(pfi, pfi->sdfdimnam[i]);
-      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdimids[i] &&
+      if (strcasecmp(pfi->sdfdims[i].name, names[j])) continue;
+      var = find_var(pfi, pfi->sdfdims[i].name);
+      if (var && var->nvardims==1 && var->vardimids[0]==pfi->sdfdims[i].id &&
 	  read_one_dimension(pfi, var, 0, 1, &first)!=Failure &&
-	  (pfi->sdfdimsiz[i]<2 ||
+	  (pfi->sdfdims[i].size<2 ||
 	   (read_one_dimension(pfi, var, 1, 1, &second)!=Failure && first!=second))) *coord = var;
-      return pfi->sdfdimids[i];
+      return pfi->sdfdims[i].id;
     }
   }
   return -1;
@@ -113,9 +113,9 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
   first = 0.0;
   if (dimid >= 0) {
     for (i=0; i<pfi->nsdfdims; i++) {
-      if (pfi->sdfdimids[i] == dimid) {
-	size = pfi->sdfdimsiz[i];
-	name = pfi->sdfdimnam[i];
+      if (pfi->sdfdims[i].id == dimid) {
+	size = pfi->sdfdims[i].size;
+	name = pfi->sdfdims[i].name;
 	break;
       }
     }
@@ -730,8 +730,8 @@ utUnit timeunit ;
     if (Xcoord) {
       /* set the dimension size */
       for (i=0;i<pfi->nsdfdims;i++) {
-	if (pfi->sdfdimids[i] == Xcoord->vardimids[0]) {
-	  pfi->dnum[XINDEX] = pfi->sdfdimsiz[i];
+	if (pfi->sdfdims[i].id == Xcoord->vardimids[0]) {
+	  pfi->dnum[XINDEX] = pfi->sdfdims[i].size;
 	  break;
 	}
       }
@@ -787,8 +787,8 @@ utUnit timeunit ;
     if (Ycoord) {
       /* set the dimension size */
       for (i=0;i<pfi->nsdfdims;i++) {
-        if (pfi->sdfdimids[i] == Ycoord->vardimids[0]) {
-	  pfi->dnum[YINDEX] = pfi->sdfdimsiz[i];
+        if (pfi->sdfdims[i].id == Ycoord->vardimids[0]) {
+	  pfi->dnum[YINDEX] = pfi->sdfdims[i].size;
 	  break;
         }
       }
@@ -892,8 +892,8 @@ utUnit timeunit ;
     else {
       /* set the dimension size */
       for (i=0;i<pfi->nsdfdims;i++) {
-	if (pfi->sdfdimids[i] == Zcoord->vardimids[0]) {
-	  pfi->dnum[ZINDEX] = pfi->sdfdimsiz[i];
+	if (pfi->sdfdims[i].id == Zcoord->vardimids[0]) {
+	  pfi->dnum[ZINDEX] = pfi->sdfdims[i].size;
 	  break;
 	}
       }
@@ -988,11 +988,11 @@ utUnit timeunit ;
       pfi->linear[TINDEX] = 1 ;
       if (tbare>=0) {
 	for (i=0; i<pfi->nsdfdims; i++) {
-	  if (pfi->sdfdimids[i]!=tbare) continue;
-	  if (pfi->sdfdimsiz[i]>1) pfi->dnum[TINDEX] = pfi->sdfdimsiz[i];
+	  if (pfi->sdfdims[i].id!=tbare) continue;
+	  if (pfi->sdfdims[i].size>1) pfi->dnum[TINDEX] = pfi->sdfdims[i].size;
 	  tvals[0] = 2000.0;         /* as bpopen labels them */
 	  snprintf(pout,1255,"SDF file has no time values for dimension %.60s -- T counts its steps, 1 to %d, labelled in 1-minute intervals from 00Z01JAN2000.\n",
-		   pfi->sdfdimnam[i],pfi->dnum[TINDEX]);
+		   pfi->sdfdims[i].name,pfi->dnum[TINDEX]);
 	  gaopnote(pout);
 	}
       }
@@ -1005,8 +1005,8 @@ utUnit timeunit ;
       if (rc == 1) pfi->calendar = 1;
       /* set dimension size */
       for (i=0;i<pfi->nsdfdims;i++) {
-	if (pfi->sdfdimids[i] == Tcoord->vardimids[0]) {
-	  pfi->dnum[TINDEX] = pfi->sdfdimsiz[i];
+	if (pfi->sdfdims[i].id == Tcoord->vardimids[0]) {
+	  pfi->dnum[TINDEX] = pfi->sdfdims[i].size;
 	  break;
 	}
       }
@@ -1419,8 +1419,8 @@ utUnit timeunit ;
       if (parms.esetup == 3) {   /* we still need size, ensemble names, time metadata */
 	/* set the dimension size */
 	for (i=0;i<pfi->nsdfdims;i++) {
-	  if (pfi->sdfdimids[i] == Ecoord->vardimids[0]) {
-	    pfi->dnum[EINDEX] = pfi->sdfdimsiz[i];
+	  if (pfi->sdfdims[i].id == Ecoord->vardimids[0]) {
+	    pfi->dnum[EINDEX] = pfi->sdfdims[i].size;
 	    break;
 	  }
 	}
@@ -1757,8 +1757,8 @@ gaint isdvar(struct gafile *pfi, struct gavar *var,
   /* Check if var is a coordinate variable */
   if (var->nvardims == 1) {  /* var is 1-D */
     for (i=0; i<pfi->nsdfdims; i++) {
-      if (var->vardimids[0] == pfi->sdfdimids[i]) { /* var dimid matches a file dimid */
-	if (!strcmp(pfi->sdfdimnam[i], var->longnm)) { /* var name matches dimension name */
+      if (var->vardimids[0] == pfi->sdfdims[i].id) { /* var dimid matches a file dimid */
+	if (!strcmp(pfi->sdfdims[i].name, var->longnm)) { /* var name matches dimension name */
 	  return Failure;
 	}
       }
@@ -2121,8 +2121,8 @@ gaint findX (struct gafile *pfi, struct gavar **Xcoordptr) {
     iscoordvar = 0 ;
     if (lclvar->nvardims == 1) {  /* variable must be 1-D */
       for (j=0; j<pfi->nsdfdims; j++) {
-	if (lclvar->vardimids[0] == pfi->sdfdimids[j]) { /* var dimid matches a file dimid */
-	  if (!strcmp(pfi->sdfdimnam[j], lclvar->longnm)) { /* var name matches dimension name */
+	if (lclvar->vardimids[0] == pfi->sdfdims[j].id) { /* var dimid matches a file dimid */
+	  if (!strcmp(pfi->sdfdims[j].name, lclvar->longnm)) { /* var name matches dimension name */
 	    iscoordvar = 1 ;
 	  }
 	}
@@ -2189,8 +2189,8 @@ gaint findY(struct gafile *pfi, struct gavar **Ycoordptr) {
     iscoordvar = 0 ;
     if (lclvar->nvardims == 1) {  /* variable must be 1-D */
       for (j=0; j<pfi->nsdfdims; j++) {
-	if (lclvar->vardimids[0] == pfi->sdfdimids[j]) { /* variable dimid matches a file dimid */
-	  if (!strcmp(pfi->sdfdimnam[j], lclvar->longnm)) { /* variable name matches dimension name */
+	if (lclvar->vardimids[0] == pfi->sdfdims[j].id) { /* variable dimid matches a file dimid */
+	  if (!strcmp(pfi->sdfdims[j].name, lclvar->longnm)) { /* variable name matches dimension name */
 	    iscoordvar = 1 ;
 	  }
 	}
@@ -2281,8 +2281,8 @@ gaint findZ(struct gafile *pfi, struct gavar **Zcoordptr, gaint *ispressptr,
     iscoordvar = 0 ;
     if (lclvar->nvardims == 1) {  /* variable must be 1-D */
       for (j=0; j<pfi->nsdfdims; j++) {
-	if (lclvar->vardimids[0] == pfi->sdfdimids[j]) { /* variable dimid matches a file dimid */
-	  if (!strcmp(pfi->sdfdimnam[j], lclvar->longnm)) { /* variable name matches dimension name */
+	if (lclvar->vardimids[0] == pfi->sdfdims[j].id) { /* variable dimid matches a file dimid */
+	  if (!strcmp(pfi->sdfdims[j].name, lclvar->longnm)) { /* variable name matches dimension name */
 	    iscoordvar = 1 ;
 	  }
 	}
@@ -2376,8 +2376,8 @@ gaint findT(struct gafile *pfi, struct gavar **Tcoordptr) {
     iscoordvar = 0 ;
     if (lclvar->nvardims == 1) {  /* variable must be 1-D */
       for (j=0; j<pfi->nsdfdims; j++) {
-	if (lclvar->vardimids[0] == pfi->sdfdimids[j]) { /* variable dimid matches a file dimid */
-	  if (!strcmp(pfi->sdfdimnam[j], lclvar->longnm)) { /* variable name matches dimension name */
+	if (lclvar->vardimids[0] == pfi->sdfdims[j].id) { /* variable dimid matches a file dimid */
+	  if (!strcmp(pfi->sdfdims[j].name, lclvar->longnm)) { /* variable name matches dimension name */
 	    iscoordvar = 1 ;
 	  }
 	}
@@ -2431,8 +2431,8 @@ gaint findE(struct gafile *pfi, struct gavar **Ecoordptr) {
     iscoordvar = 0 ;
     if (lclvar->nvardims == 1) {  /* variable must be 1-D */
       for (j=0; j<pfi->nsdfdims; j++) {
-	if (lclvar->vardimids[0] == pfi->sdfdimids[j]) { /* variable dimid matches a file dimid */
-	  if (!strcmp(pfi->sdfdimnam[j], lclvar->longnm)) { /* variable name matches dimension name */
+	if (lclvar->vardimids[0] == pfi->sdfdims[j].id) { /* variable dimid matches a file dimid */
+	  if (!strcmp(pfi->sdfdims[j].name, lclvar->longnm)) { /* variable name matches dimension name */
 	    iscoordvar = 1 ;
 	  }
 	}
@@ -2598,6 +2598,35 @@ gaint free_att_info (struct gafile *pfi) {
   return Success;
 }
 
+/* Note another dimension of a file. Returns 1 if there is no memory for it. */
+static gaint add_sdfdim (struct gafile *pfi, gaint id, gaint size, const char *name) {
+struct sdfdim *dims;
+char *copy;
+
+  /* room for 8, 16, 32, and so on */
+  if (pfi->nsdfdims==0 || (pfi->nsdfdims>=8 && (pfi->nsdfdims&(pfi->nsdfdims-1))==0)) {
+    dims = (struct sdfdim *)galloc((pfi->nsdfdims ? 2*pfi->nsdfdims : 8)*sizeof(struct sdfdim),"sdfdims");
+    if (dims==NULL) goto err;
+    if (pfi->sdfdims) {
+      memcpy (dims,pfi->sdfdims,pfi->nsdfdims*sizeof(struct sdfdim));
+      gree (pfi->sdfdims,"sdfdims");
+    }
+    pfi->sdfdims = dims;
+  }
+  copy = (char *)galloc(strlen(name)+1,"sdfdimname");
+  if (copy==NULL) goto err;
+  strcpy (copy,name);
+  pfi->sdfdims[pfi->nsdfdims].id = id;
+  pfi->sdfdims[pfi->nsdfdims].size = size;
+  pfi->sdfdims[pfi->nsdfdims].name = copy;
+  pfi->nsdfdims++;
+  return (0);
+
+err:
+  gaprnt (0,"read_metadata: Memory allocation error for the dimensions of the file\n");
+  return (1);
+}
+
 /* open and read the metadata in a netCDF file */
 /* gafile structure should already be initialized */
 gaint read_metadata (struct gafile *pfi) {
@@ -2674,9 +2703,7 @@ char dimname[H4_MAX_NC_NAME+1];
 	       the number of records in the unlimited dimension. */
 	    dimsize = dim_sizes[0]; 
 	  }
-	  pfi->sdfdimids[ndims] = (gaint)dim_id;
-	  strcpy(&pfi->sdfdimnam[ndims][0],dimname);
-	  pfi->sdfdimsiz[ndims] = (gaint)dimsize;
+	  if (add_sdfdim(pfi,(gaint)dim_id,(gaint)dimsize,dimname)) goto err1;
 	  ndims++;
 	}
       }
@@ -2690,13 +2717,10 @@ char dimname[H4_MAX_NC_NAME+1];
       for (j=0; j<rank; j++) {
 	dim_id = SDgetdimid(sds_id, j);
 	status = SDdiminfo(dim_id, dimname, &dimsize, &dtype, &ndatts);
-	pfi->sdfdimids[ndims] = (gaint)dim_id;
-	strcpy(&pfi->sdfdimnam[ndims][0],dimname);
-	pfi->sdfdimsiz[ndims] = (gaint)dimsize;
+	if (add_sdfdim(pfi,(gaint)dim_id,(gaint)dimsize,dimname)) goto err1;
 	ndims++;
       }
     }
-    pfi->nsdfdims = ndims;
     pfi->vnum = ndsets;
 
   }
@@ -2709,18 +2733,15 @@ char dimname[H4_MAX_NC_NAME+1];
       handle_error(status);
       goto err1;
     }
-    pfi->nsdfdims = ndims;
     pfi->vnum = nvars;
     /* get NC coordinate information */
-    for (i=0; i<pfi->nsdfdims; i++) {
-      pfi->sdfdimids[i] = i;
+    for (i=0; i<ndims; i++) {
       status = nc_inq_dim (pfi->ncid, i, name, &size);
       if (status != NC_NOERR) {
 	handle_error(status);
 	goto err1;
       }
-      strcpy(&pfi->sdfdimnam[i][0],name);
-      pfi->sdfdimsiz[i] = (gaint)size;
+      if (add_sdfdim(pfi,i,(gaint)size,name)) goto err1;
     }
   }
 #endif
@@ -3483,7 +3504,7 @@ nc_type type;
 gaint find_dim (struct gafile *pfi, char *name) {
   gaint i;
   for (i=0; i<pfi->nsdfdims; i++) {
-    if (!strcmp (pfi->sdfdimnam[i], name)) return(pfi->sdfdimids[i]);
+    if (!strcmp (pfi->sdfdims[i].name, name)) return(pfi->sdfdims[i].id);
   }
   return (-1);
 }
