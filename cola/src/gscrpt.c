@@ -900,10 +900,18 @@ struct gsvar *nvar;
   }
 }
 
+/* How many functions of scripts are running within each other.  Without a limit
+   one that calls itself without an end takes all the memory there is for it. */
+
+#define MOSTCALLS 2000
+static gaint gscalls=0;
+static gaint gstoomany=0;                /* there were as many */
+
 /* Where a script went wrong. With Ctrl-C it did not, it only stopped there. */
 
 static void gswhere (struct gsrecd *recd) {
   if (gacut()) return;
+  if (gstoomany && gstoomany++>3) return;    /* it is the same for thousands of calls */
   printf ("  Error occurred on line %i\n",recd->num);
   printf ("  In file %s\n",recd->pfdf->name);
 }
@@ -2070,8 +2078,17 @@ gaint len, rc, i, cflg, pcnt;
         goto retrn;
       }                         /* File not found (rc==9) just */
     }                           /*   fall thru and give msg below */
+    if (pfnc && gscalls>=MOSTCALLS) {
+      printf ("Error:  More than %i functions within each other.  Does one call itself without an end?\n",MOSTCALLS);
+      gstoomany = 1;
+      pos = NULL;
+      goto retrn;
+    }
     if (pfnc) {
+      if (gscalls==0) gstoomany = 0;
+      gscalls++;
       rc = gsrunf(pfnc->recd, pcmn);
+      gscalls--;
     } else {
       printf ("Function not found: ");
       for (i=0; i<16; i++) printf("%c",name[i]);

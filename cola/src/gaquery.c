@@ -103,25 +103,21 @@ static void timetext (struct dt *dtim, char *ch) {
 /* ---- the program ---- */
 
 static gaint qmem (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   glook();
   return (0);
 }
 
 static gaint qconfig (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   gacfg (2);
   return (0);
 }
 
 static gaint qgxconfig (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gxcfg (pcm->gxdopt,pcm->gxpopt);
   return (0);
 }
 
 static gaint qperformance (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)pcm;
   if (argnext(a)) {
     gaprnt (0,"QUERY PERFORMANCE error: no arguments expected\n");
     return (1);
@@ -131,7 +127,6 @@ static gaint qperformance (const struct question *q, struct gaargs *a, struct ga
 }
 
 static gaint qthreads (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   if (ga_omp_enabled()) gaprntf (2,"Calculation threads = %i (OpenMP enabled)\n",ga_omp_get_threads());
   else gaprnt (2,"Calculation threads = 1 (OpenMP disabled at build time)\n");
   return (0);
@@ -139,7 +134,6 @@ static gaint qthreads (const struct question *q, struct gaargs *a, struct gacmn 
 
 static gaint qundo (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gaint most,now,words;
-  (void)q; (void)a; (void)pcm;
   gxhundoq (&most,&now,&words);
   if (most<1) gaprntf (2,"Undo is off, %i meta buffer words used by the current plot\n",words);
   else {
@@ -150,25 +144,21 @@ gaint most,now,words;
 }
 
 static gaint qcommands (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q;
   return (gapicquery(nxtwrd(a->at),pcm));
 }
 
 static gaint qudpt (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   gaprntupb();
   return (0);
 }
 
 static gaint qudft (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   gaprnt (2,"Warning: User Defined Functions have been replaced by User Defined Plug-ins.\n");
   gaprnt (2,"         Please read documentation at http://cola.gmu.edu/grads/gadoc/udp.html\n");
   return (0);
 }
 
 static gaint qcalendar (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   if (mfcmn.cal365==-999) gaprnt (2,"calendar mode not yet set\n");
   else if (mfcmn.cal365==1) gaprnt (2,"365-day calendar in effect\n");
   else gaprnt (2,"standard calendar in effect\n");
@@ -179,20 +169,17 @@ static gaint qcalendar (const struct question *q, struct gaargs *a, struct gacmn
 /* ---- the display ---- */
 
 static gaint qbcol (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   gaprntf (2,"Background color is %d\n",gxdbkq());
   return (0);
 }
 
 static gaint qlcol (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gaprntf (2,"Current line color is %d\n",gxqclr());
   gaprntf (2,"pcm->lincol is %d\n",pcm->lincol);
   return (0);
 }
 
 static gaint qdbuff (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gaprntf (2,"double buffering is %s\n",pcm->dbflg ? "on" : "off");
   return (0);
 }
@@ -200,7 +187,6 @@ static gaint qdbuff (const struct question *q, struct gaargs *a, struct gacmn *p
 static gaint qfont (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct gxdbquery dbq;
 gaint font;
-  (void)q; (void)pcm;
   if (!argnext(a)) font = gxqdf();
   else if (!argisint(a,&font) || font<0 || font>99) {
     gaprnt (0,"Invalid QUERY FONT argument -- it should be a number from 0 to 99.\n");
@@ -222,7 +208,6 @@ gaint font;
 
 static gaint qxinfo (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct xinfo win;
-  (void)q; (void)a;
   if (pcm->batflg) gaprnt (2,"Batch Mode\n");
   else if (!dsubs->win_data(&win)) gaprnt (2,"Error\n");
   else {
@@ -241,7 +226,6 @@ struct xinfo win;
 static gaint qpos (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gadouble x=-999.9,y=-999.9,rinfo[10];  /* what a display without a mouse, or in batch mode, leaves alone */
 gaint wait,button=-1,type=-1,info[10],i;
-  (void)q; (void)pcm;
   wait = !(argnext(a) && argis(a,"nowait"));
   memset (info,0,sizeof(info));
   memset (rinfo,0,sizeof(rinfo));
@@ -260,7 +244,6 @@ static gaint qdialog (const struct question *q, struct gaargs *a, struct gacmn *
 struct gdlg dlg;
 char *answer;
 gaint ok;
-  (void)q;
   dlg.x = dlg.y = dlg.w = dlg.h = -1;
   ok = argnext(a);
   if (ok && argisdbl(a,&(dlg.x))) {    /* where it is, too */
@@ -290,7 +273,6 @@ gaint ok;
 
 static gaint qstring (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gadouble width=0.2;
-  (void)q;
   if (!argnext(a)) {
     gaprnt (0,"Query String Error: Missing String\n");
     return (0);
@@ -310,7 +292,6 @@ static gaint qgxinfo (const struct question *q, struct gaargs *a, struct gacmn *
 static const char *last[29] = {"Clear","Contour","Shaded","Vector","Grid","Fgrid","Line","Scatter","Bar","Stream",
   "Value","Model","Wxsym","Line","StnMark","Barb","GrFill","LineFill","","","Fwrite","Findstn","Stat","GeoTIFF",
   "KML","Shapefile","ImageMap","Shaded2","Shaded2b"};
-  (void)q; (void)a;
   gaprntf (2,"Last Graphic = %s\n",last[pcm->lastgx]);
   gaprntf (2,"Page Size = %g by %g\n",pcm->xsiz,pcm->ysiz);
   gaprntf (2,"X Limits = %g to %g\n",pcm->xsiz1,pcm->xsiz2);
@@ -322,7 +303,6 @@ static const char *last[29] = {"Clear","Contour","Shaded","Vector","Grid","Fgrid
 
 static gaint qshades (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gaint i,n=pcm->shdcnt;
-  (void)q; (void)a;
   if (n<1) {
     gaprnt (2,"None\n");
     return (0);
@@ -338,7 +318,6 @@ gaint i,n=pcm->shdcnt;
 
 static gaint qcontours (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gaint i;
-  (void)q; (void)a;
   if (pcm->cntrcnt<1) {
     gaprnt (2,"None\n");
     return (0);
@@ -441,7 +420,6 @@ gadouble x,y;
 
 static gaint qll2xy (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gadouble x,y;
-  (void)q; (void)pcm;
   if (!argdbl(a,&x) || !argdbl(a,&y)) {
     gaprnt (0,"QUERY error: Syntax is QUERY LL2XY lon lat\n");
     return (1);
@@ -453,7 +431,6 @@ gadouble x,y;
 
 static gaint qpp2xy (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gadouble x,y;
-  (void)q; (void)pcm;
   if (!argdbl(a,&x) || !argdbl(a,&y)) {
     gaprnt (0,"Query Error: Syntax is QUERY PP2XY ppx ppy\n");
     return (1);
@@ -477,7 +454,6 @@ static const char *grid[18] = {"0","Contour","Shade1","Grid","4","5","Fgrid","Fw
   "GeoTIFF","KML","ImageMap","Shapefile","Shaded","Shade2b"};
 static const char *grid2[10] = {"0","1","2","Grid","Vector","Scatter","6","7","Stream","Barb"};
 static const char *stn[10] = {"0","Value","Barb","Findstn","Model","Wxsym","Vector","Stnmark","Stnwrite","Shapefile"};
-  (void)q; (void)a;
   gaprntf (2,"General = %s\n",any[pcm->gout0>=0 && pcm->gout0<3 ? pcm->gout0 : 0]);
   gaprntf (2,"1D Graphic, 1 expr = %s\n",line[pcm->gout1]);
   gaprntf (2,"1D Graphic, 2 expr = %s\n",line2[pcm->gout1a]);
@@ -488,27 +464,23 @@ static const char *stn[10] = {"0","Value","Barb","Findstn","Model","Wxsym","Vect
 }
 
 static gaint qundef (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gaprntf (2,"Output undef value is set to %12f\n",pcm->undef);
   return (0);
 }
 
 static gaint qcachesf (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gaprntf (2,"Global cache scale factor is %ld\n",pcm->cachesf);
   return (0);
 }
 
 static gaint qfgvals (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 gaint i;
-  (void)q; (void)a;
   gaprntf (2,"Number of fgvals = %d\n",pcm->fgcnt);
   for (i=0; i<pcm->fgcnt; i++) gaprntf (2,"%d %d\n",pcm->fgcols[i],pcm->fgvals[i]);
   return (0);
 }
 
 static gaint qfwrite (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a;
   gaprntf (2,"FWrite file is %s\n",pcm->ffile ? "open" : "closed");
   gaprntf (2,"FWrite file name is: %s\n",pcm->fwname ? pcm->fwname : "grads.fwrite");
   gaprntf (2,"FWrite byte order is %s ",pcm->fwenflg==0 ? "little_endian" : "big_endian");
@@ -548,7 +520,6 @@ static const char *dims[] = {"the same number of dimensions as the defined varia
 static const char *records[] = {"not have a record dimension","have 1 record dimension: time",
   "have 1 record dimension: ens","have 2 record dimensions: time and ens"};
 const struct gaattr *attr;
-  (void)q; (void)a;
   gaprntf (2,"SDFwrite file name is: %s\n",pcm->sdfwname ? pcm->sdfwname : "grads.sdfwrite.nc");
   gaprnt (2,"SDFwrite format is ");
   if (pcm->sdfzip==1) gaprnt (2,"compressed ");
@@ -582,7 +553,6 @@ static gaint qshpopts (const struct question *q, struct gaargs *a, struct gacmn 
 struct dbfld *fld;
 gadouble number;
 gaint whole;
-  (void)q; (void)a;
   gaprntf (2,"Settings for drawing shapefiles:\n polygon fill color: %i \n",pcm->fillpoly);
   gaprntf (2," mark type: %i \n",pcm->marktype);
   gaprntf (2," mark size: %g \n",pcm->marksize);
@@ -614,7 +584,6 @@ SHPObject *shape;
 gadouble least[4],most[4];
 gaint i,n,type;
 char *name;
-  (void)q; (void)pcm;
   if (!argnext(a)) {
     gaprnt (0,"Query Error: Missing shapefile name \n");
     return (0);
@@ -648,7 +617,6 @@ static gaint qdbf (const struct question *q, struct gaargs *a, struct gacmn *pcm
 DBFHandle file;
 char *name,column[12],between[4]=",";
 gaint i,j,rows,columns;
-  (void)q; (void)pcm;
   if (!argnext(a)) {
     gaprnt (0,"Query Error: Missing shapefile name \n");
     return (0);
@@ -682,7 +650,6 @@ gaint i,j,rows,columns;
 #else
 
 static gaint noshapes (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q; (void)a; (void)pcm;
   gaprnt (0,"This build does not support shapefiles\n");
   return (0);
 }
@@ -701,7 +668,6 @@ struct gafile *pfi=pcm->pfid;
 gadouble lo,hi,v1,v2;
 char from[20],to[20];
 gaint i;
-  (void)q; (void)a;
   if (pcm->pfi1==NULL) {
     gaprnt (0,"No files open\n");
     return (1);
@@ -733,7 +699,6 @@ gaint i;
 static gaint qtime (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 static const char *days[8] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat","???"};
 char from[20],to[20];
-  (void)q; (void)a;
   if (pcm->pfi1==NULL) {
     gaprnt (0,"No Files Open\n");
     return (1);
@@ -963,7 +928,6 @@ gaint number;
 static gaint qfiles (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 gaint number=1;
-  (void)q; (void)a;
   if (pcm->pfi1==NULL) gaprnt (2,"No files open\n");
   for (pfi=pcm->pfi1; pfi!=NULL; pfi=pfi->pforw) sayfile (pfi,number++);
   return (0);
@@ -973,14 +937,12 @@ gaint number=1;
 /* ---- what is defined ---- */
 
 static gaint qdefval (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
-  (void)q;
   return (gaqdef(a->at,pcm,0));
 }
 
 static gaint qdefine (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct gadefn *pdf;
 struct gafile *pfi;
-  (void)q;
   if (pcm->pdf1==NULL) {
     gaprnt (1,"No Defined Variables\n");
     return (0);
@@ -1048,7 +1010,6 @@ hid_t how;
     return (file->h5>=0);
   }
 #endif
-  (void)name; (void)file;
 #if USENETCDF == 1
   if (kind==1) return (nc_open(name,NC_NOWRITE,&(file->nc))==NC_NOERR);
 #endif
@@ -1059,7 +1020,6 @@ hid_t how;
 }
 
 static void closedata (gaint kind, struct datafile *file) {
-  (void)file;
 #if USENETCDF == 1
   if (kind==1) nc_close (file->nc);
 #endif

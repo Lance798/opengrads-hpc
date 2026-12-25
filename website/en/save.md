@@ -31,7 +31,7 @@ Created SVG file map.svg
 | --- | --- |
 | `white`, `black` | Color of the background. Without it, that of the screen |
 | `transparent` <span class="since" title="Only in opengrads-hpc, since this version">1.0.16+</span> | No background |
-| `x1600 y1200` | Size in pixels, for PNG |
+| `x1600 y1200` | Size in pixels, for PNG. One of the two is enough <span class="since" title="Only in opengrads-hpc, since this version">1.0.19+</span> |
 | `-t 0` | Makes color 0 transparent, wherever it is |
 | `-b photo.png` | Puts an image behind the plot |
 | `-e 0.2` | Border around vector formats, in inches |

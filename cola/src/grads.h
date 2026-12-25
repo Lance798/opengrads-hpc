@@ -934,7 +934,7 @@ gaint gaopen (char *, struct gacmn *);
 gaint gaadios_bpopen (char *, struct gacmn *);
 #endif
 void cleanup (char *);
-void mygreta(char *);
+void gafirstdims (struct gafile *, struct gacmn *, gaint);
 struct gastat *getpst (struct gacmn *);
 void gaprnt (gaint, const char *);
 #ifdef __GNUC__

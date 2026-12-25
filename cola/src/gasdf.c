@@ -395,20 +395,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
   gaprntf (2,"SDF file %s is open as file %i\n",pfi->name,pcm->fnum);
 
   /* If first file open, set up some default dimension ranges for the user */
-  if (pcm->fnum==1) {
-    if (pfi->wrap) {
-      gacmd ("set lon 0 360",pcm,0);
-    }
-    else {
-      snprintf(pout,1255,"set x 1 %i",pfi->dnum[0]);
-      gacmd (pout,pcm,0);
-    }
-    snprintf(pout,1255,"set y 1 %i",pfi->dnum[1]);
-    gacmd (pout,pcm,0);
-    gacmd ("set z 1",pcm,0);
-    gacmd ("set t 1",pcm,0);
-    gacmd ("set e 1",pcm,0);
-  }
+  if (pcm->fnum==1) gafirstdims (pfi,pcm,0);
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
@@ -428,9 +415,6 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
   struct gafile *pfi, *pfio;
   gaint rc, idummy,len ;
   char pathname[4096];
-  char *fileone;
-  struct dt tdefi;
-  gaint flag;
   GASDFPARMS parms ;
 
   /* allocate memory for gafile structure */
@@ -514,20 +498,7 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
   }
 
   /* If SDF is first file open, set up some default dimension ranges for the user */
-  if (pcm->fnum==1) {
-    if (pfi->wrap) {
-      gacmd ("set lon 0 360",pcm,0);
-    }
-    else {
-      snprintf(pout,1255,"set x 1 %i",pfi->dnum[0]);
-      gacmd (pout,pcm,0);
-    }
-    snprintf(pout,1255,"set y 1 %i",pfi->dnum[1]);
-    gacmd (pout,pcm,0);
-    gacmd ("set z 1",pcm,0);
-    gacmd ("set t 1",pcm,0);
-    gacmd ("set e 1",pcm,0);
-  }
+  if (pcm->fnum==1) gafirstdims (pfi,pcm,0);
   if (pfi->pa2mb) {
     gaprnt(1,"Notice: Z coordinate pressure values have been converted from Pa to mb\n");
   }
@@ -1812,9 +1783,8 @@ gaint isdvar(struct gafile *pfi, struct gavar *var,
 gaint sdfdeflev(struct gafile *pfi, struct gavar *coord, gaint dim, gaint revflag) {
 gadouble *axisvals=NULL, *vals=NULL,*aptr=NULL,*vvs=NULL,*ddata=NULL;
 gadouble delta1,delta2,val1,val2,incr,v1,v2,metres,centre,scale;
-gafloat  *fdata=0;
 size_t sz,start[16],count[16];
-gaint    rc,i,len,flag=0,status=0;
+gaint i,len,flag=0,status=0;
 #if USEHDF == 1
 int32 hstart[16],hcount[16];
 int32 rank,natts,dim_sizes[H4_MAX_VAR_DIMS],dtype,sds_id;
