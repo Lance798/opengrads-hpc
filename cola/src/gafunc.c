@@ -1489,6 +1489,12 @@ gadouble tval;
     for (j=0; j<pgr2->jsiz; j++) {
       for (i=0; i<pgr2->isiz; i++) {
 	ij = j*pgr2->isiz+i;
+	/* nothing is known of an output box that lies beside the input grid */
+	if (*(x2b+i+1)<=*(x1b) || *(x2b+i)>=*(x1b+pgr1->isiz) ||
+	    *(y2b+j+1)<=*(y1b) || *(y2b+j)>=*(y1b+pgr1->jsiz)) {
+	  *(gr2u+ij) = 0;
+	  continue;
+	}
 	if (*(area2+ij) > 0) {
 	  /* whole integer values of gxout and gyout correspond to the boundaries of input grid boxes */
 	  ib = (int)*(gxout+i);
@@ -1508,7 +1514,7 @@ gadouble tval;
 	     Start with the length along the latitude axis.
 	     If input grid box is partially inside output grid box, we need to recalculate w1 */
 	  icnt=0;   /* initialize the counter for input grid boxes that are within output grid box */
-	  for (jj=jb; jj<=je; jj++) {
+	  for (jj=jb; jj<=je && jj<pgr1->jsiz; jj++) {     /* je is jsiz where it ends with the input grid */
 	    pygbflg=0;                 /* not a partial grid box in y */
 	    if (jb!=je && jj==jb) {
 	      /* more than one in y range, and this grid box is at bottom of y range */
@@ -1555,7 +1561,7 @@ gadouble tval;
 	    }
 	    /* Now get the width along the longitude axis.
 	       If input grid box is partially inside the output grid box, we need to recalculate w2 */
-	    for (ii=ib; ii<=ie; ii++) {
+	    for (ii=ib; ii<=ie && ii<pgr1->isiz; ii++) {
 	      pxgbflg=0;                 /* not a partial grid box in x */
 	      if (ib!=ie && ii==ib) {
 		/* more than one in x range, and this grid box is at left edge of range */

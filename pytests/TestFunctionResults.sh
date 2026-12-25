@@ -330,6 +330,40 @@ class Functions(unittest.TestCase):
         self.assertEqual(re.findall(r'^Time = (\S+) to \S+ +(\w+) to', text, re.M),
                          [(day.strftime('00Z%d%b%Y').upper(), day.strftime('%a')) for day in days])
 
+    def test_box_averages_at_the_edge(self):
+        """lterp(...,aave) and (...,amean): boxes that lie beside what is displayed of the source have no value."""
+        def one_degree(variable, t, z, y, x):
+            return f4(x+0.1*y*y)
+        write_grid('ones', {'x': (60, 'linear 100 1'), 'y': (40, 'linear 0 1'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan2020 6hr')}, [('o', 0)], one_degree)
+        write_grid('tens', {'x': (36, 'linear 0 10'), 'y': (19, 'linear -90 10'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan2020 6hr')}, [('w', 0)], lambda variable, t, z, y, x: 0)
+
+        def length(low, high, sines):
+            if high <= low:
+                return 0
+            return math.sin(math.radians(high))-math.sin(math.radians(low)) if sines else high-low
+
+        def average(west, south, lons, lats, sines, percent):
+            total = area = 0
+            for lat in lats:
+                for lon in lons:
+                    part = (length(max(lat-0.5, south-5), min(lat+0.5, south+5), sines) *
+                            length(max(lon-0.5, west-5), min(lon+0.5, west+5), False))
+                    area += part
+                    total += part*one_degree('o', 0, 0, lat, lon-100)
+            whole = length(south-5, south+5, sines)*10
+            return total/area if area > percent/100.0*whole else None
+
+        for lons, lats, west, south in (((111, 121), (1, 21), (110, 120, 130), (0, 10, 20, 30)),
+                                        ((119, 131), (6, 14), (110, 120, 130, 140), (0, 10, 20)),
+                                        ((110, 130), (10, 30), (110, 120, 130), (10, 20, 30))):
+            setup = ['open ones.ctl', 'open tens.ctl', 'set lon %d %d' % lons, 'set lat %d %d' % lats]
+            got = show(setup, 'lterp(o.1,w.2,aave)', 'lterp(o.1,w.2,amean)', 'lterp(o.1,w.2,amean,20)')
+            for result, sines, percent in zip(got, (True, False, False), (50, 50, 20)):
+                self.same(result, [average(x, y, range(lons[0], lons[1]+1), range(lats[0], lats[1]+1), sines, percent)
+                                   for y in south for x in west])
+
     def test_cubic_interpolation(self):
         """lterp(...,bessel) has a cubic term, so a cubic field comes back at the points in between."""
         write_grid('fine', {'x': (45, 'linear 0 7.5'), 'y': (NY, 'linear -90 30'), 'z': (1, 'levels 1000'),
