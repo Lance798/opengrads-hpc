@@ -216,7 +216,7 @@ On a branch, for example `release/1.0.17`:
    makes publication fail.
 4. Open a pull request to `main`. It runs the Linux x86_64, Linux aarch64, and
    macOS arm64 build and test matrix, as pushing a `release/**` branch does. CI
-   keeps binary uploads disabled.
+   keeps the archives for two weeks, [to try them](#try-it-before-the-release).
 
 CI uses Python 3.11 explicitly: Linux selects the manylinux interpreter at
 `/opt/python/cp311-cp311/bin`, and macOS uses `actions/setup-python`. Each
@@ -246,6 +246,35 @@ arm64 archives, and puts them on the release page. Publication additionally
 requires the existing `BINARY_REDISTRIBUTION_APPROVED=true` repository variable
 described below. The GrADS baseline in `cola/configure.ac` remains
 `2.2.1.oga.1`.
+
+### Try it before the release
+
+No compiler is needed. Each run of CI keeps the archives that it has built and tested,
+for 14 days, if the repository variable `BINARY_REDISTRIBUTION_APPROVED` is `true`. Open
+the run of the pull request (Checks > CI > Summary), sign in to GitHub, and download the
+one for your computer under *Artifacts*. It has the program that the release will have,
+unless something is merged after that run. To get archives of `main` or another branch,
+choose Actions > CI > Run workflow.
+
+Unpack it beside the version that you use; the two do not get in each other's way:
+
+```bash
+tar -xzf opengrads-hpc-1.0.18-linux-x86_64.tar.gz
+./opengrads-hpc-1.0.18-linux-x86_64/opengrads --version
+```
+
+Then run scripts of your own with both, each in a folder of its own. `diff` tells which
+pictures are not the same; the date in the corner is one reason, without `set grads off`
+in the script:
+
+```bash
+old=~/opengrads-hpc-1.0.17-linux-x86_64/opengrads
+new=~/opengrads-hpc-1.0.18-linux-x86_64/opengrads
+mkdir try-old try-new
+(cd try-old && "$old" -blxc "run $HOME/scripts/plot.gs")
+(cd try-new && "$new" -blxc "run $HOME/scripts/plot.gs")
+diff -rq try-old try-new
+```
 
 ### Changing the text of a release
 
