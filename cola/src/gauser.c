@@ -40,7 +40,12 @@
 #include <stdint.h>
 #include <math.h>
 #include <unistd.h>
+#include <stddef.h>
 #include <sys/stat.h>
+#if !defined(_WIN32)
+#include <signal.h>
+#include <sys/wait.h>
+#endif
 #include "grads.h"
 #include "gapict.h"
 #include "gahelp.h"
@@ -166,7 +171,10 @@ static void gaccset (char *cmd) {
    vector scaling), what the queries report (q gxinfo, q shades,
    q contours, q xy2w), the user options a clear resets, and the coordinate
    transforms. Undo puts back each part the user has not changed since
-   the step, so a setting made after it stays. */
+   the step, so a setting made after it stays.
+
+   An animation goes through times by settings of its own, and leaves the last
+   ones behind. Undoing one puts all settings back (gaundoall). */
 
 struct gaundost {
   struct gaccstate canvas;
@@ -198,6 +206,7 @@ struct gaundost {
   gadouble marksize;
   long cachesf;
   char *xlstr,*ylstr,*clstr,*xlabs,*ylabs;   /* copies */
+  struct gacmn *all;                         /* everything, for an animation */
   /* Coordinate transforms */
   struct gaxform ga;
   struct gxxform gx;
@@ -205,9 +214,12 @@ struct gaundost {
 
 struct gaundostep {
   struct gaundost *before,*after;
+  gaint anim;                          /* the command was an animation */
+  gaint num0,num1;                     /* the commands it gave, as q commands counts them */
 };
 
 static struct gaundost *undobefore=NULL;   /* Before the running command */
+static gaint undonum;
 
 /* Bumped whenever the grid coordinate arrays of a file or defined variable
    are freed. A scaling environment kept from before that may point into
@@ -250,8 +262,44 @@ static void gaundostfree (struct gaundost *st) {
   if (st->clstr) gree(st->clstr,"undostr");
   if (st->xlabs) gree(st->xlabs,"undostr");
   if (st->ylabs) gree(st->ylabs,"undostr");
+  if (st->all) gree(st->all,"undoall");
   gxxffree(&(st->gx));
   gree(st,"undost");
+}
+
+/* What is a setting in struct gacmn: all but the files, the results, and
+   what else is pointed to. Arrays change as a whole. */
+
+#define FROMTO(f,l) offsetof(struct gacmn,f), offsetof(struct gacmn,l)
+#define ARRAY(f) offsetof(struct gacmn,f), offsetof(struct gacmn,f)+sizeof(((struct gacmn *)0)->f)
+static const size_t undoparts[][2] = {
+  {FROMTO(dmin,xgr2ab)}, {FROMTO(loopdim,pfi1)}, {FROMTO(tmin,clstr)}, {FROMTO(rainmn,prstr)},
+  {FROMTO(prlnum,mpdset)}, {FROMTO(mpcols,xlstr)}, {FROMTO(xlab,xlabs)}, {FROMTO(ixlabs,shpfname)},
+  {FROMTO(grdsflg,dbflg)}, {FROMTO(statflg,impflg)}, {FROMTO(ptflg,cachesf)}, {FROMTO(fillpoly,xgeom)},
+  {ARRAY(loopincr)} };
+static const size_t undoarrays[][2] = {
+  {ARRAY(rbcols)}, {ARRAY(clevs)}, {ARRAY(ccols)}, {ARRAY(shdcls)}, {ARRAY(shdlvs)}, {ARRAY(cntrcols)},
+  {ARRAY(cntrlevs)}, {ARRAY(fgvals)}, {ARRAY(fgcols)}, {ARRAY(mpvals)}, {ARRAY(mpcols)}, {ARRAY(mpstls)},
+  {ARRAY(mpthks)}, {ARRAY(xlevs)}, {ARRAY(ylevs)}, {ARRAY(wxcols)}, {ARRAY(drvals)} };
+#undef FROMTO
+#undef ARRAY
+
+/* Put back what a command changed, unless it has been set again since */
+
+static void gaundoall (struct gacmn *pcm, struct gacmn *before, struct gacmn *after) {
+unsigned char *now=(unsigned char *)pcm,*a=(unsigned char *)after,*b=(unsigned char *)before;
+size_t i,k,at,to;
+
+  for (i=0; i<sizeof(undoparts)/sizeof(undoparts[0]); i++)
+    for (at=undoparts[i][0]; at<undoparts[i][1]; at=to) {
+      to = (at/8+1)*8;                         /* no number crosses that */
+      for (k=0; k<sizeof(undoarrays)/sizeof(undoarrays[0]); k++) {
+        if (at<undoarrays[k][0] && to>undoarrays[k][0]) to = undoarrays[k][0];
+        if (at==undoarrays[k][0]) { to = undoarrays[k][1]; break; }
+      }
+      if (to>undoparts[i][1]) to = undoparts[i][1];
+      if (memcmp(b+at,a+at,to-at) && memcmp(now+at,a+at,to-at)==0) memcpy(now+at,b+at,to-at);
+    }
 }
 
 /* Free what an undo step carries; the gx layer calls this for a step it
@@ -334,6 +382,9 @@ gaint i,n;
   if ((pcm->xlstr && st->xlstr==NULL) || (pcm->ylstr && st->ylstr==NULL) ||
       (pcm->clstr && st->clstr==NULL) || (pcm->xlabs && st->xlabs==NULL) ||
       (pcm->ylabs && st->ylabs==NULL)) goto nomem;
+  st->all = (struct gacmn *)galloc(sizeof(struct gacmn),"undoall");
+  if (st->all==NULL) goto nomem;
+  memcpy(st->all,pcm,sizeof(struct gacmn));
   gaxfsave(&(st->ga));
   gxxfsave(&(st->gx));
   return (st);
@@ -470,6 +521,11 @@ unsigned int ccchanged;
   }
   UNDOSTR(xlstr); UNDOSTR(ylstr); UNDOSTR(clstr); UNDOSTR(xlabs); UNDOSTR(ylabs);
 
+  if (step->anim && a->all && b->all) {
+    gaundoall(pcm,b->all,a->all);
+    gapicundone(step->num0,step->num1);
+  }
+
   /* Coordinate transforms. Grid conversion that may point into freed grid
      coordinates is dropped, as with the scaling environment. */
   gaxfrest(&(b->ga));
@@ -540,17 +596,24 @@ struct gaundostep *step=NULL;
   if (undobefore) {
     step = (struct gaundostep *)galloc(sizeof(struct gaundostep),"undostep");
     if (step) {
+      step->anim = gxhundoheld();
+      step->num0 = undonum;
+      step->num1 = gapicnumber();
       step->before = undobefore;
       step->after = gaundosave(pcm);
       if (step->after==NULL) {             /* Out of memory: a bare step */
         gaundostfree(step->before);
         gree(step,"undostep");
         step = NULL;
+      } else if (!step->anim) {
+        gree(step->before->all,"undoall"); gree(step->after->all,"undoall");
+        step->before->all = step->after->all = NULL;
       }
     } else gaundostfree(undobefore);
     undobefore = NULL;
   }
   gxhundofn (gaundofree);
+  if (pcm->dbflg && !cutdbuff && !gacut()) gxhundoall();  /* The user draws frame by frame from here on */
   if (gxhundokeep(step)) return (1);
   if (cutnone && step) gaundorest(pcm,step);  /* As if it had not been given */
   gaundofree(step);
@@ -679,6 +742,7 @@ FILE *pdefid=NULL;
     undobefore = NULL;
     gxhundoq (&i,NULL,NULL);
     if (i>0) undobefore = gaundosave(pcm);
+    undonum = gapicnumber();
   }
   if (gacmdlvl==1) cutdbuff = pcm->dbflg;                  /* For Ctrl-C */
   if (gapicbegin(com,pcm)) {               /* For q commands */
@@ -741,7 +805,17 @@ FILE *pdefid=NULL;
   } 
 
   else if (*cmd=='!') {
-    system(com+1);
+    rc = system(com+1);
+#if !defined(_WIN32)
+    /* Ctrl-C reaches the program, but not GrADS, which waits for it here. It is
+       meant for the script that ran it as well. */
+    if (rc!=-1 && ((WIFSIGNALED(rc) && WTERMSIG(rc)==SIGINT) ||
+                   (WIFEXITED(rc) && WEXITSTATUS(rc)==128+SIGINT))) {
+      if (pcm->sig==0) pcm->sig = 1;
+      gaqsig();
+      retcod = 1;
+    }
+#endif
     goto retrn;
 
 #if READLINE == 1
@@ -1161,7 +1235,7 @@ FILE *pdefid=NULL;
     goto retrn;
   }
   else if (cmpwrd("help",cmd)) {
-    retcod = gahelp (cmd, pcm);
+    retcod = gahelp (com, pcm);
     goto retrn;
   }
   else if (cmpwrd("exec",cmd)) {
@@ -1405,8 +1479,13 @@ FILE *pdefid=NULL;
       if (fmtflg==1 || fmtflg==2 || fmtflg==3) border = 0.15625;
     }
 
-    /* Create the hardcopy output */
+    /* Create the hardcopy output. Drawing is all of it for an image; Cairo
+       writes the other formats when that is done, and for pdf that is most. */
+    gaprogcommand("gxprint");
+    progress=1;
+    i = gaprogbeg(NULL,fmtflg==3 ? 3 : fmtflg==4 || fmtflg<3 ? 2 : 1);
     rc = psubs->gxprint (cc,xin,yin,bwin,fmtflg,bgImage,fgImage,tcolor,border);
+    gaprogend(i);
     if (rc==13 || rc==14) gacutfile(cc,rc==14);    /* Ctrl-C, before or while it was written */
     if (rc==1)  gaprnt (0,"GXPRINT error: something went wrong during rendering of the output file\n");
     if (rc==2)  gaprnt (0,"GXPRINT error: output error\n");
@@ -2939,6 +3018,8 @@ char *gru;
       *gr = grval;
       *gru = 1;
     }
+    snprintf(pout,1255,"defval %d %d %d %.17g",(int)flag,(int)gri,(int)grj,flag==2 ? 0.0 : grval);
+    gapicchanged(pdf,pout);
   } 
   else {
     /* Print defined value */
@@ -3044,6 +3125,7 @@ char name[20];
     /* Calculate cyclic time in grid units, set up pfi block, return */
     pfi->cysiz = (gaint)(0.1 + t2 - t1);
     pfi->climo = flg;
+    gapicchanged(pdf,flg==1 ? "seasonal" : "diurnal");
     gaprnt (0,"Defined variable is now climatological\n");
     return (0);
   }
@@ -3078,10 +3160,13 @@ gaint lv, rc, lf;
 
 static gaint gadef_run (char *cmd, struct gacmn *pcm, gaint impf) {
 struct gagrid *pgr,*pgr1;
-struct gastat *pst;
+struct gastat *pst,from;
 struct gafile *pfi,*pfiv,*pfic;
 struct gadefn *pdf,*pcurr,*psave;
 struct gadefn **prev;
+gaint range[6];
+gadouble start;
+char *key=NULL;
 struct dt tmin,tmax;
 gadouble (*conv) (gadouble *, gadouble);
 gadouble vmin,vmax,zmin,zmax,emin,emax,*res,*gr;
@@ -3207,6 +3292,22 @@ char name[20];
   conv = pfi->gr2ab[4];
   pst->dmin[4] = conv(pfi->grvals[4],(gadouble)iemin);
   pst->dmax[4] = pst->dmin[4];
+
+  from = *pst;
+  range[0] = izmin; range[1] = izmax;
+  range[2] = itmin; range[3] = itmax;
+  range[4] = iemin; range[5] = iemax;
+  start = ga_perf_clock();
+  key = gapickey(cmd,pst,pcm->undef,range);
+  pfiv = gapicrecalled(key,cmd,pst);
+  if (pfiv) {                                /* a trial of q commands has it */
+    pdf = (struct gadefn *)galloc(sizeof(struct gadefn),"pdfdef");
+    if (pdf==NULL) goto retrn;
+    pdf->pfi = pfiv;
+    siz = 1;
+    for (i=0; i<5; i++) siz *= pfiv->dnum[i];
+    goto time_define_done;
+  }
 
   rc = gaexpr(cmd, pst);
   if (!rc) rc = gaqsig();
@@ -3547,12 +3648,15 @@ time_define_done:
     pcurr = pcurr->pforw;
   }
 
+  gapicdefined(key,cmd,&from,pdf,ga_perf_clock()-start);
+  free(key);
+
   *prev = pdf;          /* Chain it up */
   pdf->pforw = NULL;
   getwrd(pdf->abbrv,name,19);
 
   gree(pst,"f97");
-  gree(pgr1,"f96"); 
+  if (pgr1) gree(pgr1,"f96"); 
 
   /* Restore user dim limits*/
   pcm->dmax[2] = zmax;
@@ -3567,6 +3671,7 @@ etrn:
   gaprnt(0,"Memory allocation error for Define\n");
 
 retrn:
+  free(key);
   if (pst!=NULL) {
     /* The first result can still be owned by both names when a batch
        fails before DEFINE has copied it. Release that object once. */
@@ -3612,6 +3717,26 @@ static char *gxoutStn[10]  = {"0", "Value", "Barb", "Findstn", "Model",
 			      "Wxsym", "6", "Stnmark", "Stnwrite", "Shapefile"};
 
 char *dweek[8] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat","???"};
+
+/* The units field of a variable, or the dimensions that the descriptor lists there */
+
+static void gaprntunits (struct gavar *pvar) {
+gadouble *units = pvar->ngiven ? pvar->given : pvar->units;
+gaint j;
+  for (j=0; j<5; j++) {
+    if (units[j] == -999) continue;
+    if      (units[j] == -100) gaprnt(2,"x");
+    else if (units[j] == -101) gaprnt(2,"y");
+    else if (units[j] == -102) gaprnt(2,"z");
+    else if (units[j] == -103) gaprnt(2,"t");
+    else if (units[j] == -104) gaprnt(2,"e");
+    else {
+      snprintf(pout,1255,"%g",units[j]);
+      gaprnt(2,pout);
+    }
+    if (units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
+  }
+}
 
 gaint gaqury (char *cmd, char *ccc, struct gacmn *pcm) {
 struct gafile *pfi;
@@ -4839,21 +4964,7 @@ gadouble minvals[4], maxvals[4],dval;
 	else
 	  snprintf(pout,1255,"%s  %i  ",pvar->abbrv,pvar->levels);
 	gaprnt(2,pout);
-	/* print out the values in the units field */
-	for (j=0; j<5; j++) {
-	  if (pvar->units[j] != -999) {
-	    if      (pvar->units[j] == -100) gaprnt(2,"x");
-	    else if (pvar->units[j] == -101) gaprnt(2,"y");
-	    else if (pvar->units[j] == -102) gaprnt(2,"z");
-	    else if (pvar->units[j] == -103) gaprnt(2,"t");
-	    else if (pvar->units[j] == -104) gaprnt(2,"e");
-	    else {
-	      snprintf(pout,1255,"%g",pvar->units[j]);
-	      gaprnt(2,pout);
-	    }
-	    if (pvar->units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
-	  }
-	}
+	gaprntunits(pvar);
 	/* print out the description */
 	snprintf(pout,1255,"  %s\n",pvar->varnm);
         gaprnt(2,pout);
@@ -4921,21 +5032,7 @@ gadouble minvals[4], maxvals[4],dval;
       /* print out the variable name and the number of levels */
       snprintf(pout,1255,"     %s  %i  ",pvar->abbrv,pvar->levels);
       gaprnt(2,pout);
-      /* print out the values in the units field */
-      for (j=0; j<5; j++) {
-	if (pvar->units[j] != -999) {
-	  if      (pvar->units[j] == -100) gaprnt(2,"x");
-	  else if (pvar->units[j] == -101) gaprnt(2,"y");
-	  else if (pvar->units[j] == -102) gaprnt(2,"z");
-	  else if (pvar->units[j] == -103) gaprnt(2,"t");
-	  else if (pvar->units[j] == -104) gaprnt(2,"e");
-	  else {
-	    snprintf(pout,1255,"%g",pvar->units[j]);
-	    gaprnt(2,pout);
-	  }
-	  if (pvar->units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
-	}
-      }
+      gaprntunits(pvar);
       /* print out the description */
       snprintf(pout,1255,"  %s\n",pvar->varnm);
       gaprnt(2,pout);
@@ -5520,15 +5617,22 @@ gadouble minvals[4], maxvals[4],dval;
 
 gaint gahelp (char *cmd, struct gacmn *pcm) {
 
-  printf ("\nFor Complete Information See:  http://cola.gmu.edu/grads\n\n");
-  printf ("Basic Commands:\n");
-  printf (" OPEN <descr>      opens a data file \n");
-  printf (" Query             shows current status \n");
-  printf (" Clear             clears graphics window \n");
-  printf (" Clear Canvas (CC) clears the picture, retaining explicit plot settings \n");
-  printf (" SET <args>        sets options \n");
-  printf (" Display expr      displays a variable graphically \n");
-  printf (" QUIT              exits the program \n");
+  if ((cmd=nxtwrd(cmd))!=NULL) return (gahelptopic(cmd,pcm));
+  gaprnt (2,"\nFor Complete Information See:  http://cola.gmu.edu/grads\n");
+  gaprnt (2,"                         and   https://lance798.github.io/opengrads-hpc/\n\n");
+  gaprnt (2,"Basic Commands:\n");
+  gaprnt (2," OPEN <descr>      opens a data file \n");
+  gaprnt (2," Query             shows current status \n");
+  gaprnt (2," Clear             clears graphics window \n");
+  gaprnt (2," Clear Canvas (CC) clears the picture, retaining explicit plot settings \n");
+  gaprnt (2," SET <args>        sets options \n");
+  gaprnt (2," Display expr      displays a variable graphically \n");
+  gaprnt (2," QUIT              exits the program \n");
+  gaprnt (2,"\nHELP <name>        tells how a command, a setting, a function, or a script is used:\n");
+  gaprnt (2,"   help set gxout     help ave     help animate\n");
+  gaprnt (2,"To see what there is:\n");
+  gaprnt (2,"   help commands      help set     help query     help draw\n");
+  gaprnt (2,"   help functions     help scripts     help language (that of scripts)\n");
   return (0);
 }
 
@@ -5644,7 +5748,7 @@ gadouble (*conv) (gadouble *, gadouble) = NULL;
 gadouble *vals,v;
 gadouble xl,yl,s1,s2;
 gaint llen, rcode, labsv, aflgsv, aflg2sv;
-gaint l,l1,l2,vcnt,i,lflg,ldim,rc,gen;
+gaint l,l1,l2,vcnt,i,lflg,ldim,rc,gen,level;
 char lab[30];
 static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
 
@@ -5743,7 +5847,9 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
     /* The last sampled frame may precede the requested upper endpoint.
        Use it for labels too, and avoid an overflowing final increment. */
     if (l1<=l2) l2=(gaint)((int64_t)l1+((int64_t)l2-l1)/pcm->loopincr*pcm->loopincr);
+    level = gaprogbeg("display",l1<=l2 ? (gaint)(((int64_t)l2-l1)/pcm->loopincr+1) : 0);
     for (l=l1;l<=l2;) {
+      if (l!=l1 && gapicreplaying()) l=l2;  /* the picture is the last frame, on the axes of the first */
       if (ldim==3) {
         gr2t (vals, (gadouble)l, &(pst->tmin));
         pst->tmax = pst->tmin;
@@ -5757,6 +5863,7 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
         pcm->clab = labsv;
         pcm->aflag = aflgsv;
         pcm->aflag2 = aflg2sv;
+        gaprogend(level);
         goto retrn;
       }
       if (rc==0) {
@@ -5789,9 +5896,11 @@ static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
       gagrel (pcm);
       pcm->aflag = -1;
       pcm->aflag2 = -1;
+      gaprogstep((gaint)(((int64_t)l-l1)/pcm->loopincr+1));
       if (l==l2) break;
       l+=pcm->loopincr;
     }
+    gaprogend(level);
     pcm->clab = labsv;
     pcm->dbflg = 0;
     pcm->pass = 0;
@@ -5844,17 +5953,22 @@ retrn:
 static gaint gapars_run (char *, struct gastat *, struct gacmn *);
 
 gaint gapars (char *cmd, struct gastat *pst, struct gacmn *pcm) {
+struct gastat from = *pst;
+gadouble start;
 gaint rc;
+  if (gapicrecall(cmd,pst,pcm)==0) return (0);      /* a trial of q commands has it */
   ga_perf_start(GA_PERF_EVAL);
+  start = ga_perf_clock();
   rc=gapars_run(cmd,pst,pcm);
   ga_perf_stop(GA_PERF_EVAL);
+  if (rc==0) gapicstore(cmd,&from,pcm,ga_perf_clock()-start);
   return rc;
 }
 
 static gaint gapars_run (char *cmd, struct gastat *pst, struct gacmn *pcm) {
 char *pos;
 char *expr;
-gaint num, i, rc;
+gaint num, i, rc, level=-1;
 size_t sz;
 
   sz = (strlen(cmd) + 5) * sizeof(char);
@@ -5877,6 +5991,7 @@ size_t sz;
 
   /* Evaluate all the subexpressions */
   pos = expr;
+  if (num>1) level = gaprogbeg(NULL,num);
   for (i=0; i<num; i++) {
     rc = ga_time_display(pos,pst,pcm);
     if (rc<0) rc = gaexpr (pos, pst);
@@ -5886,13 +6001,16 @@ size_t sz;
     pcm->result[i] = pst->result;
     while (*pos!='\0') pos++;
     pos++;
+    if (level>=0) gaprogstep(i+1);
   }
+  if (level>=0) gaprogend(level);
   pcm->numgrd = num;
   pcm->relnum = num;
   gree(expr,"f221");
   return (0);
 
 err:
+  if (level>=0) gaprogend(level);
   gaprnt (0,"DISPLAY error:  Invalid expression \n");
   gaprnt (0,"  Expression = ");
   gaprnt (0,pos);

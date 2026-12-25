@@ -467,6 +467,7 @@ struct gastat {
   gaint ncid;                  /* netcdf file id */
   gaint sdid;                  /* hdf-sds file id */
   gah5id h5id;                 /* hdf5 file id (hid_t is 64-bit) */
+  gaint opens;                 /* counts the netcdf and hdf5 files that were opened, of a template */
   gaint packflg;               /* Data are packed with scale and offset values */
   gaint undefattrflg;          /* Undefined values are retrieved individually  */
   char *scattr;                /* scale factor attribute name for unpacking data */
@@ -713,6 +714,9 @@ struct gavar {
   gaint isdvar;                /* Variable is a valid data variable (for SDF files) */
   gaint nvardims;              /* Number of variable dimensions        */
   gaint nh5vardims;            /* Number of variable dimensions for hdf5 */
+  gadouble given[16];          /* for netcdf and hdf5, the dimensions in units as the descriptor lists */
+  gaint ngiven;                /* them, where the file does not have some of them; else ngiven is 0 */
+  gaint opened;                /* the file of a template (opens) that its id, scale, and undef are from */
   gaint vardimids[100];        /* Variable dimension IDs. 	       */
 #if USEHDF5==1
   hid_t h5varflg;              /* hdf5 variable has been opened */
@@ -753,6 +757,7 @@ struct gadefn {
   struct gadefn *pforw;        /* Linked list pointer                  */
   struct gafile *pfi;          /* File Structure containing the data   */
   char abbrv[20];              /* Abbreviation assigned to this        */
+  unsigned long long id[2];    /* What it was calculated from, 0 if unknown (gapict.c) */
 };
 
 /* Stack to evaluate the expression.  The stack consists of an
@@ -937,7 +942,10 @@ gaint gaprogbeg (const char *, gaint);
 void gaprogtotal (gaint);
 void gaprogstep (gaint);
 void gaprogpulse (void);
-void gaprogahead (gaint);
+void gaprogahead (gaint, gaint);
+void gaprogpart (gaint, gaint);
+gaint gaprogseen (void);
+void gaprogprobe (gadouble (*)(void *), void *, gaint);
 void gaprogcommand (const char *);
 void gaprogend (gaint);
 void gaprogpause (void);
@@ -1013,6 +1021,7 @@ char *rtnprs (char *, char *, struct gastat *) ;
 gaint gafopr (struct gastat *, struct gastat *, gaint );
 gaint ffudpi (struct gafunc *, struct gastat *, struct gaupb *);
 void gaprntupb (void);
+const char *gaupbfunc (const char *);
 
 /* Functions in GAIO:
     gaggrd: Get a grid from a data file
@@ -1365,6 +1374,7 @@ gaint nxrdln (char *, gaint, char *);
     gsfile: run a script file used in gauser.c */
 char *gsfile (char *, gaint *, gaint);
 char *gsdirnxt (char **);
+FILE *gsfind (char *, char **);
 
 
 #ifdef USEGADAP

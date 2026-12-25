@@ -432,6 +432,10 @@ void gxpartial (void);
 void gxfrmdrop (void);
 void gxfrmkeep (void);
 gaint gaqsig (void);                 /* in grads.c: Ctrl-C was pressed, so stop */
+gaint gaprogbeg (const char *, gaint); /* in gautil.c: how far drawing is, for the progress line */
+void gaprogtotal (gaint);
+void gaprogstep (gaint);
+void gaprogend (gaint);
 gaint gawaitin (void);               /* in grads.c: wait for a typed line; 0 for Ctrl-C */
 gaint gxload(char *, char *);
 struct gxpsubs *getpsubs(void);
@@ -456,9 +460,11 @@ struct gxdsubs *getdsubs(void);
    gxhdrw: Handle redraw operation
    gxhundoset:  Set how many undo steps to keep (the newest stay); below one turns undo off
    gxhundoclr:  Forget the saved undo steps
+   gxhundoall:  The same in the middle of an animation
    gxhundofn:   Name the routine that frees the state a step carries
    gxhundomark: Note where the plot ends before a command runs
    gxhundoframe: Let the coming clear set the frame aside, so it can be undone
+   gxhundoheld: Tell whether the running command began an animation
    gxhundokeep: Keep the step if the command added to the plot or cleared it
    gxhundo:     Rewind the plot one step
    gxhundoq:    Report undo settings and meta buffer usage
@@ -468,6 +474,7 @@ struct gxdsubs *getdsubs(void);
    gxhpicture:  Report which frame the picture on the screen is
    gxhframelive: Tell whether a frame can still be seen, or come back by undo
    gxhwalk:     Go through what the picture is made of
+   gxhwatch:    Have a routine called now and then while the picture is drawn
                                            */
 
 void gxhopt (int);
@@ -484,13 +491,17 @@ gaint gxhwri (void *, int);
 void gxhfrm (int);
 gaint gxhfrmdrop (void);
 void gxhfrmkeep (void);
+gaint gxhdouble (void);
 void gxhdrw (gaint,gaint);
 #define UNDODEFAULT 10                  /* Undo steps kept from start-up, and by set undo on */
+void gxhwatch (gaint (*) (void), gaint);
 gaint gxhundoset (gaint);
 void gxhundoclr (void);
+void gxhundoall (void);
 void gxhundofn (void (*) (void *));
 void gxhundomark (void);
 void gxhundoframe (void);
+gaint gxhundoheld (void);
 gaint gxhundokeep (void *);
 gaint gxhundo (void **);
 void gxhundoq (gaint *, gaint *, gaint *);

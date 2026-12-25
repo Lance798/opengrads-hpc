@@ -1,3 +1,5 @@
+* font - Shows the characters of a font: font 3
+*
 *
 *	usage (in GrADS)
 *

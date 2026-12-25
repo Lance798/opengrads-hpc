@@ -150,7 +150,7 @@ struct gafunc *pfc;
 struct gastat *pst2;
 struct gaupb *upb=NULL;
 char *pos;
-gaint pdeep,rc;
+gaint pdeep,rc,level=-1;
 size_t sz;
 gaint (*fpntr)(struct gafunc *, struct gastat *);
 
@@ -258,6 +258,10 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
   pst2 = (struct gastat *)galloc(sz,"funcpst");
 
   *pst2 = *pst;                            /* Provide copy of gastat  */
+  pst2->type = 1;                          /*  but not of the operand */
+  pst2->result.pgr = NULL;                 /*  before it, which a     */
+                                           /*  function that fails    */
+                                           /*  would free as its own  */
 
   /* Parse the argument list                                          */
   pfc->argnum = 0;                         /* Initial arg count       */
@@ -302,8 +306,14 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
 
   /* Everything is all set.  Call the function routine.               */
 
+  /* These say in their loop how far they are (gaprogtotal, gaprogstep); others
+     that do so, such as ave, have a level of their own */
+  if (fpntr==ffvint || fpntr==ffflvl || fpntr==fftmav || fpntr==fftcor ||
+      fpntr==fftreg || fpntr==ffsave || fpntr==ffsmin || fpntr==ffsmax ||
+      fpntr==ffoacr) level = gaprogbeg(name,0);
   if (upb) rc = ffudpi(pfc,pst2,upb);      /* Call the plug-in        */
   else rc = (*fpntr)(pfc, pst2);           /* Call the function       */
+  if (level>=0) gaprogend(level);
   if (rc==0 && gaqsig()) {                 /* Ctrl-C came meanwhile   */
     gafree (pst2);
     rc = 1;
@@ -3060,7 +3070,9 @@ size_t sz;
 
   rc = 0;
   mn1 = NULL;
+  gaprogtotal((d2-d1+1)*(sel==1 ? 1 : 2));
   for (d=d1; d<=d2 && !rc; d++) {
+    gaprogstep(d-d1);
     gr2t (pfi->grvals[3],d,&(pst->tmin));
     pst->tmax = pst->tmin;
     rc = gaexpr(pfc->argpnt[0],pst);
@@ -3192,6 +3204,7 @@ size_t sz;
   if ((sel==2 || sel==3) && mn1) {
     rc = 0;
     for (d=d1; d<=d2 && !rc; d++) {
+      gaprogstep(d2-d1+1+d-d1);
       gr2t (pfi->grvals[3],d,&(pst->tmin));
       pst->tmax = pst->tmin;
       rc = gaexpr(pfc->argpnt[0],pst);
@@ -4441,10 +4454,14 @@ struct gagrid *sect=NULL;
             size_t at=(size_t)k*siz;
             rc=gagrdsteps(&readgrid,d+k*incr,1,incr,steps+at,stepsu+at);
             if (!rc) rc=gagrdsteps(&readother,d+k*incr,1,incr,stepsb+at,stepsbu+at);
+            if (!rc) gaprogahead(k+1,nstep);
           }
         } else {
+          if (other) gaprogpart(0,2);
           rc=gagrdsteps(&readgrid,d,nstep,incr,steps,stepsu);
+          if (other) gaprogpart(1,2);
           if (!rc && other) rc=gagrdsteps(&readother,d,nstep,incr,stepsb,stepsbu);
+          gaprogpart(0,1);
         }
       }
       if (rc<0 && evaluate) {
@@ -6464,7 +6481,10 @@ char *psu, *varu, *resu;
   }
 
   /* Go through the intermediate levels and apply mass weight. */
+  for (i=2; i<lvt && lvconv(lvvals,(gadouble)i)>=top; i++);
+  gaprogtotal(i);
   for (i=2; i<lvt; i++) {
+    gaprogstep(i-1);
     clev = lvconv(lvvals, (gadouble)i);
     if (clev<top) break;
     ulev = lvconv(lvvals, (gadouble)(i+1));
@@ -6648,6 +6668,7 @@ size_t sz;
     gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
     goto err1;
   }
+  memset (res,0,sz);
   size = 1+t2-t1;
   size = size * pgr->isiz;
   if (size>1) {
@@ -6690,8 +6711,10 @@ size_t sz;
     res->iwrld = pgr->iwrld;
     res->isiz = pgr->isiz;
     res->igrab = pgr->igrab;
+    res->iabgr = pgr->iabgr;
     res->ilinr = pgr->ilinr;
     res->ivals = pgr->ivals;
+    res->iavals = pgr->iavals;
     if (t1==t2) {
       res->jdim = -1;
       res->jsiz = 1;
@@ -6699,6 +6722,7 @@ size_t sz;
       res->jdim = 3;
       res->jsiz = 1+t2-t1;
       res->jvals = pfi->grvals[3];
+      res->javals = pfi->abvals[3];
       res->jgrab = NULL;
       res->jlinr = 1;
     }
@@ -6712,6 +6736,7 @@ size_t sz;
       res->idim = 3;
       res->isiz = 1+t2-t1;
       res->ivals = pfi->grvals[3];
+      res->iavals = pfi->abvals[3];
       res->igrab = NULL;
       res->ilinr = 1;
     }
@@ -6832,6 +6857,7 @@ size_t sz;
     gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
     goto err1;
   }
+  memset (res,0,sz);
   size = 1+e2-e1;
   size = size * pgr->isiz;
   if (size>1) {
@@ -6874,8 +6900,10 @@ size_t sz;
     res->iwrld = pgr->iwrld;
     res->isiz = pgr->isiz;
     res->igrab = pgr->igrab;
+    res->iabgr = pgr->iabgr;
     res->ilinr = pgr->ilinr;
     res->ivals = pgr->ivals;
+    res->iavals = pgr->iavals;
     if (e1==e2) {
       res->jdim = -1;
       res->jsiz = 1;
@@ -6883,7 +6911,9 @@ size_t sz;
       res->jdim = 4;
       res->jsiz = 1+e2-e1;
       res->jvals = pfi->grvals[4];
-      res->jgrab = NULL;
+      res->javals = pfi->abvals[4];
+      res->jgrab = pfi->gr2ab[4];
+      res->jabgr = pfi->ab2gr[4];
       res->jlinr = 1;
     }
   } else {
@@ -6896,7 +6926,9 @@ size_t sz;
       res->idim = 4;
       res->isiz = 1+e2-e1;
       res->ivals = pfi->grvals[4];
-      res->igrab = NULL;
+      res->iavals = pfi->abvals[4];
+      res->igrab = pfi->gr2ab[4];
+      res->iabgr = pfi->ab2gr[4];
       res->ilinr = 1;
     }
   }
@@ -7506,8 +7538,8 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     gaprnt (0,"                     One to three arguments expected \n");
     return (1);
   }
-  if (intprs(pfc->argpnt[0],&clnm)==NULL) {
-    gaprnt (0,"Error from COLL2GR:  1st argument must be an integer\n");
+  if (intprs(pfc->argpnt[0],&clnm)==NULL || clnm<0 || clnm>31) {
+    gaprnt (0,"Error from COLL2GR:  1st argument must be an integer, 0 to 31\n");
     return(1);
   }
   if (pfc->argnum>1) {
@@ -7865,7 +7897,7 @@ gadouble lon,lat,lnmin,lnmax,lnscl,ltmin,ltmax,ltscl;
 gadouble sum;
 gadouble e1,e2,rad;
 gaint *flgbuf=NULL, *first=NULL;
-gaint rc,i,j,k,p,siz,icnt,irad,radflg,ni,nj,up;
+gaint rc,i,j,k,p,siz,icnt,irad,radflg,ni,nj,up,rows;
 gadouble fgsum=-1e20;
 gadouble radii[30];
 char sumu,*gru;
@@ -8041,6 +8073,8 @@ size_t sz;
   for (i=0; i<siz; i++) flgbuf[i] = 0;
 
   /* Perform the objective analysis */
+  gaprogtotal(irad*nj);
+  rows = 0;
   for (p=0; p<irad; p++) {
     if (radflg) rad = radii[p];
     else rad = rads[p];
@@ -8059,12 +8093,17 @@ size_t sz;
 
     /* Points without a report within the third radius will be missing */
 #if USEOPENMP == 1
-#pragma omp parallel for schedule(dynamic,8) if(ga_omp_parallelize(siz))
+#pragma omp parallel for private(i) schedule(dynamic,8) if(ga_omp_parallelize(siz))
 #endif
     for (j=0; j<nj; j++) {
       if (gahurry()) continue;
       oarow(reps,first,ni,nj,j,rad,gr+(size_t)j*ni,newbuf+(size_t)j*ni,
             (p==2) ? flgbuf+(size_t)j*ni : NULL);
+#if USEOPENMP == 1
+#pragma omp atomic capture
+#endif
+      i = ++rows;
+      gaprogstep(i);
     }
     if (gaqsig()) goto err;
     for (i=0; i<siz; i++) gr[i] = newbuf[i];
@@ -8499,7 +8538,9 @@ size_t sz;
   rc = 0;
   fflg = 1;
   d = d1;
+  gaprogtotal(d2-d1+1);
   while (d<=d2 && !rc) {
+    gaprogstep(d-d1);
     gr2t (pfi->grvals[3],d,&(pst->tmin));
     pst->tmax = pst->tmin;
     /* evaluate the expression at this time */
@@ -8925,7 +8966,9 @@ size_t sz;
   /* Loop over time */
   rc = 0;
   fflg = 1;
+  gaprogtotal(d2-d1+1);
   for (d=d1; d<=d2 && !rc; d+=1) {
+    gaprogstep(d-d1);
 
     /* Get next set of stations */
     gr2t (pfi->grvals[3],d,&(pst->tmin));
@@ -9443,7 +9486,9 @@ size_t sz;
   /* Loop through the levels and, when appropriate, interpolate to find
      the level.  */
 
+  gaprogtotal(cnt);
   for (i=1; i<cnt; i++) {
+    gaprogstep(i);
     lev2 = *(levs+i);
     pst->dmin[2] = lev2;
     pst->dmax[2] = lev2;
@@ -9696,6 +9741,15 @@ gaint (*pfunc)(struct gafunc *, struct gastat *, struct gaudpinfo *);
 }
 
 /* Prints the contents of the chain of upb structures */
+/* The file of the plug-in that has this function, or NULL */
+
+const char *gaupbfunc (const char *name) {
+struct gaupb *upb;
+  for (upb=upba; upb; upb=upb->upb)
+    if (upb->type==1 && !strcasecmp(upb->name,name)) return (upb->fname);
+  return (NULL);
+}
+
 void gaprntupb (void) {
 struct gaupb *upb;
   upb = upba;

@@ -1,3 +1,4 @@
+* dropmenus - Buttons and menus on the page, as a pattern for a script of your own. For the X11 display.
 function main()
  'reinit'
  _quit=0

@@ -456,6 +456,45 @@ check_text '1000 1001 1002 1003'
 check_text "BP5 I/O Error: Grid read failed for variable 'temperature'"
 check_text '500 501 502 503'
 
+# A field in many small blocks. A long read goes in parts that end between
+# blocks, and the first one of a file always starts that way, so GrADS starts
+# anew for each kind of read. With what the values should be taken away, zeros
+# are left; the time mean is that of the middle one of the 5 times.
+LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$test_root/bp5_writer" "$test_root/blocks.bp" --blocks
+cat > "$test_root/blocks.ctl" <<'CTL'
+dset ^blocks.bp
+dtype bp5
+undef -9999
+xdef 48 linear 1 1
+ydef 54 linear 1 1
+zdef 3 linear 1 1
+tdef 5 linear 00z01jan2020 1hr
+vars 1
+field=>field 3 z,y,x field
+endvars
+CTL
+sed 's/^undef.*/&\noptions yrev zrev/' "$test_root/blocks.ctl" > "$test_root/blocks_reversed.ctl"
+place='lon+100*lat+10000*lev'
+all='set x 1 48|set y 1 54|set z 2|set t 4'
+for descriptor in blocks blocks_reversed; do
+  # the south is first in the file, and so is the lowest level, unless it says otherwise
+  [[ "$descriptor" == blocks ]] && at="$place" || at='lon+100*(55-lat)+10000*(4-lev)'
+  for read in "$all|d field-($at+400000)" "$all|set z 1 3|set y 17|d field-($at+400000)" \
+              "$all|set z 1 3|set x 31|d field-($at+400000)" "$all|set x 5 40|set y 9 47|d field-($at+400000)" \
+              "$all|set x -3 51|set y 0 60|d field-($at+400000)" \
+              "$all|d ave(field,t=1,t=5)-($at+300000)" "$all|d ave(field,t=1,t=5,2)-($at+300000)" \
+              "$all|d ave(field+field,t=1,t=5)/2-($at+300000)" \
+              "$all|define whole=field|d whole-($at+400000)" \
+              "$all|set z 1 3|define whole=field|set z 3|d whole-($at+400000)" \
+              "$all|d ave(field,z=1,z=3)-(ave($at,z=1,z=3)+400000)"; do
+    output="$({ printf 'open %s\nset gxout stat\n' "$test_root/$descriptor.ctl"; tr '|' '\n' <<< "$read"; echo quit; } |
+      OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1)"
+    check_text 'Min, Max = 0 0'
+  done
+done
+
 # Folders on clusters can be deep: a path of more than 512 characters.
 deep="$test_root/$(printf 'd%.0s' {1..200})/$(printf 'e%.0s' {1..200})/$(printf 'f%.0s' {1..200})"
 mkdir -p "$deep"
@@ -468,4 +507,4 @@ GRADS_COMMANDS
 )"
 check_text "$deep/run.bp is open as file 1"
 
-printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, long texts, height-time sections, unfinished datasets, errors, and repeated lifecycle.\n'
+printf 'BP5 regression test passed: partial TDEF, attributes, descriptor precedence, bulk 2-D/shaded reads, 1-D and written-once fields, many-step time averages, horizontal-mean profiles, long texts, height-time sections, many blocks, unfinished datasets, errors, and repeated lifecycle.\n'

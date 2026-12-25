@@ -58,6 +58,8 @@ struct gaadios_state {
   adios2_engine *engine;
   size_t maxsteps;   /* most ADIOS2 steps of any variable without a T dimension */
   gaint failed;      /* a read failed: the dataset has to be opened anew */
+  gadouble pace;     /* seconds that a value has taken to read, 0 before any was; the slowest */
+  gadouble rate;     /* and a writer block, the last time that was measured */
 };
 
 /* The index of a BP5 dataset tells where the data of each step begin in the
@@ -1590,6 +1592,7 @@ gaint gaadios_open (struct gafile *pfi) {
     return 1;
   }
   state->maxsteps = 0;
+  state->pace = state->rate = 0.0;
   pfi->adios2 = state;
   if (gaadios_start(pfi,state,!ga_time_is_worker())) {
     gaadios_close(pfi);
@@ -1949,6 +1952,237 @@ static void gaadios_plan_convert(struct gafile *pfi, struct gavar *pvar,
 
 #undef GAADIOS_CONVERT
 
+/* How far a read is. ADIOS2 does not tell, so a value of every writer block in
+   it is marked beforehand: where the mark has gone, the block has been read
+   and unpacked. The thread that draws the progress line has a look now and
+   then, and the read goes on as it would. */
+
+#define GA_ADIOS_MARKS 2048
+#define GA_ADIOS_MARK 0xA5
+
+struct gaadios_marks {
+  const volatile unsigned char *data;
+  size_t size, n, at[GA_ADIOS_MARKS];
+};
+
+static gadouble gaadios_arrived (void *data) {
+  const struct gaadios_marks *marks = (const struct gaadios_marks *)data;
+  size_t i, b, here = 0;
+  for (i=0;i<marks->n;i++) {
+    for (b=0;b<marks->size && marks->data[marks->at[i]*marks->size+b]==GA_ADIOS_MARK;b++) ;
+    if (b<marks->size) here++;
+  }
+  return marks->n ? (gadouble)here/(gadouble)marks->n : 0.0;
+}
+
+/* A writer block in what a plan selects of a step: its first value there, and
+   where it begins and ends along one of the dimensions */
+
+struct gaadios_part {
+  size_t at, from, to;
+};
+
+static int gaadios_part_order (const void *a, const void *b) {
+  const struct gaadios_part *p = (const struct gaadios_part *)a;
+  const struct gaadios_part *q = (const struct gaadios_part *)b;
+  if (p->from!=q->from) return p->from<q->from ? -1 : 1;
+  return p->at<q->at ? -1 : p->at>q->at;
+}
+
+/* The blocks, in their order along dimension dim. Returns how many there are;
+   0 without a list if there is no telling. */
+static size_t gaadios_parts (struct gaadios_state *state, struct gaadios_plan *plan,
+                             size_t step, size_t dim, struct gaadios_part **list) {
+  adios2_varinfo *info;
+  size_t b, d, n = 0, stride, from, to;
+
+  *list = NULL;
+  info = adios2_inquire_blockinfo(state->engine,plan->variable,step);
+  if (info==NULL) return 0;
+  if (info->Dims==(int)plan->ndims && !info->IsValue && info->nblocks>0 &&
+      info->nblocks<SIZE_MAX/sizeof(**list))
+    *list = (struct gaadios_part *)galloc(info->nblocks*sizeof(**list),"adios2parts");
+  for (b=0;*list && b<info->nblocks;b++) {
+    const adios2_blockinfo *block = info->BlocksInfo+b;
+    if (!block->Start || !block->Count) continue;
+    (*list)[n].at = 0;
+    stride = 1;
+    for (d=plan->ndims;d>0;d--) {
+      from = plan->start[d-1];
+      to = from+plan->count[d-1];
+      if (from<block->Start[d-1]) from = block->Start[d-1];
+      if (to>block->Start[d-1]+block->Count[d-1]) to = block->Start[d-1]+block->Count[d-1];
+      if (from>=to) break;
+      (*list)[n].at += (from-plan->start[d-1])*stride;
+      stride *= plan->count[d-1];
+      if (d-1==dim) {
+        (*list)[n].from = from;
+        (*list)[n].to = to;
+      }
+    }
+    if (d==0) n++;
+  }
+  adios2_free_blockinfo(info);
+  if (n) qsort(*list,n,sizeof(**list),gaadios_part_order);
+  else if (*list) {
+    gree(*list,"adios2parts");
+    *list = NULL;
+  }
+  return n;
+}
+
+/* How many of the blocks of a read its next part takes, the threads of ADIOS2
+   having enough to do with least of them. Data that were read a moment ago are
+   in memory, and others can take a thousand times as long, so a long read
+   begins with a small part: how long that takes tells about the others, which
+   get half a second each. */
+static size_t gaadios_share (struct gaadios_state *state, size_t blocks, size_t done, size_t least) {
+  gadouble share;
+  if (done==0) {
+    if (blocks<=16*least && state->rate>0.0 && state->rate*(gadouble)blocks<0.1) return blocks;
+    return blocks/16>least ? blocks/16 : least;
+  }
+  share = state->rate>0.0 ? 0.5/state->rate : (gadouble)blocks;
+  if (share>=(gadouble)blocks) return blocks;
+  return share>(gadouble)least ? (size_t)share : least;
+}
+
+/* Read what the plan selects for n times, t0 and every incr-th after it, one
+   after the other into native; status has what gaadios_time_available said of
+   each. One selection spans times in a row if all are written; others are
+   queued and go out together, so that ADIOS2 serves them on its threads.
+
+   A read that takes long is made in parts, for Ctrl-C not to wait for all of
+   it: a number of times, or of a single one, a stretch of its slowest
+   dimension that ends where writer blocks do, since none should be unpacked
+   twice. A part has enough blocks to keep the threads of ADIOS2 busy. Returns
+   0, or 1 if a read failed, or 2 if it was interrupted. */
+static gaint gaadios_fetch (struct gafile *pfi, struct gaadios_plan *plan,
+                            gaint t0, gaint n, gaint incr, const gaint *status,
+                            size_t type_size, char *native) {
+  struct gaadios_state *state = (struct gaadios_state *)pfi->adios2;
+  struct gaadios_marks *marks = NULL;
+  struct gaadios_part *list = NULL;
+  struct gaadios_plan part;
+  adios2_error error = adios2_error_none;
+  size_t blocks = 0, least, want, b, i, k, dim = 0, from, to, end, reach, row, skip;
+  gaint first, m, j, whole, queued, quick, level = -1, rc = 0;
+  gadouble t, start = ga_perf_clock(), values = (gadouble)plan->nvalues*n;
+  long cpus;
+
+  while (dim+1<plan->ndims && (plan->count[dim]==1 || (gaint)dim==plan->tdim)) dim++;
+  for (first=0;first<n && status[first]<=0;first++) ;
+  if (first==n) return 0;
+  /* If there are thousands of blocks, looking them up takes longer than to read
+     from one or two of them */
+  quick = plan->scalar || values<1024.0 ||
+          (values<100000.0 && state->pace>0.0 && state->pace*values<0.1);
+  if (!quick) {
+    if (plan->tdim>=0) plan->start[plan->tdim] = (size_t)(t0+first*incr-1);
+    blocks = gaadios_parts(state,plan,plan->tdim>=0 || status[first]==2 ? 0 :
+                                 (size_t)(t0+first*incr-1),dim,&list);
+  }
+  if (blocks==0) blocks = 1;
+
+  /* eight for each thread */
+  cpus = ga_time_is_worker() ? 1 : sysconf(_SC_NPROCESSORS_ONLN);
+  least = cpus<1 ? 8 : cpus>16 ? 128 : 8*(size_t)cpus;
+  if (list && blocks*(size_t)n>=4 && gaprogseen()) {
+    marks = (struct gaadios_marks *)galloc(sizeof(*marks),"adios2marks");
+    if (marks) {
+      marks->data = (const volatile unsigned char *)native;
+      marks->size = type_size;
+      marks->n = 0;
+      skip = (blocks*(size_t)n-1)/GA_ADIOS_MARKS+1;
+      for (i=0;i<blocks*(size_t)n;i+=skip) {
+        if (status[i/blocks]<=0) continue;
+        marks->at[marks->n] = (i/blocks)*plan->nvalues+list[i%blocks].at;
+        memset(native+marks->at[marks->n]*type_size,GA_ADIOS_MARK,type_size);
+        marks->n++;
+      }
+      if (n==1) level = gaprogbeg("",blocks>(size_t)INT_MAX ? INT_MAX : (gaint)blocks);
+      gaprogprobe(gaadios_arrived,marks,n==1 ? (gaint)blocks : n);
+    }
+  }
+
+  if (n==1) {
+    part = *plan;
+    end = plan->ndims ? plan->start[dim]+plan->count[dim] : 1;
+    row = plan->ndims ? plan->nvalues/plan->count[dim]*type_size : type_size;
+    for (from=plan->ndims ? plan->start[dim] : 0, b=0; from<end && !rc; from=to, b=i) {
+      want = gaadios_share(state,blocks,b,least);
+      to = end;
+      reach = from;
+      for (i=b;list && i<blocks;i++) {
+        if (i-b>=want && list[i].from>=reach && blocks-i>=want/2) {
+          to = list[i].from;
+          break;
+        }
+        if (list[i].to>reach) reach = list[i].to;
+      }
+      if (!list) i = blocks;
+      if (plan->ndims) {
+        part.start[dim] = from;
+        part.count[dim] = to-from;
+      }
+      t = ga_perf_clock();
+      error = gaadios_plan_select(&part,t0,status[0]);
+      if (error==adios2_error_none)
+        error = gaadios_get(state,part.variable,
+                            native+(plan->ndims ? (from-plan->start[dim])*row : 0),
+                            adios2_mode_sync);
+      if (error!=adios2_error_none) rc = 1;
+      else if (to<end && gaqsig()) rc = 2;
+      if (list && i>b) state->rate = (ga_perf_clock()-t)/(gadouble)(i-b);
+    }
+  } else {
+    whole = incr==1 && plan->tdim<0;
+    for (k=0;k<(size_t)n && whole;k++) if (status[k]!=1) whole = 0;
+    for (first=0;first<n && !rc;first+=m) {
+      want = gaadios_share(state,blocks*(size_t)n,blocks*(size_t)first,least);
+      m = (gaint)((want-1)/blocks)+1;
+      if (quick || n-first-m<m/2+1) m = n-first;
+      t = ga_perf_clock();
+      queued = 0;
+      if (whole) {
+        error = gaadios_plan_select(plan,t0+first,1);
+        if (error==adios2_error_none)
+          error = adios2_set_step_selection(plan->variable,(size_t)(t0+first-1),(size_t)m);
+        if (error==adios2_error_none)
+          error = gaadios_get(state,plan->variable,native+(size_t)first*plan->nvalues*type_size,
+                              adios2_mode_sync);
+      } else {
+        for (j=first;j<first+m && error==adios2_error_none;j++) {
+          if (status[j]<=0) continue;
+          error = gaadios_plan_select(plan,t0+j*incr,status[j]);
+          if (error==adios2_error_none)
+            error = gaadios_get(state,plan->variable,native+(size_t)j*plan->nvalues*type_size,
+                                adios2_mode_deferred);
+          if (error==adios2_error_none) queued++;
+        }
+        /* Complete whatever was queued even after an error: the engine writes into
+           these buffers when the gets are performed, so they must outlive that. */
+        if (queued && gaadios_perform(state)!=adios2_error_none) error = adios2_error_runtime_error;
+      }
+      if (error!=adios2_error_none) rc = 1;
+      else if (first+m<n && gaqsig()) rc = 2;
+      if (list) state->rate = (ga_perf_clock()-t)/((gadouble)blocks*m);
+    }
+  }
+
+  if (marks) {
+    gaprogprobe(NULL,NULL,0);
+    if (level>=0) gaprogend(level);
+    gree(marks,"adios2marks");
+  }
+  if (list) gree(list,"adios2parts");
+  if (!rc) {
+    t = (ga_perf_clock()-start)/values;
+    state->pace = t>0.9*state->pace ? t : 0.9*state->pace;
+  }
+  return rc;
+}
+
 /* Gather a varying Z index on an X/Y grid. One bounding selection per
    intersecting writer block avoids decompressing the same BP5 block for
    every surface point or every selected level. Only the selected Z range
@@ -2244,10 +2478,10 @@ gaint gaadios_read_volume(struct gafile *pfi, struct gavar *pvar,
   }
   type_size=gaadios_type_size(plan.type);
   if (!type_size || n>SIZE_MAX/type_size) return -1;
-  if (gaadios_plan_select(&plan,t,status)!=adios2_error_none) return 1;
+  plan.nvalues=n;
   native=galloc(n*type_size,"adiosvolume");
   if (!native) return 1;
-  if (gaadios_get((struct gaadios_state *)pfi->adios2,plan.variable,native,adios2_mode_sync)!=adios2_error_none) {
+  if (gaadios_fetch(pfi,&plan,t,1,1,&status,type_size,native)) {
     gree(native,"adiosvolume"); return 1;
   }
   gaadios_missing_bounds(pvar,&missing);
@@ -2276,9 +2510,7 @@ gaint gaadios_read_volume(struct gafile *pfi, struct gavar *pvar,
 
 gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
                           struct gagrid *pgrid, gadouble *gr, char *gru) {
-  struct gaadios_state *state;
   struct gaadios_plan plan;
-  adios2_error error;
   size_t type_size;
   gaint rc, t, time_status;
   void *native;
@@ -2333,7 +2565,6 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
 
   rc = gaadios_plan_grid(pfi,pvar,pgrid,&plan);
   if (rc) return rc;
-  state = (struct gaadios_state *)pfi->adios2;
   name = gaadios_varname(pvar);
   t = pgrid->dimmin[3];
   time_status = gaadios_time_available(pfi,pvar,plan.variable,t);
@@ -2352,20 +2583,17 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
     gaprnt(0,"BP5 I/O Error: Requested grid buffer is too large\n");
     return 1;
   }
-  if (gaadios_plan_select(&plan,t,time_status)!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 I/O Error: Invalid grid selection for variable '%s'\n",name);
-    gaprnt(0,pout);
-    return 1;
-  }
   native = galloc(plan.nvalues*type_size,"adios2grid");
   if (!native) {
     gaprnt(0,"BP5 I/O Error: Unable to allocate grid buffer\n");
     return 1;
   }
-  error = gaadios_get(state,plan.variable,native,adios2_mode_sync);
-  if (error!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
-    gaprnt(0,pout);
+  rc = gaadios_fetch(pfi,&plan,t,1,1,&time_status,type_size,native);
+  if (rc) {
+    if (rc==1) {
+      snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
+      gaprnt(0,pout);
+    }
     gree(native,"adios2grid");
     return 1;
   }
@@ -2377,26 +2605,24 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
 
 /*
  * Read n grids shaped like pgrid, at times t0, t0+incr, ..., into gr and gru
- * one after another. The reads are queued as deferred gets and issued
- * together, so ADIOS2 serves them on its reader threads instead of one
- * request at a time; the copies into GrADS grids then run on the calculation
- * threads. Each grid is exactly what gaadios_read_grid returns for that time.
+ * one after another. Many of them go into one request, so ADIOS2 serves them
+ * on its reader threads instead of one at a time; the copies into GrADS grids
+ * then run on the calculation threads. Each grid is exactly what
+ * gaadios_read_grid returns for that time.
  * Returns -1 for a request it does not cover, so the caller reads step by step.
  */
 gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
                           struct gagrid *pgrid, gaint t0, gaint n, gaint incr,
                           gadouble *gr, char *gru) {
-  struct gaadios_state *state;
   struct gaadios_plan plan;
   size_t type_size, points;
-  gaint rc, k, t, queued, *status;
+  gaint rc, k, t, *status;
   char *native;
   const char *name;
 
   if (n<1 || incr<1) return -1;
   rc = gaadios_plan_grid(pfi,pvar,pgrid,&plan);
   if (rc) return rc;
-  state = (struct gaadios_state *)pfi->adios2;
   name = gaadios_varname(pvar);
   points = plan.isiz*plan.jsiz;
   type_size = gaadios_type_size(plan.type);
@@ -2409,31 +2635,6 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
     return -1;
   }
 
-  rc = 0;
-  queued = 0;
-  /* Consecutive steps, all written: one selection spanning them, which
-     ADIOS2 returns step after step in one buffer. */
-  if (incr==1 && plan.tdim<0) {
-    for (k=0;k<n;k++) {
-      t = t0+k;
-      status[k] = (t<1 || t>pfi->dnum[3]) ? 0 :
-                  gaadios_time_available(pfi,pvar,plan.variable,t);
-      if (status[k]!=1) break;
-    }
-    if (k==n) {
-      if (gaadios_plan_select(&plan,t0,1)!=adios2_error_none ||
-          adios2_set_step_selection(plan.variable,(size_t)(t0-1),(size_t)n)
-            !=adios2_error_none ||
-          gaadios_get(state,plan.variable,native,adios2_mode_sync)
-            !=adios2_error_none) {
-        snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
-        gaprnt(0,pout);
-        rc = 1;
-        goto done;
-      }
-      goto convert;
-    }
-  }
   for (k=0;k<n && !rc;k++) {
     t = t0+k*incr;
     status[k] = (t<1 || t>pfi->dnum[3]) ? 0 :
@@ -2443,28 +2644,19 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
       gaprnt(0,pout);
       rc = 1;
     }
-    else if (status[k]>0) {
-      if (gaadios_plan_select(&plan,t,status[k])!=adios2_error_none ||
-          gaadios_get(state,plan.variable,
-                     native+(size_t)k*plan.nvalues*type_size,
-                     adios2_mode_deferred)!=adios2_error_none) {
-        snprintf(pout,1255,"BP5 I/O Error: Invalid grid selection for variable '%s'\n",name);
-        gaprnt(0,pout);
-        rc = 1;
-      }
-      else queued++;
+  }
+  if (!rc) {
+    rc = gaadios_fetch(pfi,&plan,t0,n,incr,status,type_size,native);
+    if (rc==1) {
+      snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
+      gaprnt(0,pout);
     }
   }
-  /* Complete whatever was queued even after an error: the engine writes into
-     these buffers when the gets are performed, so they must outlive that. */
-  if (queued && gaadios_perform(state)!=adios2_error_none && !rc) {
-    snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
-    gaprnt(0,pout);
+  if (rc) {
     rc = 1;
+    goto done;
   }
-  if (rc) goto done;
 
-convert:
 #if USEOPENMP == 1
 #pragma omp parallel for schedule(static) \
     if(ga_omp_parallelize(points*(size_t)n>(size_t)INT_MAX ? INT_MAX : (gaint)(points*(size_t)n)))

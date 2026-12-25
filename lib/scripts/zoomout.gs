@@ -1,3 +1,4 @@
+* zoomout - Goes back in what zoomin showed: zoomout -1 expr
 function zoomout(args)
 
    step=subwrd(args,1)

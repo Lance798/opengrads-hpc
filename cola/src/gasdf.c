@@ -558,7 +558,7 @@ gafloat dsec;
 size_t len_time_units,trunc_point,sz ;
 gaint len,noname,notinit,nolength;
 gaint i,j,c,rc,flag,fwflg,numdvars,e,t;
-gaint iyr,imo,idy,ihr,imn,isec,ispress,isDatavar ;
+gaint iyr,imo,idy,ihr,imn,isec,ispress=0,isDatavar ;
 gaint xdimid,ydimid,zdimid,tdimid,edimid ;
 gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,zbare=-1,tbare=-1,xcart,ycart;
 char *ch,*utname,*pos=NULL,*pos1=NULL,*pos2=NULL; 
@@ -2018,6 +2018,12 @@ uint32 *uidata=NULL;
     }
   }
 
+  /* Levels in Pa become those in mb. This has to come first: the scale of evenly
+     spaced ones, or of a single one, are other numbers than the levels. */
+  if (dim==ZINDEX && pfi->pa2mb) {
+    for (i=0; i<len; i++) axisvals[i] = axisvals[i]/100.0;
+  }
+
   /* Check if dimension is linear */
   if (len < 3) {
     pfi->linear[dim] = 1;
@@ -2078,14 +2084,6 @@ uint32 *uidata=NULL;
     pfi->ab2gr[dim] = lev2gr;
     pfi->gr2ab[dim] = gr2lev;
   }
-
-  /* Check if we need to convert Pa to mb */
-  if ((dim==2) && (pfi->pa2mb)) {
-    for (i=1; i<=pfi->dnum[2]; i++) {
-      *(pfi->grvals[2]+i) = *(pfi->grvals[2]+i)/100;
-    }
-  }
-
 
   /* check if longitudes wrap around the globe */
   if ((dim==0) && (pfi->linear[dim]) && (len > 2) ) {
@@ -2760,6 +2758,8 @@ char dimname[H4_MAX_NC_NAME+1];
     pvar->isu = 0;
     pvar->isdvar = 0;
     pvar->nvardims = 0;
+    pvar->ngiven = 0;
+    pvar->opened = 0;
     pvar->nh5vardims = 0; 
     for (ii=0; ii<16; ii++) pvar->units[ii]=-999;
 
@@ -4326,6 +4326,8 @@ size_t sz;
      of time later opening and closing files unnecessarily. */
 
   if (pfi->tmplat) {
+    /* The dates of the files are those of the calendar in the descriptor */
+    if (mfcmn.cal365<0) mfcmn.cal365 = pfi->calendar;
     /* The fnums array is the size of the time axis multiplied by the size of the ensemble axis. 
        It contains the t index which generates the filename that contains the data for each timestep 
        If the ensemble has no data file for a given time, the fnums value will be -1 */

@@ -1,3 +1,4 @@
+* zinterp - Interpolates a 3-D field to a height. A function to copy into a script, or for gsfallow.
 function zinterp(field,zgrid,zlev)
 *----------------------------------------------------------------------
 * 

@@ -1,3 +1,4 @@
+* zoomin - Draws a box with the mouse, and shows that part: zoomin expr. For the X11 display.
 function zoom(var)
 'query defval numzoom 1 1'
 warning = subwrd(result,1)

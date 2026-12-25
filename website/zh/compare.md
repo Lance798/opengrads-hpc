@@ -25,11 +25,14 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 
 | 項目 | 指令 | OpenGrADS | opengrads-hpc | 版本 |
 | --- | --- | --- | --- | --- |
+| 用 `options template` 接起來的檔案，每個檔案的 `scale_factor` 不同<br><small>例如每月一檔的再分析資料。NetCDF 與 HDF5。</small> | `d t2m` | 280 &nbsp;271 | **280 &nbsp;281** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 只隨高度變化的剖面，沿經度讀取<br><small>NetCDF；HDF5 從 1.0.13 起。其餘的值是記憶體裡剛好有的東西。</small> | `d rho` | 0.843 &nbsp;0 &nbsp;0 &nbsp;0 &nbsp;0 | **0.843 &nbsp;0.843 &nbsp;0.843 &nbsp;0.843 &nbsp;0.843** | <span class="since" title="從這一版開始">1.0.14+</span> |
+| 同上，但 ctl 檔寫了變數沒有的維度<br><small>剖面寫成 `rho=>rho 40 z,y,x`。NetCDF 與 HDF5。</small> | `d rho` | 1 &nbsp;0 &nbsp;999 &nbsp;999 &nbsp;1001 | **1 &nbsp;1 &nbsp;1 &nbsp;1 &nbsp;1** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 沒有時間維度的地形，沿時間讀取<br><small>只有 NetCDF。</small> | `d topo` | 900 &nbsp;0 &nbsp;0 &nbsp;0 &nbsp;0 | **900 &nbsp;900 &nbsp;900 &nbsp;900 &nbsp;900** | <span class="since" title="從這一版開始">1.0.14+</span> |
 | 垂直剖面裡的地面溫度<br><small>沒有層次的變數現在每一層都有值，和先 `define` 的結果一致。</small> | `d ta-ts` | 缺值 | **−9.3 &nbsp;−16.9 &nbsp;−30.3** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 很多層的高度寫在同一行<br><small>ctl 檔的一行超過 511 個字元會被切斷，數字斷成兩個，之後的高度全錯。</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 位元組資料的最大值，255 代表缺值<br><small>NetCDF-4 的無號整數與 64 位元整數。</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="從這一版開始">1.0.17+</span> |
+| 只有一層、單位是 Pa 的檔案，那一層的高度<br><small>例如 `plev = 50000`，畫出來全是缺值。各層間隔相等時也會錯。</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 函數
 
@@ -319,6 +322,7 @@ gxprint plot.pdf white
 | --- | --- | --- | --- |
 | 折線圖裡用 `if()`：沿經度、垂直剖面或時間序列 | `d if(ta>280,ta,0)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.15+</span> |
 | `vint` 在平面圖上用常數地面氣壓，或頂端落在最低一層裡 | `d vint(1000,hus,300)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
+| `lterp`、`stnave` 的引數打錯，而且前面還有別的場 | `d ts-lterp(tss,ps)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `aave`、`asum` 等函數用在常數或緯向平均 | `d aave(ave(ts,x=1,x=72),g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `asum(x,g)`、`aave(x,g)` 等函數用在以公尺為間距的模式網格 | `d asum(th,g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 預設檔案是測站資料時用 `ave`、`sum`、`min`、`aave` 等函數 | `d ave(v,x=1,x=3)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
@@ -379,7 +383,7 @@ gxprint plot.pdf white
 | `roll(q,5,x)` | 沿 x 或 y 循環平移。 | <span class="since" title="從這一版開始">1.0.15+</span> |
 | `aave(ta,g)`<br>`th-aave(th,g)` | 區域平均一個指令就能得到剖面、時間序列或剖面距平：1.0.14 起用於 NetCDF、HDF5、BP5，1.0.17 起所有格式都行，也能放在算式裡。原版要用迴圈或 `define`。 | <span class="since" title="從這一版開始">1.0.14+</span><br><span class="since" title="從這一版開始">1.0.17+</span> |
 | `ave(ts,t=1,t=last)`<br>`fndlvl(ta,273.15,lev=1000,lev=100)` | 函數的引數可以用 `last`、`nx`，`fndlvl` 可以直接找一個數字。 | <span class="since" title="從這一版開始">1.0.17+</span> |
-| `set threads 8`<br>`grads -j 8` | 使用更多處理器核心。1.0.10 起，計算超過一秒會顯示進度和剩餘時間；1.0.17 起，所有的 `d` 和 `define` 都會顯示。 | <span class="since" title="從這一版開始">1.0.0+</span> |
+| `set threads 8`<br>`grads -j 8` | 使用更多處理器核心。1.0.10 起，計算超過一秒會顯示進度和剩餘時間；1.0.17 起，所有的 `d` 和 `define` 都會顯示；1.0.18 起 `gxprint` 也會，讀 BP5 檔和畫圖也算得出百分比。 | <span class="since" title="從這一版開始">1.0.0+</span> |
 | `q performance` | 回報上一個指令花了多久、資料怎麼讀的。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 
 ### 繪圖
@@ -389,14 +393,16 @@ gxprint plot.pdf white
 | `undo`<br>`undo 3` | 復原前幾個改變圖的指令。1.0.10 起預設開啟、保留十步，也能復原 `clear`。 | <span class="since" title="從這一版開始">1.0.8+</span> |
 | `cc`<br>`x` | 清空畫面，但保留等值線、顏色等設定給下一張圖。 | <span class="since" title="從這一版開始">1.0.13+</span><br><span class="since" title="從這一版開始">1.0.15+</span> |
 | `set x 1 nx`<br>`set lev first last` | 範圍可以用名稱指定，也能寫 `nx/2`、`last`。`dimsize(x)` 會給出維度大小。 | <span class="since" title="從這一版開始">1.0.16+</span> |
-| `animate`<br>`animate 1 24` | 把畫面上的圖對每個時間重畫成動畫，幾個變數疊在一起都可以，色階保持一致。 | <span class="since" title="從這一版開始">1.0.17+</span> |
+| `animate`<br>`animate 1 24` | 把畫面上的圖對每個時間重畫成動畫，幾個變數疊在一起都可以，色階保持一致。1.0.18 起 `animate -mp4 clouds` 可以存成影片，`animate -gs movie` 可以寫成有迴圈的腳本，`undo` 會回到播放前的圖。 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `set loopincr 3` | 動畫每三個時間畫一張。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 | `gxprint plot.svg transparent` | 不輸出背景。填色圖存成 SVG 和 PDF 時，圖形數量少很多。 | <span class="since" title="從這一版開始">1.0.16+</span> |
+| `set font 7` | 6 到 9 號字型可以用自己的 `font6.dat` 到 `font9.dat`。原版畫不出這種字，後面的文字也跟著不見。4 號字型沒有檔案，原版同樣畫不出來，現在會改用 0 號。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 命令列
 
 | 指令 | 作用 | 版本 |
 | --- | --- | --- |
+| `help set clevs`<br>`help cbarn`<br>`help scripts` | 說明指令、設定、函數、腳本的作用和寫法。原版不管問什麼，都只列出八個指令。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `Tab` | 補完指令、選項、變數、函數、腳本和檔名。 | <span class="since" title="從這一版開始">1.0.12+</span> |
 | ↑ 和 ↓ | 找出開頭相同的舊指令，歷史紀錄會保留到下次。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 | `q commands`<br>`gxprint fig.gs` | 列出畫出目前這張圖最少需要哪些指令，或存成腳本。 | <span class="since" title="從這一版開始">1.0.17+</span> |

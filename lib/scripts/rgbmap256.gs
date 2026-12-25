@@ -1,3 +1,4 @@
+* rgbmap256 - A page of colors by their parts of red and green, in small steps.
 r = 0
 c = 16
 y = 0.5

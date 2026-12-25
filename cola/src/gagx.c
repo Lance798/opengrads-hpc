@@ -3176,7 +3176,7 @@ char *gru,*gr2u=NULL,*gr3u=NULL;
 void gastrm (struct gacmn *pcm) {
 struct gagrid *pgru, *pgrv, *pgrc=NULL;
 gadouble *u, *v, *c=0;
-gaint flag,lcol;
+gaint flag,lcol,level;
 char *umask, *vmask, *cmask=NULL;
 
   if (pcm->numgrd<2) {
@@ -3241,6 +3241,7 @@ char *umask, *vmask, *cmask=NULL;
   gxwide(pcm->cthick);
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
 
+  level = gaprogbeg("draw",0);
   if (flag) {
     gxstrm (u,v,c,pgru->isiz,pgru->jsiz,umask,vmask,cmask,flag,
       pcm->shdlvs,pcm->shdcls,pcm->shdcnt,pcm->strmden,
@@ -3250,6 +3251,7 @@ char *umask, *vmask, *cmask=NULL;
       pcm->shdlvs,pcm->shdcls,pcm->shdcnt,pcm->strmden,
       pcm->strmarrd,pcm->strmarrsz, pcm->strmarrt);
   }
+  gaprogend(level);
 
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxwide (4);
@@ -3266,7 +3268,7 @@ void gavect (struct gacmn *pcm, gaint brbflg) {
 struct gagrid *pgru, *pgrv, *pgrc=NULL;
 gadouble *u, *v, *c=0, x, y, lon, lat, umax, vmax;
 gadouble vscal, adj, dir;
-gaint i, j, flag, lcol, len, hemflg, hflg;
+gaint i, j, flag, lcol, len, hemflg, hflg, level;
 char *umask,*vmask,*cmask=NULL;
 
   if (pcm->numgrd<2) {
@@ -3374,7 +3376,9 @@ char *umask,*vmask,*cmask=NULL;
       else hflg = 2;
     }
   }
+  level = gaprogbeg("draw",pgru->jsiz);
   for (j=1; j<=pgru->jsiz && !gaqsig(); j++) {
+  gaprogstep(j-1);
   for (i=1; i<=pgru->isiz; i++) {
     if (*umask!=0 && *vmask!=0) {
       gxconv ((gadouble)i,(gadouble)j,&x,&y,3);
@@ -3382,6 +3386,7 @@ char *umask,*vmask,*cmask=NULL;
       adj = gxaarw (lon, lat);
       if (adj < -900.0) {
         gaprnt(0,"Error: vector/barb not compatible with current map projection\n");
+        gaprogend(level);
         return;
       }
       hemflg = 0;
@@ -3413,6 +3418,7 @@ char *umask,*vmask,*cmask=NULL;
     u++; v++; umask++; vmask++;
     if (flag) { c++; cmask++; }
   }}
+  gaprogend(level);
 
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
 
@@ -3443,7 +3449,7 @@ void gascat (struct gacmn *pcm) {
 struct gagrid *pgr1, *pgr2, *pgrc=NULL;
 gadouble *r1, *r2, *c=NULL, x, y;
 gadouble cmin1,cmax1,cmin2,cmax2,cint1,cint2;
-gaint siz,i,pass,im,flag,lcol,drawthismark;
+gaint siz,i,pass,im,flag,lcol,drawthismark,level;
 char *r1mask, *r2mask, *cmask=NULL;
 
   if (pcm->numgrd<2) {
@@ -3560,7 +3566,9 @@ char *r1mask, *r2mask, *cmask=NULL;
     c = pgrc->grid;
     cmask = pgrc->umask;
   }
+  level = gaprogbeg("draw",siz);
   for (i=0; i<siz && !gaqsig(); i++) {
+    if ((i&1023)==0) gaprogstep(i);
     if (*r1mask!=0 && *r2mask!=0) {
       drawthismark=1;
       /* add color */
@@ -3595,6 +3603,7 @@ char *r1mask, *r2mask, *cmask=NULL;
     r1++; r2++; r1mask++; r2mask++;
     if (flag) { c++; cmask++; }
   }
+  gaprogend(level);
 
   pcm->rmin = cmin1;
   pcm->rmax = cmax1;
@@ -3659,7 +3668,7 @@ gadouble xx,yy;
 void gaplvl (struct gacmn *pcm) {
 struct gagrid *pgr,*pgrm=NULL;
 gadouble xlo,ylo,xhi,yhi,*r,*m=0,cwid,big;
-gaint i,j,len,lcol,flag,sig;
+gaint i,j,len,lcol,flag,sig,level;
 char *rmask,*mmask=NULL,lab[20];
 
   pgr = pcm->result[0].pgr;
@@ -3731,7 +3740,9 @@ char *rmask,*mmask=NULL,lab[20];
     m = pgrm->grid;
     mmask = pgrm->umask;
   }
+  level = gaprogbeg("draw",pgr->jsiz);
   for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
+  gaprogstep(j-1);
   for (i=1; i<=pgr->isiz; i++) {
     if (*rmask!=0) {
       if (flag && *mmask!=0 && *m<=0.0) {
@@ -3752,6 +3763,7 @@ char *rmask,*mmask=NULL,lab[20];
     r++; rmask++;
     if (flag) { m++; mmask++; }
   }}
+  gaprogend(level);
 
   gxclip (0.0, pcm->xsiz, 0.0, pcm->ysiz);
   gxcolr(pcm->anncol);
@@ -5263,7 +5275,7 @@ int i;
 
 void gafgrd (struct gacmn *pcm) {
 struct gagrid *pgr;
-gaint i,j,k,iv,col,scol,isav,ii,siz;
+gaint i,j,k,iv,col,scol,isav,ii,siz,level;
 gadouble *xybuf,*xy,*r;
 char *rmask;
 size_t sz;
@@ -5293,7 +5305,9 @@ size_t sz;
 
   r = pgr->grid;
   rmask = pgr->umask;
+  level = gaprogbeg("draw",pgr->jsiz);
   for (j=1; j<=pgr->jsiz && !gaqsig(); j++) {
+    gaprogstep(j-1);
     col = -1; scol = -1;
     isav = 1;
     for (i=1; i<=pgr->isiz; i++) {
@@ -5340,6 +5354,7 @@ size_t sz;
       gxfill (xybuf,(2+pgr->isiz-isav)*2+1);
     }
   }
+  gaprogend(level);
   if (*(xybuf+siz-1) != -1) {
     gaprnt (0,"Logic Error 16 in gafgrd.  Please report error.\n");
   }
@@ -5380,7 +5395,7 @@ gadouble rl,rr,rrb,rmin,rmax, *rrr=0,*r;
 gadouble pmin,pmax,tt;
 gaint smooth, irb, clcnt, clflg, clopt;
 gaint i,iexp,jexp,isz=0,jsz=0,ii,ii2=0,isav,cnt;
-gaint cntrcnt,cntrcol;
+gaint cntrcnt,cntrcol,level;
 char chlab[50],*rmask,*rrrmask=NULL,umin=0;
 struct gxcntr scntr;
 size_t sz;
@@ -5569,6 +5584,7 @@ size_t sz;
   if (filflg) {
     gaselc (pcm,pgr->rmin,pgr->rmax);
     if (!shpflg && (filflg==4 || filflg==5)) gxsignal(GX_SHADE_BEGIN);
+    level = gaprogbeg("draw",0);
     if (smooth) {
       if (filflg==1) {
 	gxshad (rrr,isz,jsz,pcm->shdlvs,pcm->shdcls,pcm->shdcnt,rrrmask);
@@ -5597,6 +5613,7 @@ size_t sz;
         gxshad2b (pgr->grid,pgr->isiz,pgr->jsiz,pcm->shdlvs,pgr->rmax,pcm->shdcls,pcm->shdcnt,pgr->umask);
       }
     }
+    gaprogend(level);
     if (!shpflg && (filflg==4 || filflg==5)) gxsignal(GX_SHADE_END);
     if (pgr->idim==0 && pgr->jdim==1 && shpflg==0) gawmap (pcm, 0);
   } 
@@ -5605,7 +5622,9 @@ size_t sz;
     cntrcnt = 0;
     cntrcol = -1;
     if (pcm->cflag) {          /* user has specified contour levels */
+      level = gaprogbeg("draw",pcm->cflag);
       for (i=0; i<pcm->cflag && !gaqsig(); i++) {
+        gaprogstep(i);
         rr = pcm->clevs[i];
         if (rr<0.0&&pcm->cstyle==-9) gxstyl (3);
         else gxstyl(pcm->cstyle);
@@ -5669,13 +5688,16 @@ size_t sz;
 	pcm->cntrlevs[cntrcnt] = rr;
 	cntrcnt++;
       }
+      gaprogend(level);
       pcm->cntrcnt = cntrcnt; 
     } 
     else {   /* user has not specified contour levels */
       clcnt = 0;
       clopt = 0;  /* normalize clskip only when well-behaved */
       if (fabs(cmin/cint)<1e6 || fabs(cmax/cint)<1e6) clopt=1; 
+      level = gaprogbeg("draw",(cmax-cmin)/cint<255.0 ? (gaint)((cmax-cmin)/cint+1.5) : 256);
       for (rl=cmin;rl<=cmax+(cint/2.0) && !gaqsig();rl+=cint) {
+        gaprogstep(cntrcnt);
 	/* rounding near zero gives -1.4e-17 for 0: call that 0. It must go
 	   with the interval: an absolute 1e-15 made every level of data of
 	   1e-30 zero, rl among them, and the loop never ended. */
@@ -5757,6 +5779,7 @@ size_t sz;
 	pcm->cntrlevs[cntrcnt] = rr;
 	cntrcnt++;
       }
+      gaprogend(level);
       pcm->cntrcnt = cntrcnt;
     }
     if (shpflg==0) {
@@ -7282,7 +7305,9 @@ char *vu;
   v = r;
   vu = ru;
   gxsignal(GX_GRID_BEGIN);
+  gaprogtotal(js);
   for (j=1; j<=js && !gaqsig(); j++) {
+    gaprogstep(j-1);
     for (i=1; i<=is; i++) {
       if (*vu != 0) {
 	flag = 1;

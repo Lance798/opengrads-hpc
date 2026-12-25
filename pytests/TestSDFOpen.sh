@@ -168,6 +168,28 @@ if grep -Fq 'not evenly spaced' <<< "$output"; then
   exit 1
 fi
 
+# Which file of a template has which day was counted in the standard calendar, so
+# that from March of a leap year on each day had the values of the one before.
+for month in 02 03; do
+  cp "$sdf_fixtures/calendar_noleap.nc" "$test_root/month_2000$month.nc"
+done
+printf '%s\n' 'dset ^month_%y4%m2.nc' 'options template 365_day_calendar' \
+  'tdef time 6 linear 26feb2000 1dy' > "$test_root/months.ctl"
+output="$(
+  printf 'xdfopen %s\nset gxout print\nset prnopts %%g 6 1\nset lon 0\nset lat 0\nset t 1 6\nd v\nquit\n' "$test_root/months.ctl" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '1 7 13 1 7 13 '
+
+# An attribute missing_value with two numbers was written past the end of one.
+output="$(
+  printf 'sdfopen %s/two_missing.nc\nset gxout print\nset prnopts %%g 3 1\nd v\nq undef\nquit\n' "$sdf_fixtures" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '2 -9.99e+08 6 '
+check_text '-9.99e+08 10 12 '
+check_text 'Output undef value'
+
 # The number types that came with NetCDF-4, in the data, in the missing value,
 # and in "q attr"; a long list of whole numbers used to overrun its memory.
 commands="sdfopen $sdf_fixtures/netcdf4_types.nc
@@ -306,6 +328,172 @@ if [[ "$(grep -c 'is cut short' <<< "$output")" -ne 1 ]]; then
 fi
 check_text 'Error: Variable ta has 4 dimensions in the file, but 2 in the descriptor'
 check_text 'Undef count = 0  Valid count = 3358'
+
+# A single level in Pa was at 500.99 hPa instead of 500, so that nothing was there
+# to draw, and levels of 1000, 900, and 800 hPa were at -8900 and so on. Which way
+# levels without units go was left to chance.
+for levels in 'level_pa:500 500:101' 'levels_pa:1000 800:101 201 301' 'levels_plain:1 3:101 201 301'; do
+  IFS=: read -r levels range values <<< "$levels"
+  output="$(
+    printf 'sdfopen %s/%s.nc\nset gxout print\nset prnopts %%g 3 1\nset lat 10\nset lon 100\nset z 1 last\nd v\nquit\n' \
+      "$sdf_fixtures" "$levels" | OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+  )"
+  check_text "LEV set to $range "
+  if ! grep -Eqx "$values *" <<< "$output"; then
+    printf 'SDF regression test: the levels of %s are not in order: %s\n%s\n' "$levels" "$values" "$output" >&2
+    exit 1
+  fi
+done
+
+# A descriptor may fix a dimension (t,1,z,y,x), which 1.0.14 to 1.0.16 read
+# wrongly and 1.0.17 not at all. Dimensions that it lists but the variable does
+# not have, as z,y,x for a profile, are left out, by the lengths of the others:
+# with a compressed file they were a division by zero, else numbers from anywhere.
+# With pressure at one level, the reader has to go on with the right one, too.
+for dtype in netcdf hdf5_grid; do
+  if [[ "$dtype" == hdf5_grid ]] && ! grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h" 2> /dev/null; then
+    continue
+  fi
+  cat > "$test_root/more.ctl" <<CTL
+dset $sdf_fixtures/more_dims.nc
+dtype $dtype
+undef -999
+xdef 5 linear 100 1
+ydef 4 linear 10 1
+zdef 3 linear 1 1
+tdef 2 linear 00z01jan2020 1hr
+vars 6
+w=>w0 3 t,0,z,y,x wind
+w=>w1 3 t,1,z,y,x wind
+rho=>rho 3 z,y,x density
+rho=>rhot 3 t,z,y,x density
+ps=>ps 3 t,z,y,x pressure
+ps=>ps2 0 t,y,x pressure
+endvars
+CTL
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 GA_PROGRESS=off \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+open $test_root/more.ctl
+set gxout print
+set prnopts %g 5 1
+set z 1 3
+set y 2
+set x 3
+set t 2
+d w1
+d rho*2
+d rhot*3
+set z 3
+set y 1 4
+set x 1 5
+d w0
+d w1
+d ave(w1,t=1,t=2)+0.5
+d rho+w1*0
+d ps
+d ps-ps2
+set gxout stat
+d rhot
+q file
+quit
+GRADS_COMMANDS
+  )"
+  check_text '11012 11112 11212'
+  check_text '24 22 20'
+  check_text '36 33 30'
+  check_text '10230 10231 10232 10233 10234'
+  check_text '11200 11201 11202 11203 11204'
+  check_text '11230 11231 11232 11233 11234'
+  check_text '6200.5 6201.5 6202.5 6203.5 6204.5'
+  check_text '10 10 10 10 10'
+  check_text '130 131 132 133 134'
+  check_text '0 0 0 0 0'
+  check_text 'Min, Max = 10 10'
+  check_text 'rhot  3  t,z,y,x  density'
+done
+
+# The files of a template: each has its own scale factor, offset, and missing
+# value, as monthly files of a reanalysis do, and here also another order of the
+# variables, one of them without the time. What the first file had was used for
+# all of them, in OpenGrADS too. A missing attribute is said once.
+for dtype in netcdf hdf5_grid; do
+  if [[ "$dtype" == hdf5_grid ]] && ! grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h" 2> /dev/null; then
+    continue
+  fi
+  cat > "$test_root/packed.ctl" <<CTL
+dset $sdf_fixtures/packed_%t1.nc
+options template
+dtype $dtype
+undef -999 _FillValue
+unpack scale_factor add_offset
+xdef 3 linear 100 1
+ydef 2 linear 10 1
+zdef 1 linear 1 1
+tdef 2 linear 00z01jan2020 1hr
+vars 2
+u=>u 0 t,y,x wind
+v=>v 0 t,y,x wind
+endvars
+CTL
+  sed 's/_FillValue/no_such_attribute/' "$test_root/packed.ctl" > "$test_root/unmarked.ctl"
+  cat > "$test_root/packed.xdf" <<XDF
+dset $sdf_fixtures/packed_%t1.nc
+options template
+xdef lon 3 linear 100 1
+ydef lat 2 linear 10 1
+tdef time 2 linear 00z01jan2020 1hr
+XDF
+  output="$(
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 GA_PROGRESS=off \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+open $test_root/packed.ctl
+set gxout print
+set prnopts %g 6 1
+set t 1
+d u
+d v
+set t 2
+d u
+d v
+set t 1
+d v+0.5
+d ave(u,t=1,t=2)
+set x 2
+set y 1
+set t 1 2
+d u*10
+d v*10
+close 1
+open $test_root/unmarked.ctl
+set t 1
+d u
+d ave(u,t=1,t=2)
+set t 2
+d u
+close 1
+xdfopen $test_root/packed.xdf
+set t 2
+d u+0.25
+quit
+GRADS_COMMANDS
+  )"
+  check_text '1 2 3 4 5 -9.99e+08'
+  check_text '2.25 3.25 4.25 5.25 6.25 -9.99e+08'
+  check_text '101 102 103 104 105 -9.99e+08'
+  check_text '2 3 4 5 6 -9.99e+08'
+  check_text '102 103 104 105 106 -9.99e+08'
+  check_text '101.5 102.5 103.5 104.5 105.5 -9.99e+08'
+  check_text '1.5 2.5 3.5 4.5 5.5 -9.99e+08'
+  check_text '20 30'
+  check_text '1020 1030'
+  if [[ "$(grep -c 'arning.*"no_such_attribute"' <<< "$output")" -ne 1 ]] ||
+     [[ "$(grep -c '"no_such_attribute" does not exist' <<< "$output")" -gt 1 ]]; then
+    printf 'SDF regression test: a missing attribute was not said once.\n%s\n' "$output" >&2
+    exit 1
+  fi
+done
 
 # Scripts take the number of the file from the second line of the result, so
 # that remarks about its axes come after the lines that all files have.

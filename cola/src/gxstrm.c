@@ -89,8 +89,12 @@ gadouble slow;
 
   i2 = 0;
   j2 = 0;
+  gaprogtotal(jss);
   for (i=0; i<siz; i++) {
-    if (i2==0 && gaqsig()) break;
+    if (i2==0) {
+      if (gaqsig()) break;
+      gaprogstep(j2);
+    }
     dis = 2;
     if (den<5) dis = 3;
     if (den>5) dis = 1;

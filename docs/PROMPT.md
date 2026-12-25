@@ -1,8 +1,8 @@
 # The prompt
 
 At the `ga->` prompt, arrows can recall history matching the input prefix,
-Tab completes what can come next, a command that fails says how it is used,
-and file names may start with `~`.
+Tab completes what can come next, `help` tells how something is used, a
+command that fails says so by itself, and file names may start with `~`.
 
 ## Default color and history
 
@@ -171,6 +171,43 @@ Set `GA_COMPLETION_CACHE=0` before starting GrADS to disable caching and
 refresh directory contents on every completion. `PATH` and `GASCRP` are
 read for each completion, and relative paths are resolved against the
 current working directory.
+
+## `help`
+
+`help` with a name tells what it does and how it is typed, with an example
+and the page that says more:
+
+```text
+ga-> help set clevs
+set clevs:  The contour levels, one by one. For one plot.
+  Usage: set clevs level1 level2 ... levelN
+  e.g.   set clevs 270 280 290 300
+  More:  http://cola.gmu.edu/grads/gadoc/gradcomdsetclevs.html
+```
+
+| Type | For |
+| --- | --- |
+| `help set clevs`, `help q dims`, `help draw title` | A setting, a question, something to draw. |
+| `help ave` | A function in an expression; also a command, and the statements and functions of scripts, such as `help while`. |
+| `help cbarn`, `help ~/scripts/mine.gs` | A script: what it says of itself. |
+| `help shaded` | A word that belongs to a setting: which one. |
+| `help commands`, `set`, `query`, `draw`, `functions`, `language` | All of one kind, a line for each. `language` is that of scripts. |
+| `help scripts` | The scripts in this directory, the bundled ones, and those in the directories of `GASCRP`. |
+
+A name can stand alone when it is clear: `help clevs` is the same. Two things
+by one name are both told. When nothing has the name, the closest names follow,
+and everything that mentions the word: `help pressure`, `help wind speed`.
+
+A script of your own is told by the texts that its function `help` or `usage`
+prints with `say`, else by the comments that it begins with, and the usage that
+it prints when an argument is missing. The first sentence is what `help scripts`
+shows, so a line like this one is enough:
+
+```text
+* section - Vertical section along a latitude: section 23.5 ta
+```
+
+Tab completes the names. In a script, `'help ave'` leaves the text in `result`.
 
 ## Usage after an error
 

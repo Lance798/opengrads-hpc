@@ -12,6 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 #include "grads.h"
 #include "gaomp.h"
@@ -51,6 +52,32 @@ gaint i;
    This routine is invoked recursively from functions in order
    to evaluate sub-expressions.                                  */
 
+/* How many variables and function calls there are in an expression, not
+   counting those within the arguments of a function. For the progress line,
+   each is a step. */
+
+static gaint operands (const char *expr) {
+gaint n=0,deep;
+  while (*expr && *expr!='\n') {
+    if (*expr>='a' && *expr<='z') {
+      n++;
+      while (isalnum((unsigned char)*expr) || *expr=='_' || *expr=='.') expr++;
+      if (*expr=='(') {
+        deep = 0;
+        do {
+          if (*expr=='(') deep++;
+          if (*expr==')') deep--;
+          expr++;
+        } while (deep && *expr && *expr!='\n');
+      }
+    } else if ((*expr>='0' && *expr<='9') || *expr=='.') {
+      while (isalnum((unsigned char)*expr) || *expr=='.' ||
+             ((*expr=='-' || *expr=='+') && expr[-1]=='e')) expr++;
+    } else expr++;
+  }
+  return (n);
+}
+
 gaint gaexpr (char *expr, struct gastat *pst) {
 struct gagrid *pgr;
 struct gastn *stn;
@@ -59,7 +86,7 @@ char *ptr, *pos;
 gadouble val;
 gaint cmdlen,i,j,rc,curr;
 gaint state,cont,err;
-gaint size;
+gaint size,level=-1,done=0;
 
   if (gaqsig()) return(1);
   pass++;
@@ -75,6 +102,8 @@ gaint size;
   state=1;
   curr = -1;
   pos = expr;
+  i = operands(expr);
+  if (i>1) level = gaprogbeg(NULL,i);
 
   cont=1; err=0;
   while (cont) {                     /* Loop while parsing exprssn  */
@@ -130,6 +159,7 @@ gaint size;
             stack[curr].type = -2;
             stack[curr].obj.stn  = pst->result.stn;
           }
+          if (level>=0) gaprogstep(++done);
   /*      stkdmp(stack,curr);  */
           rc = eval(0, stack, &curr);
           if (rc) {
@@ -225,6 +255,7 @@ gaint size;
     }
     if (*pos=='\0'||*pos=='\n') cont=0;
   }
+  if (level>=0) gaprogend(level);
 
   if (!err) {
     rc = eval(1, stack, &curr);

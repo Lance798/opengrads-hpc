@@ -3554,95 +3554,62 @@ FILE *ifile;
   return (ifile);
 }
 
-FILE *gsonam (struct gscmn *pcmn, struct gsfdef *pfdf) {
+/* Find a script by the name that a user gives, and open it. path becomes the
+   name of the file, in storage that the caller frees, or NULL if there is none. */
+
+FILE *gsfind (char *name, char **path) {
 FILE *ifile;
-char *uname,*xname,*dname,*lname,*oname;
-char *sdir;
-gaint len;
+char *xname=NULL,*dname,*sdir,*try;
+size_t len=strlen(name);
+gaint i;
 
-  uname = NULL;  /* user provided name */
-  xname = NULL;  /* user name plus extension */
-  dname = NULL;  /* path dir name */
-  lname = NULL;  /* path plus uname or xname */
-  oname = NULL;  /* name of file that gets opened */
-  
-  /* First try to open by using the name provided. */
-             
-  uname = gsstad(pcmn->fname,"\0");
-  if (uname==NULL) return(NULL);
-  ifile = gsopen(uname);
+  *path = NULL;
+  try = gsstad(name,"\0");
+  if (try==NULL) return (NULL);
+  ifile = gsopen(try);
+  if (ifile) { *path = try; return (ifile); }
+  free(try);
 
-  /* If that failed, then try adding a .gs extension,
-     but only if one is not already there */ 
+  /* with .gs, unless it is there already */
 
-  if (ifile==NULL) {
-    xname = NULL;
-    len = 0;
-    while (*(uname+len)) len++;
-    if (len<3 || *(uname+len-1)!='s' || *(uname+len-2)!='g' ||
-        *(uname+len-3)!='.' ) { 
-      xname = gsstad(uname,".gs");
-      if (xname==NULL) return(NULL);
-      ifile = gsopen(xname);
-      if (ifile!=NULL) {
-        oname = xname;
-        xname = NULL;
-      }
-    }
-
-    /* If that didn't work, search in the GASCRP path --
-       the path contains blank-delimited directory names */
-
-    if (ifile == NULL && *(uname)!='/' ) {
-
-      sdir = getenv("GASCRP");
-
-      while ((dname=gsdirnxt(&sdir))!=NULL) {
-        len = 0;              /* add slash to dir name if needed */
-        while (*(dname+len)) len++;
-        if (*(dname+len-1)!='/') {
-          lname = gsstad(dname,"/");
-          if (lname==NULL) return(NULL);
-          free(dname);
-          dname = lname;
-        }
-        lname = gsstad(dname,uname);    /* try uname plus dirname */
-        if (lname==NULL) return(NULL);
-        ifile = gsopen(lname);
-        if (ifile!=NULL) {
-          oname = lname;
-          lname = NULL;
-          break;
-        } else {                        /* try xname plus dirname */
-          free (lname);
-          lname = NULL;
-          if (xname) {
-            lname = gsstad(dname,xname);
-            if (lname==NULL) return(NULL);
-            ifile = gsopen(lname);
-            if (ifile!=NULL) {
-              oname = lname;
-              lname = NULL;
-              break;
-            } else { 
-              free(lname); 
-              lname = NULL;
-            }
-          }
-        }
-        free(dname);
-        dname = NULL;
-      }
-    } 
-  } else {
-    oname = uname; 
-    uname = NULL;
+  if (len<3 || strcmp(name+len-3,".gs")) {
+    xname = gsstad(name,".gs");
+    if (xname==NULL) return (NULL);
+    ifile = gsopen(xname);
+    if (ifile) { *path = xname; return (ifile); }
   }
 
-  if (uname) free(uname);  /* Hopefully set  */
-  if (xname) free(xname);  /*   to null        */
-  if (dname) free(dname);  /*     if assigned    */
-  if (lname) free(lname);  /*       to oname       */
+  /* in the directories of GASCRP, by both names */
+
+  sdir = *name=='/' ? NULL : getenv("GASCRP");
+  while (ifile==NULL && (dname=gsdirnxt(&sdir))!=NULL) {
+    len = strlen(dname);
+    if (dname[len-1]!='/') {                 /* add slash to dir name if needed */
+      try = gsstad(dname,"/");
+      free(dname);
+      if (try==NULL) break;
+      dname = try;
+    }
+    for (i=0; i<2 && ifile==NULL; i++) {
+      if (i && xname==NULL) break;
+      try = gsstad(dname,i ? xname : name);
+      if (try==NULL) break;
+      ifile = gsopen(try);
+      if (ifile) *path = try;
+      else free(try);
+    }
+    free(dname);
+  }
+  if (xname) free(xname);
+  return (ifile);
+}
+
+FILE *gsonam (struct gscmn *pcmn, struct gsfdef *pfdf) {
+FILE *ifile;
+char *xname,*oname;
+gaint len;
+
+  ifile = gsfind(pcmn->fname,&oname);
 
   /* If we opened a file, figure out the prefix */
 

@@ -62,7 +62,7 @@ for k in ('GA_PROGRESS', 'LC_TERMINAL', 'TERM_PROGRAM', 'TMUX', 'LC_ALL', 'LC_CT
 env.update(dict(kv.split('=', 1) for kv in settings.split() if '=' in kv))
 pid, fd = pty.fork()
 if pid == 0:
-    os.execve(launcher, [launcher, '-bl', '-d', 'gxdummy', '-h', 'gxdummy'], env)
+    os.execve(launcher, [launcher, '-bl', '-d', 'gxdummy', '-h', os.environ.get('HARDCOPY', 'gxdummy')], env)
 out = bytearray()
 def pump(most):
     end = time.monotonic() + most
@@ -187,7 +187,7 @@ PYTHON
 plain="$(printf 'sqrt(a+1)+%.0s' {1..40})a"
 means="$(printf 'ave(a,t=1,t=2)+%.0s' {1..24})a"
 result="$(onterm 'GA_PROGRESS=0.3 LANG=C' "open $test_root/big.ctl" 'set gxout stat' "d $plain")"
-grep -Eq '^frame display( \[[#.]+\] +[0-9]+%  [0-9]+/3000)?  [0-9]+ threads?  ' <<< "$result" ||
+grep -Eq '^frame display( \[[#.]+\] +[0-9]+%(  [0-9]+/3000)?)?  [0-9]+ threads?  ' <<< "$result" ||
   fail 'a long display without a loop showed no progress line' "$result"
 result="$(onterm 'GA_PROGRESS=0.6 LANG=C' "open $test_root/big.ctl" 'set t 1' 'set gxout stat' "d $means")"
 grep -q '^frame ' <<< "$result" ||
@@ -195,5 +195,31 @@ grep -q '^frame ' <<< "$result" ||
 awk '/^frame /{shown=1} /^erase$/{shown=0} /^text .*ga->/{if (shown) bad=1}
      END{exit bad}' <<< "$result" ||
   fail 'a progress line was left up after many averages' "$result"
+# Each part of the expression is a step: the line gets on, and does not start
+# anew with each of them
+awk '/^frame /{ if (match($0,/[0-9]+%/)) { p=substr($0,RSTART,RLENGTH-1)+0; if (p<last) bad=1; if (p>last) steps++; last=p } }
+     END{exit bad || steps<2}' <<< "$result" ||
+  fail 'the parts of an expression were not counted' "$result"
 
-printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, any long command, no terminal\n'
+# 7. What else has steps to count: the parts of an expression, the frames of an
+#    animation, the levels of fndlvl and vint, drawing, and writing a file.
+result="$(onterm 'GA_PROGRESS=0.000001 LANG=C' "open $model_ctl" 'set t 1' 'd ts+ps*2-pr' 'd ua;va' \
+  'd fndlvl(ta,273,lev=1000,lev=300)' 'd vint(ps,hus,300)' 'set gxout shaded' 'd ts' 'set t 1 5' 'c' 'd ps')"
+for shows in 'display [[][#.]+[]] +[0-9]+%  [0-9]+ threads?  ' 'fndlvl [[][#.]+[]] +[0-9]+%  ' \
+             'vint [[][#.]+[]] +[0-9]+%  ' 'draw [[][#.]+[]] +[0-9]+%  [0-9]+/[0-9]+  ' \
+             'display( > [a-z]+)? [[][#.]+[]] +[2-9][0-9]%  [1-4]/5  '; do
+  grep -Eq "^frame $shows" <<< "$result" || fail "no progress line like $shows" "$result"
+done
+if grep -iq '^text .*error' <<< "$result"; then
+  fail 'one of the commands with steps failed' "$result"
+fi
+if find "$build_root/src/.libs" -maxdepth 1 \( -name 'libgxpCairo.so' -o -name 'libgxpCairo.dylib' \) \
+    -print -quit 2> /dev/null | grep -q .; then
+  result="$(HARDCOPY=Cairo onterm 'GA_PROGRESS=0.000001 LANG=C' "open $model_ctl" 'd ts' \
+    "gxprint $test_root/one.png" "gxprint $test_root/one.pdf")"
+  grep -Eq '^frame gxprint [[][#.]+[]] +[0-9]+%  [0-9]+ threads?  ' <<< "$result" ||
+    fail 'writing a picture showed no progress line' "$result"
+  [[ -s "$test_root/one.png" && -s "$test_root/one.pdf" ]] || fail 'the pictures were not written' "$result"
+fi
+
+printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, any long command, parts of an expression, frames, levels, drawing, files, no terminal\n'

@@ -55,6 +55,10 @@ last line. A script that starts with `c`, as many do, is undone back to the
 picture from before it. Commands issued through the Python interface are
 counted individually, like typed commands.
 
+An animation is a single step as well: `animate`, a script with double
+buffering, or a `display` that runs through a range of times. Undoing it brings
+back the picture from before it, also when Ctrl-C had stopped it on the way.
+
 ## What undo restores, and what it does not
 
 GrADS records every graphics primitive of the current plot in its graphics
@@ -91,7 +95,7 @@ For example, after `display ts` (a line plot), `display ts*10` and `undo`, the
 next line plot gets the axis range it would get on a cleared page, not the
 range of the undone plot.
 
-Settings are not rolled back, with two exceptions, both of which make undo
+Settings are not rolled back, with three exceptions, all of which make undo
 reverse what the command did:
 
 - A display uses up the options that apply to one display only (`set cint`,
@@ -100,6 +104,8 @@ reverse what the command did:
   the display can be issued again as it was.
 - A clear resets options such as `set vrange`, `set xlint`, `set xlabs`, and
   `set grads off`; undoing it gives them back.
+- An animation by a script changes the time and other settings for its frames;
+  undoing it puts back all that were in force before.
 
 `cc` also remembers explicitly selected one-display settings for reuse on the
 next canvas. Undo restores that remembered style along with the picture;
@@ -128,9 +134,9 @@ drop the stored steps. After that, `undo` reports `Nothing to undo` until new
 drawing happens. This covers:
 
 - `reset` and `reinit`.
-- `swap`, `set dbuff on`, and `set dbuff off`. Undo and double buffering do not
-  mix: in double-buffering mode every frame resets the stack, and a clear
-  there is not a step.
+- `set dbuff on`, typed at the prompt. There are no steps until
+  `set dbuff off`: each `swap` begins a new picture. A script that turns double
+  buffering on and off again is one step, as above.
 - `clear hbuff`.
 - A graphics-buffer allocation failure, which disables buffering for the
   current plot.

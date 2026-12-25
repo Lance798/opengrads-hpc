@@ -1,3 +1,5 @@
+* traj - Paths of the air through a point, forward and backward in time: traj lon lat, or click.
+*
 *****************************************************************
 *         HORIZONTAL FORWARD AND BACKWARD TRAJECTORIES          *
 *           Department of Astronomy and Meteorology             *

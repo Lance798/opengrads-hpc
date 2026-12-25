@@ -1,3 +1,4 @@
+* zoomprep - Keeps the area in force, as the first one of zoomin.
 'define numzoom=1'
 'q dims'
 dimslon=sublin(result,2)

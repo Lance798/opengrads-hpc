@@ -473,12 +473,22 @@ Averaging.  dim = 3, start = 1, end = 2920
 ave [██████████████░░░░░░░░░░░░░░░░░░░░░░░░░░]  35%  1022/2920  4 threads  0:41, about 1:16 left
 ```
 
-Every `display` and `define` shows it (`collect` and `sdfwrite` too), counted
-from the start of the command. How far along it is comes from `ave`, `mean`,
-`sum`, `sumg`, `min`, `max`, `minloc`, `maxloc`, `tloop`, `eloop`, `gint`, and
-`define`, and from reading a grid row by row or a long section of a NetCDF or
-HDF5 file. When nothing tells, as while a picture is drawn, the line has only
-the time taken. The time left shows once there is enough to go by.
+Every `display`, `define`, and `gxprint` shows it (`collect` and `sdfwrite`
+too), counted from the start of the command. How far along it is comes from:
+
+- reading: the rows of a grid, the pieces of a long NetCDF or HDF5 section, the
+  writer blocks of BP5 files;
+- functions that go through times, levels, or rows: `ave`, `sum`, `max` and
+  their relatives, `tloop`, `eloop`, `gint`, `zint`, `vint`, `fndlvl`, `tcorr`,
+  `tregr`, `tmave`, `stnave`, `stnmin`, `stnmax`, and `oacres`;
+- the parts of an expression, so that `d qc+qr+qi` goes from 0 to 100% once;
+- drawing and writing: the levels or rows of a plot, the frames when a `display`
+  runs through a range of times, and how much of the picture `gxprint` has drawn.
+
+Without any of these, as in a plug-in function, or while a single large block is
+unpacked, the line has only the time taken: it says that GrADS is at work, not
+for how long. The time left shows once there is enough to go by, and goes away
+if a step takes much longer than those before it.
 
 A calculation inside another counts as part of its step, so
 `define x = ave(t,t-30,t+30)` over a year of days shows one line,

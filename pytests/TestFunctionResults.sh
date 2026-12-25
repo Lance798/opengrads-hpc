@@ -390,6 +390,36 @@ class Functions(unittest.TestCase):
         self.assertIsInstance(got[0], str)
         self.assertIsInstance(got[1], list)
 
+    def test_mistakes_behind_an_operand(self):
+        """A function that fails may not take the operand before it for its own result: freed twice, it ended GrADS."""
+        table = (Path(sys.argv[4])/'cola'/'src'/'gahelp.c').read_text()
+        table = table[table.index('static const struct gahelp funcs[]'):]
+        usages = re.findall(r'\n  \{"(\w+)",\s*"\w+\(([^)]*)\)', table[:table.index('\n};')])
+        self.assertGreater(len(usages), 50)
+        calls = ['u-lterp(nosuch,u)', 'u-lterp(u,nosuch)', 'u-stnave(nosuch,t=1,t=2,1)', 'u-coll2gr(99,1)']
+        for name, usage in usages:
+            words = [word.strip(' <>') for word in usage.split(',')]
+            right = [{'dim1': 't=1', 'dim2': 't=2', 'xdim1': 'lon=0', 'xdim2': 'lon=90', 'ydim1': 'lat=-30',
+                      'ydim2': 'lat=30'}.get(word, 'u') for word in words if word]
+            for wrong in 'nosuch', '', '9', 't=1':
+                calls += ['u-%s(%s)' % (name, ','.join(right[:n]+[wrong]+right[n+1:])) for n in range(len(right))]
+        text = grads('\n'.join(OPEN+['set gxout stat']+['d '+call for call in calls]+['d u']))
+        self.assertIn('Valid count', text[text.rindex('ga-> d u\n'):])
+
+    def test_axes_of_a_loop(self):
+        """tloop and eloop make a grid of their own, and queries convert with its axes, in both directions."""
+        text = (ROOT/'globe.ctl').read_text()                  # the times of the file as members of an ensemble
+        (ROOT/'members.ctl').write_text(re.sub('tdef 5 (.*)', r'tdef 1 \1\nedef 5 names a b c d e', text))
+        for descriptor, loop, dim, at in ('globe', 'tloop', 't', '12z01jan2020'), ('members', 'eloop', 'e', '3'):
+            text = grads('open %s.ctl\nset x 1 12\nset y 2\nset %s 1 5\nd %s(u)\nq w2gr 90 %s\nq w2xy 90 %s\nq gr2xy 4 3\n'
+                         'c\nset x 4\nd %s(u)\nq w2gr %s 7' % (descriptor, dim, loop, at, at, loop, at))
+            name = dim.upper()+'dim = 3'
+            self.assertIn('Xdim = 4  '+name, text)
+            places = re.findall(r'^X = .*Y = .*$', text, re.M)
+            self.assertEqual(len(places), 2, text)
+            self.assertEqual(places[0], places[1], text)
+            self.assertIn(name+'  Val = 7', text)
+
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
                      'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')
@@ -585,4 +615,4 @@ class Stations(unittest.TestCase):
 
 unittest.main(argv=['TestFunctionResults'])
 PY
-python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root"
+python3 "$test_root/check.py" "$launcher" "$build_root" "$test_root" "$repo_root"

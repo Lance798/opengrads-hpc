@@ -69,6 +69,22 @@ class Plots(unittest.TestCase):
         top, bottom = (int(round(850-value*100)) for value in reversed(limits[2:]))
         return pixel, (left, right, top, bottom)
 
+    def test_font_without_a_file(self):
+        """Fonts 4 and 6 to 9 have no file of their own: said once, and the text is drawn all the same."""
+        text = ['set strsiz 0.4', 'set font %d', 'draw string 1 5 Some `%dtext`0 here', 'gxprint %s.png x400 y300 white']
+        there = grads('\n'.join(text) % (0, 0, 'there'))
+        without = grads('\n'.join(text) % (4, 6, 'without'))
+        self.assertNotIn('rror', there)
+        self.assertEqual(without.count('Error opening stroke character data set'), 2, without)
+        self.assertIn('Text in font 4 is drawn in font 0', without)
+        self.assertIn('Text in font 6 is drawn in font 0', without)
+        self.assertEqual((ROOT/'there.png').read_bytes(), (ROOT/'without.png').read_bytes())
+        # one that the user made, in this directory
+        (ROOT/'font7.dat').write_bytes((Path(sys.argv[4]).parent/'cola'/'data'/'font5.dat').read_bytes())
+        self.assertNotIn('rror', grads('\n'.join(text) % (5, 0, 'five')) + grads('\n'.join(text) % (7, 0, 'seven')))
+        self.assertEqual((ROOT/'five.png').read_bytes(), (ROOT/'seven.png').read_bytes())
+        self.assertNotEqual((ROOT/'five.png').read_bytes(), (ROOT/'there.png').read_bytes())
+
     def test_long_titles(self):
         words = 'word '*70
         text = grads('open grid.ctl\nd a\ndraw title '+words+'\ndraw xlab '+words+'\ndraw ylab '+words

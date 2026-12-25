@@ -88,6 +88,8 @@ endvars
 
 `=>` 左邊是檔案裡的名稱，右邊是在 GrADS 裡用的名稱。HDF5 用 `dtype hdf5_grid`，名稱可以帶路徑：`/group/qc=>qc`。
 
+變數多了一個維度（例如預報時效或土壤層）時，在那個位置寫要用第幾個，從 0 算起：`swc=>swc1 0 t,0,y,x`。
+
 ## 很多檔案當成一個 {#many-files-as-one}
 
 每個檔案只有一段時間時，把日期寫進檔名並加上 `options template`，GrADS 會自己開對的檔案。
@@ -105,7 +107,15 @@ tdef 72 linear 00z01jul2024 1hr
 | `%tm1` | 同上，從 0 開始 |
 | `%e` | 系集成員名稱 |
 
-`sdfopen` 能讀的 NetCDF 不用寫 ctl 檔：`sdfopen run.%y4%m2%d2.nc 72`，後面的數字是全部時間的總數。
+每個檔案都用自己的 `scale_factor`、`add_offset` 和缺值來換算 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。ERA5 這類再分析資料，每個月的檔案都不一樣。
+
+`sdfopen` 能讀的 NetCDF 只要寫三行，再用 `xdfopen run.xdf` 開啟。`time` 是檔案裡時間維度的名稱：
+
+```text title="run.xdf"
+dset ^run.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+```
 
 ## 模式網格 {#model-grids}
 

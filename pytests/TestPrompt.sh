@@ -103,6 +103,8 @@ set grads maybe
 q fiel
 draw strng 1 1 hello
 displya ts
+r 99
+his 99
 set gxout shaded
 d ts
 quit
@@ -127,6 +129,10 @@ expect 'set grads maybe' '  Usage: set grads on|off'
 expect 'q fiel' '  Did you mean: file, files?'
 expect 'draw strng 1 1 hello' '  Usage: draw string x y text'
 expect 'displya ts' '  Did you mean: display?'
+if grep -q 'ga-> r 99' <<< "$out" && ! grep -q 'Unknown command: r$' <<< "$out"; then    # with readline
+  expect 'r 99' '  Usage: repeat <n1 <n2>>'
+  expect 'his 99' '  Usage: history <n1 <n2>> <file>'
+fi
 block="$(awk 'index($0,"ga-> d ts")==1 {on=1; next} on && /^ga-> / {exit} on' <<< "$out")"
 grep -q 'Usage' <<< "$block" && fail 'a command that worked got a usage hint' "$block"
 grep -q 'Usage: quit' <<< "$out" && fail 'quit got a usage hint' "$out"

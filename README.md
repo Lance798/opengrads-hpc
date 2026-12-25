@@ -113,8 +113,13 @@ libraries are available.
 - **From a picture back to its commands.** `q commands` lists the fewest
   commands that draw the picture on the screen, and `gxprint fig.gs` writes
   them as a script. `animate` repeats the picture, however many variables it
-  shows, for every time. See
+  shows, for every time, and `animate -mp4 clouds` makes a movie of it. See
   [the commands behind a picture](docs/PICTURE_COMMANDS.md).
+
+- **Help at the prompt.** `help set clevs`, `help ave`, `help cbarn`: what a
+  command, a setting, a function, or a script does and how it is typed.
+  `help scripts` lists the scripts with a line on each. See
+  [help](docs/PROMPT.md#help).
 
 - **Modern interactive and release experience.** Optional GNU Readline adds
   command history and Tab completion. Ctrl-C clears a half-typed command, as

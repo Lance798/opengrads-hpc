@@ -1,3 +1,4 @@
+* pinterp - Interpolates a 3-D field to a pressure. A function to copy into a script, or for gsfallow.
 function pinterp(field,pgrid,plev)
 *----------------------------------------------------------------------
 * Bob Hart (hart@ems.psu.edu) /  PSU Meteorology
