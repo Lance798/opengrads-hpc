@@ -21,7 +21,7 @@ q file
 | `precip_liq_surf` | kg/m²/s | 地面降雨，乘 3600 就是 mm/h |
 | `thbar` `pibar` `rhobar` | K、1、kg/m³ | 只隨高度變化的位溫、Exner 函數、密度 |
 
-GrADS 的變數名稱是小寫，最多 15 個字，所以 `precip_liq_surf_mass` 要用 `precip_liq_surf`，`Tg` 要用 `tg`。
+`vvm.ctl` 裡的名稱一律小寫，最多 15 個字，所以 `precip_liq_surf_mass` 要用 `precip_liq_surf`，`Tg` 要用 `tg`。
 
 ## 雲的垂直剖面 {#clouds-in-a-section}
 

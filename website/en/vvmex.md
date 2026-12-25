@@ -26,8 +26,8 @@ q file
 | `precip_liq_surf` | kg/m²/s | Rain at the ground; times 3600 it is mm/h |
 | `thbar` `pibar` `rhobar` | K, 1, kg/m³ | Profiles: potential temperature, Exner function, density |
 
-In GrADS names are in small letters and have 15 of them at most, so
-`precip_liq_surf_mass` is `precip_liq_surf`, and `Tg` is `tg`.
+`vvm.ctl` has the names in small letters, 15 of them at most: `precip_liq_surf_mass` is
+`precip_liq_surf`, and `Tg` is `tg`.
 
 ## Clouds in a section {#clouds-in-a-section}
 
