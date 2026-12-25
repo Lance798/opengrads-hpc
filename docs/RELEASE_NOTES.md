@@ -13,7 +13,8 @@ In OpenGrADS, too:
 - `sdfopen` and a file with a single level in Pa, or with evenly spaced ones.
 - Binary files with `options sequential` and numbers of one or two bytes, from the
   second time on.
-- A GRIB descriptor that was changed after `gribmap` had been run for it.
+- A GRIB descriptor that got or lost variables or levels after `gribmap` had been run
+  for it.
 - `ave`, `sum`, and the like with an increment and `-b`, as in
   `ave(ts,t=1,t=9,2,-b)`: every time was taken.
 - `lterp` with `aave` or `amean` to a grid that reaches beyond the source.
@@ -51,8 +52,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
 
 ### Improved
 
-- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to set the
-  first level, and `set gxout` with a misspelled word ended `stat`.
+- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to change
+  the first level, and `set gxout` with a misspelled word ended `stat`.
 - **`undo` after an animation** brings back the picture from before.
 - **`q commands` and `gxprint fig.gs`** no longer calculate anything again, so they
   are quick also for pictures that took long.
@@ -60,8 +61,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
   `vint`, `fndlvl`, `oacres`, statistics over time, drawing large grids, and
   `gxprint`. It used to show only the time that had passed. Ctrl-C stops long reads
   of BP5 files, too.
-- **`open` tells when the index of a GRIB file does not belong to the descriptor,**
-  and files with thousands of variables open in a moment.
+- **`open` tells when a GRIB file needs `gribmap` again,** as its descriptor got or
+  lost variables or levels. Files with thousands of variables open in a moment.
 - `gxprint plot.png x1600` is enough; the height follows from the page.
 
 ### Corrected results
@@ -158,7 +159,9 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - **`draw`:** the same; `draw line 1 1 5 5 x` drew the part in front of the mistake.
 - **`open` compares the index of a GRIB1 file with the descriptor.** One that was made
   before the descriptor was changed gave other variables, such as pressure for
-  temperature, from the second time on. Now `open` says to run `gribmap` again.
+  temperature, from the second time on. Now `open` says to run `gribmap` again if the
+  number of variables, levels, or times is another one. It can't tell that variables
+  only changed places.
 - **`gxprint` and `printim` with `x1600` or `y1200` alone** take the other size from the
   shape of the page. It was the usual one.
 - **Opening files:** 3,000 variables with ten attributes each take 0.3 instead of 4.5

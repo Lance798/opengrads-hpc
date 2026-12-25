@@ -1,6 +1,6 @@
 # What the original program answers
 
-`pytests/TestOriginal.sh` gives this program about 9,700 expressions, pictures,
+`pytests/TestOriginal.sh` gives this program about 10,500 expressions, pictures,
 and commands, and compares the answers with those stored here. So a change of the
 source that should not change any result can be checked in less than a minute, on
 every platform, against OpenGrADS 2.2.1.oga.1 as well as against this program as

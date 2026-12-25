@@ -26,6 +26,7 @@
 .md-typeset table:not([class]) th { min-width: 0; }
 .md-typeset table:not([class]) td, .md-typeset table:not([class]) th { padding: .6em .9em; }
 .md-typeset table:not([class]) td:first-child code { white-space: pre-wrap; }
+.md-typeset table[data-columns="5"] th:nth-child(2) { min-width: 7.2rem; }          /* room for a command */
 .md-typeset table small { opacity: .72; }
 .md-typeset table small code { font-size: .95em; }
 @media (max-width: 40rem) {          /* one cell below the other where a table has many columns */

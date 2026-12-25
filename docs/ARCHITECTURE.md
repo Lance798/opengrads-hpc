@@ -36,7 +36,7 @@ This is a mature, global-state-heavy C codebase. Prefer small, well-tested seams
 9. Avoid unrelated formatting churn. Much of the code uses older C style, and large mechanical changes make scientific behavior difficult to review.
 10. Before handing off, report the exact build/test command, enabled optional features, and any untested hardware/backend.
 11. For a new built-in expression function, follow [ADDING_FUNCTIONS.md](ADDING_FUNCTIONS.md) and run `python3 pytests/check_function_catalog.py`. Update evaluator registration, the shared Tab/usage catalog, numerical tests, and user documentation together; acceleration allowlists need separate equivalence validation.
-12. After a change of the source, run `pytests/TestOriginal.sh`. It compares about 10,000 calculations, pictures, and printed texts with stored answers, those of OpenGrADS 2.2.1.oga.1 where this program does not differ from it on purpose. [`pytests/original/README.md`](../pytests/original/README.md) tells what to do when an answer is meant to change.
+12. After a change of the source, run `pytests/TestOriginal.sh`. It compares about 10,500 calculations, pictures, and printed texts with stored answers, those of OpenGrADS 2.2.1.oga.1 where this program does not differ from it on purpose. [`pytests/original/README.md`](../pytests/original/README.md) tells what to do when an answer is meant to change.
 13. `pytests/memory-checks.sh BUILD` builds with AddressSanitizer and UndefinedBehaviorSanitizer and runs most suites with that program; give it the name of a suite to run only that one. CI runs both for every pull request.
 
 

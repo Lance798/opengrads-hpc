@@ -686,7 +686,7 @@ struct gastn {
 struct gavar {
   const char *varnm;           /* Variable description. The texts here are from gakeep */
   const char *abbrv;           /* Variable abbreviation: its name in GrADS */
-  const char *was;             /* its name up to version 1.0.18, if that was another one, or NULL */
+  const char *was;             /* its name up to version 1.0.17, if that was another one, or NULL */
   const char *longnm;          /* netcdf/hdf var name if different     */
   gadouble units[48];          /* Units indicator.                     
 				  Vals 0-7 are for variable codes:

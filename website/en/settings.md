@@ -1,7 +1,10 @@
 # Settings at a glance
 
 All of them begin with `set`. After `set` and a blank, `Tab` <span class="since" title="Only in opengrads-hpc, since this version">1.0.12+</span> lists them,
-too. Most settings of a plot hold until the picture is cleared; those of the page, the
+too. A setting with a mistake changes nothing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>,
+and a message shows how it is typed.
+
+Most settings of a plot hold until the picture is cleared; those of the page, the
 map, and the axes stay until `reset`.
 
 ## Region
