@@ -23,7 +23,7 @@ AREA = r'\b(aave|amean|asum|asumg|atot|amin|amax|aminlocx|aminlocy|amaxlocx|amax
 DIFFERENT = [
     ('calculations', r'\bif\(', '^crashes$', 'if() of a line crashes the original'),
     ('calculations', r'\bvint\(ps,q,900\)', '^crashes$', 'vint crashes the original where fewer than two levels are left'),
-    ('calculations', r'> d a\w+\((1|b),', r'^(crashes|fails|\d+ \d+)$',
+    ('calculations', r'> d a\w+\((1,|b,|ave\(u,|mean\(q,)', r'^(crashes|fails|\d+ \d+)$',
      'the original crashes, or takes the wrong weights, for the area mean of a constant or of what varies in Y or X only'),
     ('calculations', r'\btime=\w+,time=\w+,1dy', '^fails$', '1dy counts as 1140 minutes in the original'),
     ('calculations', r'\b(u-lterp|aave\(oacres)\(', '^crashes$', 'a function that fails inside of an expression crashes the original'),
@@ -31,6 +31,12 @@ DIFFERENT = [
     ('calculations', r'\boabin\(g\.2,ts,-f\)', r'^\d+ \d+ ', 'oabin -f averages the first two reports in the original'),
     ('calculations', r'\bfndlvl\(t,\d+,', '^fails$', 'fndlvl looks for a number here'),
     ('calculations', VARIES+AREA, '^fails$', 'area functions work along height and time here'),
+    ('calculations', r',(\d+|1dy|1yr|12hr),-b\)', r'^\d+ \d+ ', 'an increment counts for nothing with -b in the original (1.0.19)'),
+    ('calculations', r'> d am(in|ax)loc[xy]\((1|ave\(|mean\()', r'^1 0 ',
+     'the original mixes up X and Y of a field that lacks one of them (1.0.19)'),
+    ('calculations', r'> d scorr\(.*ave\(u,x=', '^fails$', 'scorr takes a field that lacks X or Y (1.0.19)'),
+    ('calculations', r'> d am(in|ax)\(1,(x=7,x=3|lon=20,lon=20)', r'^1 0 ',
+     'the original gives a constant for a region that is none (1.0.19)'),
     ('calculations', r'(\bt=|\btime=|\bt-1|\bt\+0)[^()]*,-b\)', r'^\d+ \d+ ', '-b over time takes the wrong weights in the original (1.0.10)'),
     ('calculations', r'set lev (1000 200|0 6000)\b.*(\bps\b|t-h\b)', r'^\d+ \d+',
      'a variable without levels has its value at every level here'),
@@ -164,11 +170,14 @@ def calculations():
     for operand, place in ('q', PLACES[5]), ('q', PLACES[0]), ('ps', PLACES[3]), ('u', PLACES[10]), ('u*q', PLACES[7]):
         for ranges in RANGES.values():
             yield grid+place, ['d %s(%s,%s%s)' % (f, operand, r, b) for f in LINES for r in ranges
-                               for b in (['', ',-b'] if f in LINES[:4] and r.count(',') == 1 else [''])]
+                               for b in (['', ',-b'] if f in LINES[:4] else [''])]
     for operand in 'q', 'u*q', 'ps', '1':
         yield grid+PLACES[0], ['d %s(%s,%s)' % (f, operand, b) for f in AREAS for b in BOXES]
     yield grid+PLACES[4], ['d %s(q,%s)' % (f, b) for f in AREAS for b in BOXES[:7]]
     yield grid+PLACES[0], ['d %s(u,%s,%s)' % (f, o, b) for f in ('scorr', 'sregr') for o in ('v', 'q') for b in BOXES]
+    # of fields that lack Y or X
+    yield grid+PLACES[0], ['d %s(%s,%s)' % (f, o, b) for f in AREAS for o in ('ave(u,x=1,x=36)', 'mean(q,y=1,y=19)')
+                           for b in ('g', 'x=3,x=9,y=4,y=12')]+['d scorr(ave(u,x=1,x=36),lat,g)', 'd scorr(u,ave(u,x=1,x=36),g)']
 
     # a region, its latitudes uneven, its steps months
     region = ['open region.ctl', *first]
@@ -176,8 +185,7 @@ def calculations():
     ranges = '''x=1,x=16|x=2.5,x=6.3|lon=110.5,lon=129.25|lon=100,lon=140|lon=112,lon=118|y=1,y=11|y=2.5,y=9.2|lat=10,lat=28.2|lat=0,lat=40
 lat=14,lat=22|z=1,z=5|lev=0,lev=3000|lev=100,lev=2000|t=1,t=12|t=1,t=24,12|time=jan2019,time=dec2019|time=jan2019,time=dec2020,1yr
 t-1,t+1'''.replace('\n', '|').split('|')
-    yield region+here, ['d %s(t,%s%s)' % (f, r, b) for f in LINES for r in ranges for b in (['', ',-b'] if f in LINES[:4] else [''])
-                        if r.count(',') == 1 or not b]
+    yield region+here, ['d %s(t,%s%s)' % (f, r, b) for f in LINES for r in ranges for b in (['', ',-b'] if f in LINES[:4] else [''])]
     boxes = '''global|lon=110.5,lon=129.25,lat=10,lat=28.2|lon=100,lon=140,lat=0,lat=40|lon=112,lon=118,lat=14,lat=22|x=1,x=16,y=1,y=11
 x=2.5,x=6.3,y=2.5,y=9.2'''.replace('\n', '|').split('|')
     yield region+here, ['d %s(%s,%s)' % (f, o, b) for f in AREAS for o in ('t', 'h') for b in boxes]

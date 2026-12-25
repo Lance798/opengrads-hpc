@@ -2450,13 +2450,8 @@ char *gru;
   if (area_args(pfc,pst,fnam,1)) return (1);
   if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,mnmx));
   if (area_region(pfc,pst,fnam,1,0.0)) return (1);
-
-  rc = gaexpr(pfc->argpnt[0],pst);
+  rc = area_grid(pfc->argpnt[0],pst,fnam);
   if (rc) return (rc);
-  if (pst->type!=1) {
-    gafree (pst);
-    return (-1);
-  }
   pgr = pst->result.pgr;
 
   /* Get the area min/max and its location */
@@ -2508,22 +2503,13 @@ char *gr1u,*gr2u,*grid3u,*gr3u,s1u,s2u,mn1u,mn2u,resu,covu;
   if (area_region(pfc,pst,fnam,2,0.5)) return (1);
   pst2 = *pst;
 
-  /* Get the first grid */
-  rc = gaexpr(pfc->argpnt[0],pst);
+  rc = area_grid(pfc->argpnt[0],pst,fnam);
   if (rc) return (rc);
-  if (pst->type!=1) {
-    gafree (pst);
-    return (-1);
-  }
   pgr = pst->result.pgr;
-
-  /* Get the 2nd grid */
-  rc = gaexpr(pfc->argpnt[1],&pst2);
-  if (rc) return (rc);
-  if (pst2.type!=1) {
-    gafree (&pst2);
+  rc = area_grid(pfc->argpnt[1],&pst2,fnam);
+  if (rc) {
     gafree (pst);
-    return (-1);
+    return (rc);
   }
   pgr2 = pst2.result.pgr;
 
@@ -3787,7 +3773,7 @@ gaint lv, rc;
 static gaint ave_args (struct gafunc *pfc, struct gastat *pst, const char *fnam, struct range *r) {
 struct dt tinc;
 gadouble *val;
-gaint mos,mns;
+gaint i,mos,mns;
 char *ch,*arg;
 
   if (station_default(pst,fnam)) return (1);
@@ -3799,9 +3785,18 @@ char *ch,*arg;
   }
   if (range_parse(pfc,1,pst,fnam,0,r)) return (1);
 
-  /* Check for 4th argument.  Could be a time increment, or it may
-     be option flags.  Time increment only valid for time averaging */
-  if (pfc->argnum==4 && *(arg=pfc->argpnt[3])!='-') {
+  /* Then a time increment, the option -b, or both in this order */
+  for (i=3; i<pfc->argnum; i++) {
+    arg = pfc->argpnt[i];
+    if (*arg=='-' || i>3) {
+      if (strncmp(arg,"-b",2)!=0 || i<pfc->argnum-1) {
+        snprintf(pout,1255,"Error from %s: Invalid option flags\n",fnam);
+        gaprnt(0,pout);
+        return (1);
+      }
+      r->bounds = 1;
+      continue;
+    }
     if (r->dim!=3) {
       snprintf(pout,1255,"Error from %s: Invalid usage of increment value\n",fnam);
       gaprnt(0,pout);
@@ -3829,15 +3824,7 @@ char *ch,*arg;
       }
       else goto err;
     }
-  }
-  else if (pfc->argnum>3) {
-    arg = pfc->argpnt[pfc->argnum-1];
-    if (*arg!='-' || *(arg+1)!='b') {
-      snprintf(pout,1255,"Error from %s: Invalid option flags\n",fnam);
-      gaprnt(0,pout);
-      return(1);
-    }
-    r->bounds = 1;
+    if (r->incr<1) goto err;
   }
   range_ends (r);
   return (0);

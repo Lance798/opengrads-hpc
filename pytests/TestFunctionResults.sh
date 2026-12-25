@@ -151,6 +151,34 @@ class Functions(unittest.TestCase):
                        *[f+'(h,t=1,'+last+',1dy)' for f in ('ave', 'mean', 'sum', 'min', 'max')])
             self.same([value for result in got for value in result], want)
 
+    def test_increment_with_bounds(self):
+        """An increment and -b together: the increment counted for nothing, whatever it was. One of zero never ended."""
+        u = [field('u', t, 0, 2, 3) for t in range(5)]
+        setup = OPEN+['set x 4', 'set y 3', 'set z 1', 'set t 1']
+        got = show(setup, *['%s(u,t=1,t=5,2,-b)' % f for f in ('ave', 'mean', 'sum', 'sumg', 'max', 'minloc')],
+                   'ave(u,t=1,t=5,12hr,-b)', 'ave(u,t=1.25,t=4.5,2,-b)')
+        half = u[0]/2+u[2]+u[4]/2
+        self.same([value for result in got for value in result],
+                  [half/2, half/2, half, u[0]+u[2]+u[4], max(u[0::2]), min((u[t], t+1) for t in (0, 2, 4))[1], half/2,
+                   (0.25*u[0]+u[2])/1.25])
+        for wrong, message in (('ave(u,t=1,t=5,zz,-b)', 'Invalid time increment'), ('ave(u,t=1,t=5,0)', 'Invalid time increment'),
+                               ('ave(u,x=1,x=5,2,-b)', 'Invalid usage of increment'), ('ave(u,t=1,t=5,-b,2)', 'Invalid option flags'),
+                               ('ave(u,t=1,t=5,2,zz)', 'Invalid option flags')):
+            self.assertIn(message, show(setup, wrong)[0], wrong)
+
+    def test_extremes_of_what_lacks_a_dimension(self):
+        """amaxlocy and its relatives of a zonal mean and the like: X and Y were mixed up."""
+        zonal = [sum(field('u', 0, 0, y, x) for x in range(NX))/NX for y in range(NY)]
+        along = [field('u', 0, 0, 3, x) for x in range(NX)]
+        got = show(OPEN+['set x 1', 'set y 1', 'set z 1', 'set t 1'],
+                   *['%s(mean(u,x=1,x=%d),x=3,x=6,y=2,y=6)' % (f, NX) for f in ('amax', 'amaxlocx', 'amaxlocy', 'amin', 'aminlocy')],
+                   *['%s(ave(u,y=4,y=4),x=3,x=9,y=2,y=6)' % f for f in ('amaxlocx', 'amaxlocy', 'aminlocx')],
+                   'amaxlocx(5,x=3,x=6,y=2,y=6)', 'amaxlocy(5,x=3,x=6,y=2,y=6)')
+        part, row = zonal[1:6], along[2:9]
+        self.same([value for result in got for value in result],
+                  [max(part), 3, 2+part.index(max(part)), min(part), 2+part.index(min(part)),
+                   3+row.index(max(row)), 2, 3+row.index(min(row)), 3, 2])
+
     def test_extremes_in_a_box(self):
         """x= and y= name the box itself, as lon= and lat= do."""
         box = [(field('u', 0, 0, y, x), x+1, y+1) for y in range(2, 5) for x in range(4, 8)]
