@@ -30,6 +30,7 @@ enum {DFNT_UCHAR8=3, DFNT_CHAR8=4, DFNT_FLOAT32=5, DFNT_FLOAT64=6, DFNT_INT8=20,
 #define H4_MAX_NC_DIMS 5000
 #define H4_MAX_NC_NAME 256
 intn Hishdf (const char *);
+intn Hgetlibversion (uint32 *, uint32 *, uint32 *, char *);
 int32 SDstart (const char *, int32);
 intn SDend (int32);
 intn SDfileinfo (int32, int32 *, int32 *);
@@ -57,6 +58,7 @@ typedef struct gribfield {
 g2int g2_info (unsigned char *, g2int *, g2int *, g2int *, g2int *);
 g2int g2_getfld (unsigned char *, g2int, g2int, g2int, gribfield **);
 void g2_free (gribfield *);
+void gbit (unsigned char *, g2int *, g2int, g2int);
 void seekgb (FILE *, g2int, g2int, g2int *, g2int *);
 HEADER
 
@@ -80,7 +82,7 @@ check()
     fi
     # the compiler, and what comes before the name of the object; config.h and the headers above are found first
     line="$(sed -E "s/^.*(AM_V_[A-Z]+\)|;) *//; s/ -c -o $file\\.o.*//; s/ -MT [^ ]+//; s/ -M[DP]( |\$)/ /g; s/ -MF [^ ]+//" <<< "$line")"
-    if ! (cd "$build_root/src" && eval "${line%% *} -I'$test_root' ${line#* } -w -Werror=implicit-function-declaration -Werror=int-conversion \
+    if ! (cd "$build_root/src" && eval "${line%% *} -I'$test_root' ${line#* } -Werror=implicit-function-declaration -Werror=int-conversion \
           -Werror=incompatible-pointer-types -fsyntax-only '$source_root/$file.c'") > "$test_root/$file.log" 2>&1; then
       printf '%s.c does not compile %s:\n' "$file" "$name" >&2
       grep -m 5 'error' "$test_root/$file.log" >&2 || head -5 "$test_root/$file.log" >&2
