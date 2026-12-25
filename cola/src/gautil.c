@@ -567,6 +567,7 @@ char monam[5];
     dtim->yr = val;
   }
 
+  if (dtim->mo<1 || dtim->mo>12) return (ch);   /* what the caller gave for it, to see that it is missing */
   i = mosiz[dtim->mo];
   if (dtim->mo==2 && qleap(dtim->yr)) i = 29;
   if (dtim->dy > i) {

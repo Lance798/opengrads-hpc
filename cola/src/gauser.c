@@ -3934,6 +3934,10 @@ gaint rc;
   rc = gaddes(name, pfi, 1);
 #endif
 
+  if (!rc && gamapfits(pfi)) {
+    gaprnt (0,"  The data file was not opened. \n");
+    rc = 1;
+  }
   if (rc) {
     frepfi (pfi,0);
     return (rc);

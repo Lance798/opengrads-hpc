@@ -2665,6 +2665,10 @@ gaint g2off,ng2elems=2;
      for (i=0; i<len; i++) *(gru+i) = 0;
      return (0);
    }
+   if (blen>32) {
+     gaprntf (0,"GRIB I/O Error: The index file %s is damaged; run gribmap again\n",pfi->mnam);
+     return (1);
+   }
    if (bigflg) bpos = *(pindxb->bigpnt + brec*2 + 1);
    else        bpos = (off_t)(*(pindx->intpnt + irec + 1));
    dsf = *(pindx->fltpnt+irec);
@@ -2749,7 +2753,7 @@ gaint g2off,ng2elems=2;
   /* figure out which record to retrieve from index file */
   irec = (e-1)*pfi->dnum[3]*pfi->trecs + (t-1)*pfi->trecs + pvr->recoff + z - 1;
   if (pfi->g2indx->bigflg==0) irec = irec * ng2elems;
-  if (irec > pfi->g2indx->g2intnum) {
+  if (irec+(pfi->g2indx->bigflg ? 1 : ng2elems) > pfi->g2indx->g2intnum) {
     gaprntf (0,"GRIB2 I/O error: irec=%d is greater than g2intnum=%d\n",irec,pfi->g2indx->g2intnum);
     return(1);
   }

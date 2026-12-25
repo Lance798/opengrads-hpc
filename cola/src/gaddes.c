@@ -19,10 +19,10 @@
 #include <math.h>
 #include <ctype.h>
 #include <limits.h>
+#include <sys/stat.h>
 #include "grads.h"
 
 extern struct gamfcmn mfcmn;
-static char pout[1256];
 static FILE *pdfi;       /* File descriptor for pdef file */
 FILE *descr;             /* File descriptor pointer */
 
@@ -30,17 +30,6 @@ void ll2eg  (gaint, gaint, gadouble *, gadouble, gadouble, gadouble *, gadouble 
 void ll2pse (gaint, gaint, gadouble *, gadouble, gadouble, gadouble *, gadouble *);
 void ll2ops (gadouble *, gadouble , gadouble , gadouble *, gadouble *);
 
-
-/* Read a GrADS data descriptor file and fill in the information
-   into a gafile structure.  The gafile structure should be
-   allocated and must be initialized by getpfi.  If this routine
-   returns an error, release the pfi structure and allocated
-   storage via frepfi.  mflag indicates whether to read the
-   stnmap/index file; if this routine is being called to
-   preprocess the dd file then this flag should be 0. 
-   A mflag value of 2 will check if the stnmap/index file can be
-   opened, but will not read it; mflag==2 will also turn off 
-   calculation of the pdef interpolation values */
 
 /* Read the next line of a descriptor, without the blanks before it. rec gets it
    in lower case and mrec as it is; pointers into the line before are of no use
@@ -85,2366 +74,1493 @@ char *rec;
   gaprntf (0,"  --> %.1000s%s\n",rec,strlen(rec)>1000 ? " ..." : "");
 }
 
-/* The next line, as rec and mrec; not 0 at the end */
-#define NEXTREC (garecnext(&line,descr) ? 1 : (rec=line.rec, mrec=line.mrec, 0))
+/* ---- reading a descriptor ---- */
 
-gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
-  struct gavar *pvar,*pvar2,*pu,*pv;
-  struct gaens *ens;
-  struct dt tdef,tdefe,tdefi,dt1,dt2;
-  struct gaindx *pindx;
-  struct gaindxb *pindxb;
-  struct gag2indx *g2indx;
-  struct gaattr *attrib;
-  struct gachsub *pchsub;
-  gadouble *vals,sf;
-  gadouble v1,v2,ev1,ev2,temp;
-  FILE *mfile;
-  gafloat fdum;
-  off_t levs,acum,acumvz,recacm;
-  gaint pdefop1=0,pdefop2=0,havesf,haveao;
-  gaint acumstride=0, npairs, idum;
-  gaint size=0,rc,len,swpflg,cnt,flag,tim1,tim2;
-  gaint flgs[8],e,t,i,j,ii,jj,err,hdrb,trlb,mflflg,cal365;
-  gaint mcnt,maxlv;
-  size_t sz;
-  struct garec line={NULL,NULL,NULL,0,0};
-  char *rec, *mrec, *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
-  char path[4096],pdefnm[4096],var1[256],var2[256],ekwrd[6];
-  char *varname,*attrname,*attrtype;
-  char maphdr[16];
-  unsigned char vermap, urec[8];
-  static char *errs[9] = {"XDEF","YDEF","ZDEF","TDEF","UNDEF",
-			    "DSET","VARS","TITLE","DTYPE"};
+/* What the functions below return, besides 0: they have said what is wrong, and */
 
-  mfcmn.fullyear=-999; 
+#define BADLINE 1                  /* the line that it is in is to be shown */
+#define BADFILE 2                  /* there is nothing more to say */
+#define NOMEMORY 3                 /* or they have not said it: there is no memory */
 
-  /* initialize variables */
-  hdrb = 0;
-  trlb = 0;
-  pdfi = NULL;
-  mflflg = 0;		
-  mfile = NULL;
-  pfi->mfile = NULL;
-  mcnt = -1;
-  vectorpairs = NULL;
-  pair = NULL;
-  vplist = NULL;
-  varname = attrname = attrtype = NULL;
-  attrib = NULL;
-  sname = NULL;
-  cal365 = 0;
+/* The records that have to be there */
 
-  /* Try to open descriptor file */
-  descr = fopen (name, "r");
-  if (descr == NULL) {
-    /* Try adding default suffix of .ctl */
-    sz = strlen(name)+5;
-    if ((sname = (char *)galloc(sz,"sname2")) == NULL) {
-      gaprnt(0,"memory allocation error in creating date descriptor file name\n");
-      return(1);
+enum {HASX=1, HASY=2, HASZ=4, HAST=8, HASUNDEF=16, HASDSET=32, HASVARS=64};
+
+/* What there is to know while a descriptor is read, besides what goes into the
+   gafile */
+
+struct ddf {
+  struct gafile *pfi;
+  char *name;                      /* of the descriptor, for the names that begin with ^ */
+  gaint mflag;                     /* that of gaddes */
+  struct garec line;               /* the line, and the words of it */
+  struct gaargs args;
+  gaint has;
+  long head,tail;                  /* headerbytes and trailerbytes */
+  char *pairs;                     /* what vectorpairs lists */
+  gaint pdefread,pdefbytes;        /* how the file of pdef is read */
+  gaint mcnt,maxlv;                /* how many times a map of stations has, and the most levels */
+};
+
+/* Go to the next line.  Returns 0 at the end of the file. */
+
+static gaint nextline (struct ddf *d) {
+  if (garecnext(&(d->line),descr)) return (0);
+  d->args.cmd = d->args.at = d->line.rec;
+  d->args.com = d->line.mrec;
+  return (1);
+}
+
+static gaint wrong (const char *what) {
+  gaprntf (0,"Open Error:  %s\n",what);
+  return (BADLINE);
+}
+
+/* A line that is no record is a comment, or it has an attribute.  Returns 0 if
+   it was dealt with. */
+
+static gaint comment (struct ddf *d) {
+char *said=d->line.mrec;
+  if (strncmp(said,"*:attr",6) && *said!='@') return (0);
+  return (ddfattr(said,d->pfi)==-1 ? BADFILE : 0);
+}
+
+static gaint isrecord (const struct ddf *d) {
+  return (isalnum((unsigned char)*(d->line.mrec)));
+}
+
+/* The name of a file, where ^ stands for the directory of the descriptor */
+
+static void filename (struct ddf *d, char *name, size_t size) {
+char *said=argsaid(&(d->args));
+  if (*said=='^' || *said=='$' || *said=='~') fnmexp (name,size,said,d->name);
+  else getwrd (name,said,size-1);
+}
+
+/* A length in bytes.  A mistake is only warned of. */
+
+static gaint bytes (struct ddf *d, long *length, long otherwise, const char *missing, const char *invalid) {
+  if (!argnext(&(d->args))) gaprntf (1,"%s\n",missing);
+  else if (longprs(d->args.at,length)==NULL) {
+    gaprntf (1,"%s\n",invalid);
+    *length = otherwise;
+  }
+  return (0);
+}
+
+
+/* ---- the records of a descriptor ---- */
+
+static gaint ddfbyteswapped (struct ddf *d) {
+  d->pfi->bswap = 1;
+  return (0);
+}
+
+static gaint ddffileheader (struct ddf *d) {
+  return (bytes(d,&(d->pfi->fhdr),0,"Description file warning: Missing fileheader length","Fileheader record invalid"));
+}
+
+static gaint ddfcachesize (struct ddf *d) {
+  return (bytes(d,&(d->pfi->cachesize),-1,"Description file warning: Missing cachesize value","cachesize value invalid"));
+}
+
+static gaint ddfxyheader (struct ddf *d) {
+  return (bytes(d,&(d->pfi->xyhdr),0,"Description file warning: Missing xy grid header length","xy grid header length invalid"));
+}
+
+static gaint ddfxytrailer (struct ddf *d) {
+  return (bytes(d,&(d->pfi->xytrlr),0,"Description file warning: Missing xy grid trailer length","xy grid trailer length invalid"));
+}
+
+static gaint ddfheaderbytes (struct ddf *d) {
+  return (bytes(d,&(d->head),0,"headerbytes/theader record invalid","headerbytes/theader record invalid"));
+}
+
+static gaint ddftrailerbytes (struct ddf *d) {
+  return (bytes(d,&(d->tail),0,"Trailerbytes record invalid","Trailerbytes record invalid"));
+}
+
+static gaint ddftitle (struct ddf *d) {
+  if (!argnext(&(d->args))) gaprnt (1,"Description file warning: Missing title string\n");
+  else getstr (d->pfi->title,argsaid(&(d->args)),sizeof(d->pfi->title)-1);
+  return (0);
+}
+
+static gaint ddfdset (struct ddf *d) {
+  if (!argnext(&(d->args))) {
+    gaprnt (0,"Descriptor File Error:  Data file name is missing\n");
+    return (BADLINE);
+  }
+  filename (d,d->pfi->name,sizeof(d->pfi->name));
+  d->has |= HASDSET;
+  return (0);
+}
+
+/* stnmap and index */
+
+static gaint ddfmap (struct ddf *d) {
+char name[4096];
+  if (!argnext(&(d->args))) return (wrong("Station or Index Map file name is missing"));
+  filename (d,name,sizeof(name));
+  if (d->pfi->mnam) gree(d->pfi->mnam,"mnam");
+  d->pfi->mnam = (char *)galloc(strlen(name)+1,"mnam");
+  if (d->pfi->mnam==NULL) return (NOMEMORY);
+  strcpy (d->pfi->mnam,name);
+  return (0);
+}
+
+/* The name of an attribute, in the place of the one before */
+
+static gaint attribute (struct ddf *d, char **name) {
+  if (*name) gree(*name,"attribute");
+  *name = argword(&(d->args));
+  return (*name==NULL ? NOMEMORY : 0);
+}
+
+static gaint ddfunpack (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+gaint scale,offset=0;
+  if (!argnext(&(d->args))) {
+    gaprnt (1,"Descriptor File Warning: Missing attribute names in unpack record\n");
+    return (0);
+  }
+  if (attribute(d,&(pfi->scattr))) return (NOMEMORY);
+  scale = !argis(&(d->args),"null");
+  if (!argnext(&(d->args))) gaprnt (1,"Descriptor File Warning: No offset attribute name in unpack record\n");
+  else {
+    if (attribute(d,&(pfi->ofattr))) return (NOMEMORY);
+    offset = !argis(&(d->args),"null");
+  }
+  pfi->packflg = scale ? (offset ? 2 : 1) : (offset ? 3 : 0);
+  return (0);
+}
+
+static gaint ddfundef (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+gadouble near;
+  if (!argnext(&(d->args))) return (wrong("Missing undef value"));
+  if (!argisdbl(&(d->args),&(pfi->undef))) return (wrong("Invalid undef value"));
+  if (argnext(&(d->args))) {       /* the attribute that has it */
+    if (attribute(d,&(pfi->undefattr))) return (NOMEMORY);
+    pfi->undefattrflg = 1;
+    if (argnext(&(d->args))) {     /* and another one */
+      if (attribute(d,&(pfi->undefattr2))) return (NOMEMORY);
+      pfi->undefattrflg = 2;
     }
-    for(i=0;i<=strlen(name);i++) *(sname+i)=*(name+i);
-    strcat(sname,".ctl");
-    descr = fopen (sname, "r");
   }
+  near = fabs(pfi->undef/EPSILON); /* the limits are for binary and station data */
+  pfi->ulow = pfi->undef-near;
+  pfi->uhi = pfi->undef+near;
+  d->has |= HASUNDEF;
+  return (0);
+}
 
-  /* If still can't open descriptor file, give up */
-  if (descr == NULL) {
-    gaprnt (0,"Open Error:  Can't open description file\n");
-    if (sname) gree(sname,"f172");
-    return(1);
+static gaint ddftoff (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+  if (!argnext(&(d->args))) return (wrong("Missing toff value"));
+  if (!argisint(&(d->args),&(pfi->tlpst)) || pfi->tlpst<0) return (wrong("Invalid toff value"));
+  if ((d->has & HAST) && pfi->tlpst>=pfi->dnum[3]) return (wrong("Invalid toff value"));
+  pfi->tlpflg = 1;
+  return (0);
+}
+
+static gaint ddfvectorpairs (struct ddf *d) {
+  if (!argnext(&(d->args))) gaprnt (1,"Description file warning: No vector pairs listed\n");
+  else {
+    if (d->pairs) gree(d->pairs,"argtext");
+    d->pairs = argtext(&(d->args),"",0);
+    if (d->pairs==NULL) return (NOMEMORY);
   }
+  return (0);
+}
 
-  /* Copy descriptor file name into gafile structure */
-  if (sname != NULL) {
-    getwrd (pfi->dnam,sname,sizeof(pfi->dnam)-1);
-    gree(sname,"f173");
-  } else {
-    getwrd (pfi->dnam,name,sizeof(pfi->dnam)-1);
+/* format is an old name for it */
+
+static gaint ddfoptions (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+  if (!argnext(a)) {
+    gaprnt (1,"Description file warning: Missing options keyword\n");
+    return (0);
   }
-
-  /* initialize error flags */
-  for (i=0;i<8;i++) flgs[i] = 1;
-
-  /* Parse the data descriptor file */
-  while (!NEXTREC) {
-
-    if (!isalnum(mrec[0])) {
-      /* check if comment contains attribute metadata */
-      if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
-      	if ((ddfattr(mrec,pfi)) == -1) goto retrn;
-      }
-
-    } else if (cmpwrd("byteswapped",rec)) {
-      pfi->bswap = 1;
-
-    } else if (cmpwrd("fileheader",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing fileheader length\n");
-      } else {
-        ch = longprs(ch,&(pfi->fhdr));
-        if (ch==NULL) {
-          gaprnt (1,"Fileheader record invalid\n");
-          pfi->fhdr = 0;
-        }
-      }
-
-    } else if (cmpwrd("cachesize",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing cachesize value\n");
-      } else {
-        ch = longprs(ch,&(pfi->cachesize));
-        if (ch==NULL) {
-	  gaprnt (1,"cachesize value invalid\n");
-	  pfi->cachesize = -1;
-        } 
-      }
-
-    } else if (cmpwrd("xyheader",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing xy grid header length\n");
-      } else {
-        ch = longprs(ch,&(pfi->xyhdr));
-        if (ch==NULL) {
-	  gaprnt (1,"xy grid header length invalid\n");
-	  pfi->xyhdr = 0;
-        } else {
-	  pfi->xyhdr = pfi->xyhdr/4;
-	}
-      }
-
-    } else if (cmpwrd("xytrailer",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing xy grid trailer length\n");
-      } else {
-        ch = longprs(ch,&(pfi->xytrlr));
-        if (ch==NULL) {
-	  gaprnt (1,"xy grid trailer length invalid\n");
-	  pfi->xytrlr = 0;
-        } else {
-	  pfi->xytrlr = pfi->xytrlr/4;
-	}
-      }
-
-    } else if (cmpwrd("unpack",rec)) {
-      if ( (ch=nxtwrd(mrec))==NULL ) {
-        gaprnt (1,"Descriptor File Warning: Missing attribute names in unpack record\n");
-      } else {
-	havesf = 0; 
-	haveao = 0;
-	/* get the scale factor attribute name */
-	len = 0;
-	while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
-	sz = len+3;
-	if ((pfi->scattr = (char *)galloc(sz,"scattr")) == NULL) goto err8;
-	for (i=0; i<len; i++) *(pfi->scattr+i) = *(ch+i);
-	*(pfi->scattr+len) = '\0';
-	havesf = 1;
-	if (!strncmp(pfi->scattr, "NULL", 4) || !strncmp(pfi->scattr, "null", 4)) havesf = 0;
-
-	/* get the offset attribute name */
-	if ( (ch=nxtwrd(ch)) == NULL ) {
-	  gaprnt (1,"Descriptor File Warning: No offset attribute name in unpack record\n");
-	} else {
-	  len = 0;
-	  while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
-	  sz = len+3;
-	  if ((pfi->ofattr = (char *)galloc(sz,"ofattr")) == NULL) goto err8;
-	  for (i=0; i<len; i++) *(pfi->ofattr+i) = *(ch+i);
-	  *(pfi->ofattr+len) = '\0';
-	  haveao = 1;
-	  if (!strncmp(pfi->ofattr, "NULL", 4) || !strncmp(pfi->ofattr, "null", 4)) haveao = 0;
-	}
-
-	/* set the packflg */
-	if (havesf) {
-	  pfi->packflg = haveao == 1 ? 2 : 1 ;
-	} else {
-	  pfi->packflg = haveao == 1 ? 3 : 0 ;
-	}
-      }
-
-    } else if (cmpwrd("format",rec) || cmpwrd("options",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing options keyword\n");
-      } else {
-        while (ch!=NULL) {
-          if (cmpwrd("sequential",ch)) pfi->seqflg = 1;
-          else if (cmpwrd("yrev",ch)) pfi->yrflg = 1;
-          else if (cmpwrd("zrev",ch)) pfi->zrflg = 1;
-          else if (cmpwrd("template",ch)) pfi->tmplat = 1;
-          else if (cmpwrd("byteswapped",ch)) pfi->bswap = 1;
+  do {
+    if (argis(a,"sequential")) pfi->seqflg = 1;
+    else if (argis(a,"yrev")) pfi->yrflg = 1;
+    else if (argis(a,"zrev")) pfi->zrflg = 1;
+    else if (argis(a,"template")) pfi->tmplat = 1;
+    else if (argis(a,"byteswapped")) pfi->bswap = 1;
 #if GRIB2
-          else if (cmpwrd("pascals",ch)) pfi->pa2mb = 1;
+    else if (argis(a,"pascals")) pfi->pa2mb = 1;
 #endif
-          else if (cmpwrd("365_day_calendar",ch)) {
-	    pfi->calendar=1;
-	    cal365=1;
-	  }
-          else if (cmpwrd("big_endian",ch)) {
-	    if (!BYTEORDER) pfi->bswap = 1;
-          }
-          else if (cmpwrd("little_endian",ch)) {
-            if (BYTEORDER) pfi->bswap = 1;
-          }
-	  else {
-	    gaprnt (0,"Open Error:  Data file type invalid\n");
-	    goto err9;
-          }
-          ch = nxtwrd(ch);
-        }
-      }
+    else if (argis(a,"365_day_calendar")) pfi->calendar = 1;
+    else if (argis(a,"big_endian")) { if (!BYTEORDER) pfi->bswap = 1; }
+    else if (argis(a,"little_endian")) { if (BYTEORDER) pfi->bswap = 1; }
+    else return (wrong("Data file type invalid"));
+  } while (argnext(a));
+  return (0);
+}
 
-    } else if (cmpwrd("trailerbytes",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Trailerbytes record invalid\n");
-      } else {
-        ch = intprs(ch,&trlb);
-        if (ch==NULL) {
-          gaprnt (1,"Trailerbytes record invalid\n");
-          trlb = 0;
-        } else {
-          trlb = trlb/4;
-        }
-      }
+/* What %ch in the name of a template stands for: from this time to that one a text, and so on */
 
-    } else if (cmpwrd("headerbytes",rec)|| cmpwrd("theader",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"headerbytes/theader record invalid\n");
-      } else {
-        ch = intprs(ch,&hdrb);
-        if (ch==NULL) {
-          gaprnt (1,"headerbytes/theader record invalid\n");
-          hdrb = 0;
-        } else {
-          hdrb = hdrb/4;
-        }
-      }
+static gaint ddfchsub (struct ddf *d) {
+struct gaargs *a=&(d->args);
+struct gachsub **last,*sub;
+gaint from,to,ok=1;
 
-    /* Handle the chsub records.  time1, time2, then a string,  multiple times */
-    } else if (cmpwrd("chsub",rec)) {
-      /* point to first block in chain */
-      pchsub = pfi->pchsub1;    
-      if (pchsub!=NULL) {
-        while (pchsub->forw!=NULL) {
-          pchsub = pchsub->forw;       /* advance to end of chain */
-        }
-      }
-      flag = 0;
-      ch = mrec;
-      while (1) {
-        if ( (ch=nxtwrd(ch)) == NULL ) break;
-        flag = 1;
-        if ( (ch = intprs(ch,&tim1)) == NULL) break;
-        if ( (ch=nxtwrd(ch)) == NULL ) break;
-        if (*ch=='*' && (*(ch+1)==' '||*(ch+1)=='\t')) tim2 = -99;
-        else if ( (ch = intprs(ch,&tim2)) == NULL) break;
-        if ( (ch=nxtwrd(ch)) == NULL ) break;
-        flag = 0;
-        if (pchsub) {   /* chain exists */
-	  sz = sizeof(struct gachsub);
-          pchsub->forw = (struct gachsub *)galloc(sz,"chsubnew");
-          if (pchsub->forw==NULL) {
-	    gaprnt(0,"Open Error: memory allocation failed for pchsub\n");
-	    goto err8; 
-	  }
-          pchsub = pchsub->forw;
-	  pchsub->forw = NULL;
-        } else {        /* start a new chain */
-	  sz = sizeof(struct gachsub);
-          pfi->pchsub1 = (struct gachsub *)galloc(sz,"chsub1");
-          if (pfi->pchsub1==NULL)  {
-	    gaprnt(0,"Open Error: memory allocation failed for pchsub1\n");
-	    goto err8; 
-	  }
-          pchsub = pfi->pchsub1;
-	  pchsub->forw = NULL;
-        }
-        len = wrdlen(ch);
-	sz = len+1;
-        if ((pchsub->ch = (char *)galloc(sz,"chsubstr")) == NULL) goto err8;
-        getwrd(pchsub->ch,ch,len);
-        pchsub->t1 = tim1;
-        pchsub->t2 = tim2;
-      }
-      if (flag) {
-        gaprnt (1,"Description file warning: Invalid chsub record; Ignored\n");
-      }
+  for (last=&(d->pfi->pchsub1); *last; last=&((*last)->forw));
+  while (argnext(a)) {
+    ok = argisint(a,&from) && argnext(a);
+    if (ok && argis(a,"*")) to = -99;                  /* to the end */
+    else ok = ok && argisint(a,&to);
+    if (!ok || !(ok=argnext(a))) break;
+    sub = (struct gachsub *)galloc(sizeof(struct gachsub),"chsub");
+    if (sub==NULL) return (NOMEMORY);
+    sub->forw = NULL;
+    sub->t1 = from;
+    sub->t2 = to;
+    sub->ch = argword(a);
+    *last = sub;
+    last = &(sub->forw);
+    if (sub->ch==NULL) return (NOMEMORY);
+  }
+  if (!ok) gaprnt (1,"Description file warning: Invalid chsub record; Ignored\n");
+  return (0);
+}
 
-    } else if (cmpwrd("dtype",rec)) {
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing data type\n");
-        gaprnt (1,"   Assuming data file type is grid\n");
-        continue;
-      }
-      if (cmpwrd("station",ch)) {
-        pfi->idxflg = 1;
-        pfi->type = 2;
-        flgs[0] = 0;
-        flgs[1] = 0;
-        flgs[2] = 0;
 
-      } else if (cmpwrd("bufr",ch)) {
-	pfi->idxflg = 0;  /* bufr data is not indexed */
-	pfi->type = 2;    /* station data type */
-	mflag = 0;        /* don't try to read a stnmap file */
-	pfi->bufrflg = 1; 
-        flgs[0] = 0;
-        flgs[1] = 0;
-        flgs[2] = 0;
-	/* allocate memory for the bufrinfo structure and the two bufrtimeinfo structures */
-	sz = sizeof(struct bufrinfo);
-	if ((pfi->bufrinfo = (struct bufrinfo *)galloc(sz,"bufrinfo")) == NULL) goto err8;
-	/* initialize with bad values */
-	for (j=0;j<2;j++) {
-	  pfi->bufrinfo->lonxy[j] = pfi->bufrinfo->latxy[j] = -999;;
-	  pfi->bufrinfo->levxy[j] = pfi->bufrinfo->stidxy[j] = -999;;
-	  pfi->bufrinfo->base.yrxy[j] = pfi->bufrinfo->base.moxy[j] = -999;;
-	  pfi->bufrinfo->base.dyxy[j] = pfi->bufrinfo->base.hrxy[j] = -999;;
-	  pfi->bufrinfo->base.mnxy[j] = pfi->bufrinfo->offset.yrxy[j] = -999;;
-	  pfi->bufrinfo->offset.moxy[j] = pfi->bufrinfo->offset.dyxy[j] = -999;;
-	  pfi->bufrinfo->offset.hrxy[j] = pfi->bufrinfo->offset.mnxy[j] = -999;;
-	}
-      } else if (cmpwrd("grib",ch)) {
-        pfi->idxflg = 1;
-        if ( (ch=nxtwrd(ch))!=NULL ) {
-          if ( intprs(ch,&(pfi->grbgrd))==NULL) {
-            gaprnt (1,"Description file warning: Invalid GRIB option\n");
-            pfi->grbgrd = -999;
-          }
-        }
-      }
+/* ---- what kind of file it is ---- */
+
+static gaint ddfdtype (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+size_t i;
+
+  if (!argnext(a)) {
+    gaprnt (1,"Description file warning: Missing data type\n");
+    gaprnt (1,"   Assuming data file type is grid\n");
+    return (0);
+  }
+  if (argis(a,"station") || argis(a,"bufr")) {
+    pfi->type = 2;
+    d->has |= HASX|HASY|HASZ;
+    if (argis(a,"station")) {
+      pfi->idxflg = 1;
+      return (0);
+    }
+    pfi->bufrflg = 1;
+    pfi->idxflg = 0;
+    d->mflag = 0;                  /* there is no map of the stations */
+    if (pfi->bufrinfo==NULL) pfi->bufrinfo = (struct bufrinfo *)galloc(sizeof(struct bufrinfo),"bufrinfo");
+    if (pfi->bufrinfo==NULL) return (NOMEMORY);
+    for (i=0; i<sizeof(struct bufrinfo)/sizeof(gaint); i++) ((gaint *)pfi->bufrinfo)[i] = -999;
+    return (0);
+  }
+  if (argis(a,"grib")) {
+    pfi->idxflg = 1;
+    if (argnext(a) && !argisint(a,&(pfi->grbgrd))) {
+      gaprnt (1,"Description file warning: Invalid GRIB option\n");
+      pfi->grbgrd = -999;
+    }
+    return (0);
+  }
 #if GRIB2
-      else if (cmpwrd("grib2",ch)) pfi->idxflg = 2;
+  if (argis(a,"grib2")) { pfi->idxflg = 2; return (0); }
 #endif
+  if (argis(a,"bp5") || argis(a,"adios2")) {
 #if USEADIOS2==1
-      else if (cmpwrd("bp5",ch) || cmpwrd("adios2",ch)) pfi->adios2flg = 1;
+    pfi->adios2flg = 1;
+    return (0);
 #else
-      else if (cmpwrd("bp5",ch) || cmpwrd("adios2",ch)) {
-        gaprnt (0,"Open Error: This build does not include ADIOS2 BP5 support\n");
-        goto err9;
-      }
+    gaprnt (0,"Open Error: This build does not include ADIOS2 BP5 support\n");
+    return (BADLINE);
 #endif
+  }
 #if USENETCDF
-      else if (cmpwrd("netcdf",ch)) pfi->ncflg = 1;
+  if (argis(a,"netcdf")) { pfi->ncflg = 1; return (0); }
 #endif
 #if USEHDF
-      else if (cmpwrd("hdfsds",ch) || cmpwrd("hdf4",ch)) pfi->ncflg = 2;
+  if (argis(a,"hdfsds") || argis(a,"hdf4")) { pfi->ncflg = 2; return (0); }
 #endif
 #if USEHDF5
-      else if (cmpwrd("hdf5_grid",ch)) pfi->ncflg = 3;
+  if (argis(a,"hdf5_grid")) { pfi->ncflg = 3; return (0); }
 #endif
-      else {
-        gaprnt (0,"Open Error:  Data file type invalid\n");
-        goto err9;
-      }
+  return (wrong("Data file type invalid"));
+}
 
-    } else if (cmpwrd("xvar",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pair for XVAR entry\n");
-      } else {
-        j = 0;
-        while (1) {
- 	  if ( (ch=intprs(ch,&(pfi->bufrinfo->lonxy[j])))==NULL ) goto err6a;
-          while (*ch==' ') ch++;
-          if (*ch!=',') break;
-          ch++;
-          while (*ch==' ') ch++;
-          j++;
-          if (j>1) goto err6a;
-        }
-	if (pfi->bufrinfo->lonxy[0]==-999 || pfi->bufrinfo->lonxy[1]==-999) goto err6a;
-      }
-  
-    } else if (cmpwrd("yvar",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pair for YVAR entry\n");
-      } else {
-        j = 0;
-        while (1) {
- 	  if ( (ch=intprs(ch,&(pfi->bufrinfo->latxy[j])))==NULL ) goto err6a;
-          while (*ch==' ') ch++;
-          if (*ch!=',') break;
-          ch++;
-          while (*ch==' ') ch++;
-          j++;
-          if (j>1) goto err6a;
-        }
-	if (pfi->bufrinfo->latxy[0]==-999 || pfi->bufrinfo->latxy[1]==-999) goto err6a;
-      }
-  
-    } else if (cmpwrd("zvar",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pair for ZVAR entry\n");
-      } else {
-        j = 0;
-        while (1) {
- 	  if ( (ch=intprs(ch,&(pfi->bufrinfo->levxy[j])))==NULL ) goto err6a;
-          while (*ch==' ') ch++;
-          if (*ch!=',') break;
-          ch++;
-          while (*ch==' ') ch++;
-          j++;
-          if (j>1) goto err6a;
-        }
-	if (pfi->bufrinfo->levxy[0]==-999 || pfi->bufrinfo->levxy[1]==-999) goto err6a;
-      }
-  
-    } else if (cmpwrd("tvar",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pairs for TVAR entry\n");
-      } else {
-	while (nxtwrd(ch)!=NULL) {
-	  if (cmpwrd("yr",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR yr entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.yrxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.yrxy[0]==-999 || pfi->bufrinfo->base.yrxy[1]==-999) goto err6a;
-	    }
+/* Where BUFR has the coordinates of its reports: a pair of numbers, x,y */
 
-	  } else if (cmpwrd("mo",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR mo entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.moxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.moxy[0]==-999 || pfi->bufrinfo->base.moxy[1]==-999) goto err6a;
-	    }
-	  } else if (cmpwrd("dy",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR dy entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.dyxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.dyxy[0]==-999 || pfi->bufrinfo->base.dyxy[1]==-999) goto err6a;
-	    }
-	  } else if (cmpwrd("hr",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR hr entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.hrxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.hrxy[0]==-999 || pfi->bufrinfo->base.hrxy[1]==-999) goto err6a;
-	    }
-	  } else if (cmpwrd("mn",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR mn entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.mnxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.mnxy[0]==-999 || pfi->bufrinfo->base.mnxy[1]==-999) goto err6a;
-	    }
-	  } else if (cmpwrd("sc",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TVAR sc entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->base.scxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->base.scxy[0]==-999 || pfi->bufrinfo->base.scxy[1]==-999) goto err6a;
-	    }
-	  } else {
-	    goto err6a;
-	  }
-	} /* end of while loop */
-      }
-
-    } else if (cmpwrd("toffvar",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pairs for TOFFVAR entry\n");
-      } else {
-	while (nxtwrd(ch)!=NULL) {
-	  if (cmpwrd("yr",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR yr entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.yrxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.yrxy[0]==-999 || pfi->bufrinfo->offset.yrxy[1]==-999) 
-		goto err6a;
-	    }
-
-	  } else if (cmpwrd("mo",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR mo entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.moxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.moxy[0]==-999 || pfi->bufrinfo->offset.moxy[1]==-999) 
-		goto err6a;
-	    }
-	  } else if (cmpwrd("dy",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR dy entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.dyxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.dyxy[0]==-999 || pfi->bufrinfo->offset.dyxy[1]==-999) 
-		goto err6a;
-	    }
-	  } else if (cmpwrd("hr",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR hr entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.hrxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.hrxy[0]==-999 || pfi->bufrinfo->offset.hrxy[1]==-999) 
-		goto err6a;
-	    }
-	  } else if (cmpwrd("mn",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR mn entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.mnxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.mnxy[0]==-999 || pfi->bufrinfo->offset.mnxy[1]==-999) 
-		goto err6a;
-	    }
-	  } else if (cmpwrd("sc",ch)) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      gaprnt (1,"Description file warning: Missing x,y pair for TOFFVAR sc entry\n");
-	    } else {
-	      j = 0;
-	      while (1) {
-		if ( (ch=intprs(ch,&(pfi->bufrinfo->offset.scxy[j])))==NULL ) goto err6a;
-		while (*ch==' ') ch++;
-		if (*ch!=',') break;
-		ch++;
-		while (*ch==' ') ch++;
-		j++;
-		if (j>1) goto err6a;
-	      }
-	      if (pfi->bufrinfo->offset.scxy[0]==-999 || pfi->bufrinfo->offset.scxy[1]==-999) 
-		goto err6a;
-	    }
-	  } else {
-	    goto err6a;
-	  }
-	} /* end of while loop */
-      }
-
-    } else if (cmpwrd("stid",rec)) {
-      if (pfi->bufrinfo==NULL) {
-        gaprnt (0,"Open Error:  a DTYPE BUFR entry must come first\n");
-        goto err9;
-      }
-      if ( (ch=nxtwrd(rec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing x,y pair for STID entry\n");
-      } else {
-        j = 0;
-        while (1) {
- 	  if ( (ch=intprs(ch,&(pfi->bufrinfo->stidxy[j])))==NULL ) goto err6a;
-          while (*ch==' ') ch++;
-          if (*ch!=',') break;
-          ch++;
-          while (*ch==' ') ch++;
-          j++;
-          if (j>1) goto err6a;
-        }
-	if (pfi->bufrinfo->stidxy[0]==-999 || pfi->bufrinfo->stidxy[1]==-999) goto err6a;
-      }
-
-    } else if (cmpwrd("title",rec)) {
-      if ( (ch=nxtwrd(mrec))==NULL ) {
-        gaprnt (1,"Description file warning: Missing title string\n");
-      } else {
-        getstr (pfi->title,ch,511);
-        flgs[7] = 0;
-      }
-
-    } else if (cmpwrd("dset",rec)) {
-      ch = nxtwrd(mrec);
-      if (ch==NULL) {
-        gaprnt (0,"Descriptor File Error:  Data file name is missing\n");
-        goto err9;
-      }
-      if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (pfi->name,sizeof(pfi->name),ch,name);
-      } else {
-        getwrd (pfi->name,ch,sizeof(pfi->name)-1);
-      }
-      flgs[5] = 0;
-
-    } else if (cmpwrd("stnmap",rec) || cmpwrd("index",rec)) {
-      ch = nxtwrd(mrec);
-      if (ch==NULL) {
-        gaprnt (0,"Open Error:  Station or Index Map file name is missing\n");
-        goto err9;
-      }
-      if (*ch=='^' || *ch=='$' || *ch=='~') {
-        fnmexp (path,sizeof(path),ch,name);
-      } else {
-        getwrd (path,ch,sizeof(path)-1);
-      }
-      len = 0;
-      while (*(path+len)) len++;
-      sz = len+3;
-      if ((pfi->mnam = (char *)galloc(sz,"mnam")) == NULL) goto err8; 
-      strcpy (pfi->mnam,path);
-
-    } else if (cmpwrd("toff",rec)) {
-      ch = nxtwrd(rec);
-      if (ch==NULL) {
-        gaprnt (0,"Open Error:  Missing toff value\n");
-        goto err9;
-      }
-      pos = intprs(ch,&(pfi->tlpst));
-      if (pos==NULL || pfi->tlpst>=pfi->dnum[3]) {
-        gaprnt (0,"Open Error:  Invalid toff value\n");
-        goto err9;
-      }
-      pfi->tlpflg = 1;
-
-    }  else if (cmpwrd("undef",rec)) {
-      ch = nxtwrd(mrec);
-      if (ch==NULL) {
-        gaprnt (0,"Open Error:  Missing undef value\n");
-        goto err9;
-      }
-      
-      pos = getdbl(ch,&(pfi->undef));
-      if (pos==NULL) {
-        gaprnt (0,"Open Error:  Invalid undef value\n");
-        goto err9;
-      } 
-
-      /* Get the undef attribute name, if it's there */
-      if ( (ch=nxtwrd(ch))!=NULL ) {
-	len = 0;
-	while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
-	sz = len+3;
-	if ((pfi->undefattr = (char *)galloc(sz,"undefattr3")) == NULL) goto err8;
-	for (i=0; i<len; i++) *(pfi->undefattr+i) = *(ch+i);
-	*(pfi->undefattr+len) = '\0';
-	/* Set the undef attribute flag */
-	pfi->undefattrflg = 1;
-
-        /* Get the secondry undef attribute name, if it's there */
-        if ( (ch=nxtwrd(ch))!=NULL ) {
-  	  len = 0;
-	  while (*(ch+len)!='\0' && *(ch+len)!=' ' && *(ch+len)!='\n' && *(ch+len)!='\t') len++;
-	  sz = len+3;
-	  if ((pfi->undefattr2 = (char *)galloc(sz,"undefattr4")) == NULL) goto err8;
-	  for (i=0; i<len; i++) *(pfi->undefattr2+i) = *(ch+i);
- 	  *(pfi->undefattr2+len) = '\0';
-	  /* uptick the undef attribute flag */
-	  pfi->undefattrflg = 2;
-	}
-      }
-      /* these ulow/uhi values are used for binary/station data I/O */
-      pfi->ulow = fabs(pfi->undef/EPSILON);
-      pfi->uhi  = pfi->undef + pfi->ulow;
-      pfi->ulow = pfi->undef - pfi->ulow;
-      flgs[4] = 0;
-
-    } else if (cmpwrd("pdef",rec)) {
-      if ((ch = nxtwrd(rec)) == NULL) goto errm;
-      /* parse the i and j dimensions of the pre-projected grid */
-      if ((pos = intprs(ch,&(pfi->ppisiz)))==NULL) goto errm;
-      if ((ch = nxtwrd(ch)) == NULL) goto errm;
-      if ((pos = intprs(ch,&(pfi->ppjsiz)))==NULL) goto errm;
-      if ((ch = nxtwrd(ch)) == NULL) goto errm;
-
-      /* set the pre-projected grid type and wind rotation flags */
-      if (cmpwrd("nps",ch))         {pfi->ppflag=1; pfi->ppwrot=1; cnt=4;}
-      else if (cmpwrd("sps",ch))    {pfi->ppflag=2; pfi->ppwrot=1; cnt=4;}
-      else if (cmpwrd("lcc",ch))    {pfi->ppflag=3; pfi->ppwrot=0; cnt=9;}
-      else if (cmpwrd("lccr",ch))   {pfi->ppflag=3; pfi->ppwrot=1; cnt=9;}
-      else if (cmpwrd("eta.u",ch))  {pfi->ppflag=4; pfi->ppwrot=1; cnt=4;}
-      else if (cmpwrd("pse",ch))    {pfi->ppflag=5; pfi->ppwrot=0; cnt=7;}
-      else if (cmpwrd("ops",ch))    {pfi->ppflag=6; pfi->ppwrot=0; cnt=8;}
-      else if (cmpwrd("bilin",ch))  {pfi->ppflag=7; pfi->ppwrot=1; cnt=0;}
-      else if (cmpwrd("file",ch))   {pfi->ppflag=8; pfi->ppwrot=1; cnt=1; pfi->pdefgnrl=0;}
-      else if (cmpwrd("general",ch)){pfi->ppflag=8; pfi->ppwrot=1; cnt=1; pfi->pdefgnrl=1;}
-      else if (cmpwrd("rotll",ch))  {pfi->ppflag=9; pfi->ppwrot=0; cnt=6;}
-      else if (cmpwrd("rotllr",ch)) {pfi->ppflag=9; pfi->ppwrot=1; cnt=6;}
-      else goto errm;
-      /* parse the pre-projected grid parameters */
-      for (i=0; i<cnt; i++) {
-        if ( (ch = nxtwrd(ch)) == NULL) goto errm;
-        if ( (pos = getdbl(ch,&(pfi->ppvals[i])))==NULL) goto errm;
-      }
-      /* check "num" argument to pdef file/general option */
-      if (pfi->ppflag==8) {
-        i = (gaint)(pfi->ppvals[0]+0.1);
-        if (i<1 || i>9) goto errm;
-      }
-      /* parse file type, byte order, and name for pdef 'bilin' and 'file' and 'general' */
-      if (pfi->ppflag==7 || pfi->ppflag==8) {
-        if ( (ch = nxtwrd(ch)) == NULL) goto errm;
-        if (cmpwrd("stream",ch))             pdefop1 = 1;
-        else if (cmpwrd("sequential",ch))    pdefop1 = 2;
-        else goto errm;
-
-        if ( (ch = nxtwrd(ch)) == NULL) goto errm;
-        if (cmpwrd("binary",ch))             pdefop2 = 1;
-        else if (cmpwrd("binary-big",ch))    pdefop2 = 2;
-        else if (cmpwrd("binary-little",ch)) pdefop2 = 3;
-        else if (cmpwrd("packed",ch))        pdefop2 = 4;
-        else goto errm;
-
-        if ( (ch = nxtwrd(ch)) == NULL) goto errm;
-	ch = mrec + (ch-rec);
-        if (*ch=='^' || *ch=='$' || *ch=='~') {
-          fnmexp (pdefnm,sizeof(pdefnm),ch,name);
-        } else {
-          getwrd (pdefnm,ch,sizeof(pdefnm)-1);
-        }
-	/* open the pdef file */
-        pdfi = fopen(pdefnm,"rb");
-        if (pdfi==NULL) {
-          gaprntf (0,"  Error opening pdef file:  %s\n",pdefnm);
-          goto errm;
-        }
-      }
-
-    }  else if (cmpwrd("vectorpairs",rec)) {
-      if ( (ch=nxtwrd(mrec))==NULL ) {
-        gaprnt (1,"Description file warning: No vector pairs listed\n");
-      } else {
-	sz = strlen(ch)+1;
-	if ((vectorpairs = (char *)galloc(sz,"vecpairs")) == NULL) goto err8;
-        getstr(vectorpairs,ch,strlen(ch)+1);
-      }
-	
-    }  else if (cmpwrd("xdef",rec)) {
-
-      if (pfi->type == 2) continue;
-      if ( (ch = nxtwrd(rec)) == NULL) goto err1;
-      if ( (pos = intprs(ch,&(pfi->dnum[0])))==NULL) goto err1;
-      if (pfi->dnum[0]<1) {
-	gaprntf (1,"Warning: Invalid XDEF syntax in %s -- Changing size of X axis from %d to 1 \n",
-		pfi->dnam,pfi->dnum[0]);
-	pfi->dnum[0] = 1;
-      }
-      if (*pos!=' ') goto err1;
-      if ( (ch = nxtwrd(ch))==NULL) goto err2;
-      if (cmpwrd("linear",ch)) {
-        rc = deflin(ch, pfi, 0, 0);
-        if (rc==-1) goto err8; 
-        if (rc) goto err9;
-        v2 = *(pfi->grvals[0]);
-        v1 = *(pfi->grvals[0]+1) + v2;
-        temp = v1+((gadouble)(pfi->dnum[0]))*v2;
-        temp=temp-360.0;
-        if (fabs(temp-v1)<0.01) pfi->wrap = 1;
-      }
-      else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, &line, pfi, 0);
-        if (rc==-1)  goto err8; 
-        if (rc) goto err9;
-      } else goto err2;
-      flgs[0] = 0;
-
-    } else if (cmpwrd("ydef",rec)) {
-      if (pfi->type == 2) continue;
-      if ( (ch = nxtwrd(rec)) == NULL) goto err1;
-      if ( (pos = intprs(ch,&(pfi->dnum[1])))==NULL) goto err1;
-      if (pfi->dnum[1]<1) {
-	gaprntf (1,"Warning: Invalid YDEF syntax in %s -- Changing size of Y axis from %d to 1 \n",
-		pfi->dnam,pfi->dnum[1]);
-	pfi->dnum[1] = 1;
-      }
-      if (*pos!=' ') goto err1;
-      if ( (ch = nxtwrd(ch))==NULL) goto err2;
-      if (cmpwrd("linear",ch)) {
-        rc = deflin(ch, pfi, 1, 0);
-        if (rc==-1) goto err8; 
-        if (rc) goto err9;
-      } else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, &line, pfi, 1);
-        if (rc==-1) goto err8;
-        if (rc) goto err9;
-      } else if (cmpwrd("gausr40",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gagaus(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else if (cmpwrd("mom32",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gamo32(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else if (cmpwrd("gaust62",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gagst62(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else if (cmpwrd("gausr30",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gags30(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else if (cmpwrd("gausr20",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gags20(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else if (cmpwrd("gausr15",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3;
-        if ( (pos = intprs(ch,&i))==NULL) goto err3;
-        pfi->grvals[1] = gags15(i,pfi->dnum[1]);
-        if (pfi->grvals[1]==NULL) goto err9;
-        pfi->abvals[1] = pfi->grvals[1];
-        pfi->ab2gr[1] = lev2gr;
-        pfi->gr2ab[1] = gr2lev;
-        pfi->linear[1] = 0;
-      } else goto err2;
-      flgs[1] = 0;
-
-    } else if (cmpwrd("zdef",rec)) {
-      if (pfi->type == 2) continue;
-      if ( (ch = nxtwrd(rec)) == NULL) goto err1;
-      if ( (pos = intprs(ch,&(pfi->dnum[2])))==NULL) goto err1;
-      if (pfi->dnum[2]<1) {
-	gaprntf (1,"Warning: Invalid ZDEF syntax in %s -- Changing size of Z axis from %d to 1 \n",
-		pfi->dnam,pfi->dnum[2]);
-	pfi->dnum[2] = 1;
-      }
-      if (*pos!=' ') goto err1;
-      if ( (ch = nxtwrd(ch))==NULL) goto err2;
-      if (cmpwrd("linear",ch)) {
-        rc = deflin(ch, pfi, 2, 0);
-        if (rc==-1) goto err8; 
-        if (rc) goto err9;
-      }
-      else if (cmpwrd("levels",ch)) {
-        rc = deflev (ch, &line, pfi, 2);
-        if (rc==-1) goto err8; 
-        if (rc) goto err9;
-      } else goto err2;
-      flgs[2] = 0;
-
-    } else if (cmpwrd("tdef",rec)) {
-      if ( (ch = nxtwrd(rec)) == NULL) goto err1;
-      if ( (pos = intprs(ch,&(pfi->dnum[3])))==NULL) goto err1;
-      if (pfi->dnum[3]<1) {
-	gaprntf (1,"Warning: Invalid TDEF syntax in %s -- Changing size of T axis from %d to 1 \n",
-		pfi->dnam,pfi->dnum[3]);
-	pfi->dnum[3] = 1;
-      }
-      if (*pos!=' ') goto err1;
-      if ( (ch = nxtwrd(ch))==NULL) goto err2;
-      if (cmpwrd("linear",ch)) {
-        if ( (ch = nxtwrd(ch))==NULL) goto err3a_tdef;
-        tdef.yr = -1000;
-        tdef.mo = -1000;
-        tdef.dy = -1000;
-        if ( (pos = adtprs(ch,&tdef,&dt1))==NULL) goto err3b_tdef;
-        if (*pos!=' ' || dt1.yr == -1000 || dt1.mo == -1000.0 || dt1.dy == -1000) goto err3c_tdef;
-        if ( (ch = nxtwrd(ch))==NULL) goto err4a_tdef;
-        if ( (pos = rdtprs(ch,&dt2))==NULL) goto err4b_tdef;
-        v1 = (dt2.yr * 12) + dt2.mo;
-        v2 = (dt2.dy * 1440) + (dt2.hr * 60) + dt2.mn;
-	/* check if 0 dt */
-	if ( (v1 == 0) && (v2 == 0) ) goto err4c_tdef;  
-	sz = sizeof(gadouble)*8;
-        if ((vals = (gadouble *)galloc(sz,"tvals5")) == NULL) goto err8; 
-        *(vals) = dt1.yr;
-        *(vals+1) = dt1.mo;
-        *(vals+2) = dt1.dy;
-        *(vals+3) = dt1.hr;
-        *(vals+4) = dt1.mn;
-        *(vals+5) = v1;
-        *(vals+6) = v2;
-        *(vals+7) = -999.9;
-        pfi->grvals[3] = vals;
-        pfi->abvals[3] = vals;
-        pfi->linear[3] = 1;
-      } else goto err2;
-      flgs[3] = 0;
-
-    } else if (cmpwrd("edef",rec)) {
-      /* use mixed case version of record so ensemble names can have upper case letters */
-      if ((ch = nxtwrd(mrec)) == NULL) goto err1;
-      if ((pos = intprs(ch,&(pfi->dnum[4])))==NULL) goto err1;
-      if (pfi->dnum[4]<1) {
-	gaprntf (1,"Warning: Invalid EDEF syntax in %s -- Changing size of E axis from %d to 1 \n",
-		pfi->dnam,pfi->dnum[4]);
-	pfi->dnum[4] = 1;
-      }
-      /* ensemble dimension is always linear -- set up linear scaling */
-      sz = sizeof(gadouble)*6;
-      if ((vals = (gadouble *)galloc(sz,"evals2")) == NULL) goto err8;
-      ev1=ev2=1;
-      *(vals+1) = ev1 - ev2;
-      *(vals) = ev2;
-      *(vals+2) = -999.9;
-      pfi->grvals[4] = vals;
-      *(vals+4) = -1.0 * ((ev1-ev2)/ev2);
-      *(vals+3) = 1.0/ev2;
-      *(vals+5) = -999.9;
-      pfi->abvals[4] = vals+3;
-      pfi->ab2gr[4] = liconv;
-      pfi->gr2ab[4] = liconv;
-      pfi->linear[4] = 1;
-      size = pfi->dnum[4] * sizeof(struct gaens); 
-      /* set up chain of gaens structures */
-      sz = size;
-      ens = (struct gaens *)galloc(sz,"ens4");
-      if (ens==NULL) {
-	gaprnt(0,"Open Error: memory allocation failed for ens\n");
-	goto err8;
-      }
-      pfi->ens1 = ens;
-      j = 0;
-      ch = nxtwrd(ch);
-      if (ch!=NULL) {
-	/* this is the pathway for keyword "names" followed by list of ensemble members */
-	getwrd(ekwrd,ch,5);
-	lowcas(ekwrd);
-	if (cmpwrd("names",ekwrd)) {
-	  while (j<pfi->dnum[4]) {
-	    if ((ch=nxtwrd(ch))==NULL) {
-	      /* ensemble names are listed in more than one line */
-	      if (NEXTREC) goto err7a;
-	      ch = mrec;                                   /* the names keep their case */
-	      while (*ch==' ' || *ch=='\t') ch++;          /* advance through white space */
-	      if (*ch=='\0') goto err7b;                   /* nothing there */
-	    }
-	    /* get the ensemble name */
-	    if ((getenm(ens, ch))!=0) goto err7d;
-	    /* initialize remaining fields in ensemble structure */
-	    for (jj=0;jj<4;jj++) ens->grbcode[jj]=-999;  
-	    ens->length=0;
-	    ens->gt=1;
-	    ens->tinit.yr=0;
-	    ens->tinit.mo=0;
-	    ens->tinit.dy=0;
-	    ens->tinit.hr=0;
-	    ens->tinit.mn=0;
-	    j++; ens++;
-	  }
-	} else {
-	  gaprnt(1,"Invalid syntax in EDEF statement: \"names\" not found\n");
-	  goto err7f;
-	}
-      }
-      else {
-	/* this is the pathway for separate lines 
-	   containing name, length, initial time, and optional grib2 codes */
-	while (j<pfi->dnum[4]) {
-	  if (NEXTREC) goto err7a;
-	  /* Allow comments between EDEF and ENDEDEF */
-	  if (!isalnum(*(mrec))) {
-	    /* Parse comment if it contains attribute metadata  */
-	    if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
-	      if ((ddfattr(mrec,pfi)) == -1) goto retrn;
-	      else continue;
-	    }
-	    else continue;
-	  }
-	  if (cmpwrd("endedef",rec)) {
-	    gaprnt (0,"Open Error:  Unexpected ENDEDEF record\n");
-	    gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->dnum[4], j);
-	    goto err9;
-	  }
-	  /* get the ensemble name */
-	  if ((getenm(ens, mrec))!=0) goto err7d;
-	  /* get the length of the time axis */
-	  if ( (ch=nxtwrd(rec))==NULL) goto err7e;
-	  if ( (pos=intprs(ch,&(ens->length)))==NULL ) goto err7e;
-	  /* get the initial time */
-	  if ((ch = nxtwrd(ch))==NULL) goto err7e;
-	  tdef.yr = -1000;
-	  tdef.mo = -1000;
-	  tdef.dy = -1000;
-	  if ((pos = adtprs(ch,&tdef,&ens->tinit))==NULL) goto err7e;
-	  if (ens->tinit.yr == -1000 || 
-	      ens->tinit.mo == -1000 ||
-	      ens->tinit.dy == -1000) goto err7e;
-	  /* get the (optional) grib2 ensemble codes */
-	  for (jj=0;jj<4;jj++) ens->grbcode[jj]=-999; 
-	  if ((ch = nxtwrd(ch))!=NULL) {
-	    jj=0;
-	    while (1) {
-	      if ((ch=intprs(ch,&(ens->grbcode[jj])))==NULL) goto err7c;
-	      while (*ch==' ') ch++;
-	      if (*ch!=',') break;
-	      ch++;
-	      while (*ch==' ') ch++;
-	      if (*ch=='\0' || *ch=='\n') goto err7c;
-	      jj++;
-	      if (jj>3) goto err7c;
-	    }
-	  }
-	  j++; ens++;
-	}
-
-	/* Get ENDEDEF statement and any additional comments */
-	if (NEXTREC) {
-	  gaprnt (0,"Open Error:  Missing ENDEDEF statement.\n");
-	  goto retrn;
-	}
-	while (!cmpwrd("endedef",rec)) {
-	  
-	  /* see if it's an attribute comment */
-	  if (!isalnum(*(mrec))) {
-	    if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
-	      if ((ddfattr(mrec,pfi)) == -1) goto retrn;
-	    }
-	  } else {
-	    gaprntf (0,"Open Error:  Looking for \"ENDEDEF\", found \"%s\" instead.\n",mrec);
-	    goto err9;
-	  }
-	  /* get a new record */
-	  if (NEXTREC) {
-	    gaprnt (0,"Open Error:  Missing ENDEDEF statement.\n");
-	    goto retrn;
-	  }
-	}
-      }
-	
-    } else if (cmpwrd("vars",rec)) {
-      if ( (ch = nxtwrd(rec)) == NULL) goto err5;
-      if ( (pos = intprs(ch,&(pfi->vnum)))==NULL || pfi->vnum<0) {
-        pfi->vnum = 0;
-        goto err5;
-      }
-      /* one more, for what is asked of the first when there is none */
-      sz = ((size_t)pfi->vnum + 1) * (sizeof(struct gavar) + 7);
-      if ((pvar = (struct gavar *)galloc(sz,"pvar2")) == NULL) goto err8;
-      memset (pvar,0,sz);
-      pfi->pvar1 = pvar;
-      i = 0;
-      while (i<pfi->vnum) {
-	/* initialize variables in the pvar structure */
-	pvar->abbrv = pvar->longnm = pvar->varnm = "";
-	pvar->was = NULL;
-	pvar->offset = 0; 
-	pvar->recoff = 0;
-	pvar->ncvid = -999;
-	pvar->sdvid = -999;
-	pvar->h5vid = -999;
-	pvar->levels = 0;
-	pvar->dfrm = 0;
-	pvar->var_t = 0;
-	pvar->scale = 1;
-	pvar->add = 0;  
-	pvar->undef= -9.99e8; 
-        pvar->vecpair = -999;
-        pvar->isu = 0;
-	pvar->isdvar = 0;
-	pvar->nvardims = 0; 
-	pvar->nh5vardims = 0; 
-	pvar->ngiven = 0;
-	pvar->opened = 0;
-	pvar->g2aflg = 0;
-#if USEHDF5==1
-	pvar->h5varflg=-999;
-	pvar->dataspace=-999;
-#endif
-
-	/* get the complete variable declaration */
-        if (NEXTREC) {
-          gaprnt (0,"Open Error:  Unexpected EOF reading variables\n");
-          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          goto retrn;
-        }
-
-	/* Allow comments between VARS and ENDVARS */
-	/* For hdf5 datasets, the varnames may begin with a "/", so along with the 
-	   test for non-alpha-numeric characters, which normally indicate a comment, 
-	   check if first char is not slash, if so, then it's a comment, otherwise  
-	   it's a legitimate hdf5 variable declaration. */
-        if (!gavarline(mrec) && *mrec!='/') {
-	  /* Parse comment if it contains attribute metadata  */
-	  if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
-	    if ((ddfattr(mrec,pfi)) == -1) goto retrn;
-	    else continue;
-	  }
-  	  else continue;
-	}
-
-        if (cmpwrd("endvars",rec)) {
-          gaprnt (0,"Open Error:  Unexpected ENDVARS record\n");
-          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          goto err9;
-        }
-	
-	/* get abbrv and full variable name if there */
-        if ((getvnm(pvar, mrec))!=0) goto err6;
-
-	/* parse the levels fields */
-        if ( (ch=nxtwrd(rec))==NULL) goto err6;
-	for (j=0;j<48;j++) pvar->units[j] = -999;
-	/* begin with 8th element of units aray for levels values */
-        j = 8;          
-        while (1) {
-	  if (j==8) {
-	    /* first element is num levels */
-	    if ((ch=intprs(ch,&(pvar->levels)))==NULL) goto err6;      
-	  }
-	  else {
-	    /* remaining elements are grib2 level codes */
-	    if ((ch=getdbl(ch,&(pvar->units[j-1])))==NULL) goto err6;  
-	  }
-	  /* advance through comma-delimited list of levels args */
-          while (*ch==' ') ch++;
-          if (*ch=='\0' || *ch=='\n') goto err6;
-          if (*ch!=',') break;
-          ch++;
-	  while (*ch==',') { ch++; j++;}  /* advance past back to back commas */
-          while (*ch==' ') ch++;
-          if (*ch=='\0' || *ch=='\n') goto err6;
-          j++;
-          if (j>15) goto err6;
-        }
-
-	/* check if this is an extra block of "additional" grib2 codes  */
-	if (*ch=='a') {
-	  pvar->g2aflg = 1;
-	  /* parse the additional codes; begin with 16th element of pvar->units */
-	  j=16; 
-	  ch++;
-          while (1) {
-	    if ((ch=getdbl(ch,&(pvar->units[j])))==NULL) goto err6;  
-	    while (*ch==' ') ch++;
-	    if (*ch=='\0' || *ch=='\n') goto err6;
-	    if (*ch!=',') break;
-	    ch++;
-	    while (*ch==' ') ch++;
-	    if (*ch=='\0' || *ch=='\n') goto err6;
-	    j++;
-	    if (j>47) goto err6;	  
-	  }
-	}
-
-	/* parse the units fields; begin with 0th element for variable units */
-        j = 0;
-	pvar->nvardims=0;
-	pvar->nh5vardims=0;
-        while (1) {
-          if (*ch=='x'||*ch=='y'||*ch=='z'||*ch=='t'||*ch=='e') { 
-            if (*(ch+1)!=',' && *(ch+1)!=' ') goto err6;
-            if (*ch=='x') { pvar->units[j] = -100; pvar->nvardims++; }
-            if (*ch=='y') { pvar->units[j] = -101; pvar->nvardims++; }
-            if (*ch=='z') { pvar->units[j] = -102; pvar->nvardims++; }
-            if (*ch=='t') { pvar->units[j] = -103; pvar->nvardims++; }
-            if (*ch=='e') { pvar->units[j] = -104; pvar->nvardims++; }
-            ch++;
-          } else {
-            if ( (ch=getdbl(ch,&(pvar->units[j])))==NULL ) goto err6;
-	    /* no negative array indices for ncflag files */
-	    if ((pfi->ncflg) && (pvar->units[j] < 0))  goto err6;   
-	    /* for hdf5 and BP5, count fixed array indices in the native rank */
-	    if ((pfi->ncflg==3 || pfi->adios2flg) && (pvar->units[j] >= 0))
-	      pvar->nh5vardims++;
-          }
-          while (*ch==' ') ch++;
-          if (*ch=='\0' || *ch=='\n') goto err6;
-          if (*ch!=',') break;
-          ch++;
-          while (*ch==' ') ch++;
-          if (*ch=='\0' || *ch=='\n') goto err6;
-          j++;
-          if (j>8) goto err6;
-        }
-	/* for hdf5, add the letters and numbers to get true number of varying dimensions */
-	pvar->nh5vardims += pvar->nvardims;  
-
-	/* parse the variable description */
-	pos = mrec+(ch-rec);
-	for (len=strlen(pos); len>0 && (pos[len-1]=='\n' || pos[len-1]=='\r' || pos[len-1]==' '); len--);
-	pvar->varnm = gakeep(pos,len);
-
-	/* var_t is for data files with dimension sequence: X, Y, Z, T, V */
-	if ((pvar->units[0]==-1) && 
-	    (pvar->units[1]==20)) 
-	  pvar->var_t = 1;
-
-	/* non-float data types */
-	if ((pvar->units[0]==-1) && 
-	    (pvar->units[1]==40)) {
-	  if (pvar->units[2]== 1) pvar->dfrm = 1;
-	  if (pvar->units[2]== 2) { pvar->dfrm = 2;
-	    if (pvar->units[3]==-1) pvar->dfrm = -2; }
-	  if (pvar->units[2]== 4) pvar->dfrm = 4;
-	}
-
-        i++; pvar++;
-      }
-
-      /* Get ENDVARS statement and any additional comments */
-      if (NEXTREC) {
-        gaprnt (0,"Open Error:  Missing ENDVARS statement.\n");
-        goto retrn;
-      }
-      while (!cmpwrd("endvars",rec)) {
-	/* see if it's an attribute comment */
-        if (!isalnum(*(mrec))) {
-	  if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
-	    if ((ddfattr(mrec,pfi)) == -1) goto retrn;
-	  }
-	}
-        else {
-	  gaprntf (0,"Open Error:  Looking for \"endvars\", found \"%s\" instead.\n",rec);
-	  goto err9;
-	}
-	/* get a new record */
-  	if (NEXTREC) {
-	  gaprnt (0,"Open Error:  Missing ENDVARS statement.\n");
-	  goto retrn;
-	}
-      }
-      /* vars block parsed without error */
-      flgs[6] = 0;
-
-    } else {
-      /* parse error of .ctl file */
-      gaprnt (0,"Open Error:  Unknown keyword in description file\n");
-      goto err9;
-    }
+static gaint pairof (char **ch, gaint *xy) {
+gaint i;
+  for (i=0; i<2; i++) {
+    if ((*ch=intprs(*ch,xy+i))==NULL || xy[i]==-999) return (0);
+    while (**ch==' ') (*ch)++;
+    if ((**ch==',')!=(i==0)) return (0);
+    if (i==1) break;
+    (*ch)++;
+    while (**ch==' ') (*ch)++;
   }
+  return (1);
+}
 
-  err=0;
-  for (i=0; i<7; i++) {
-    if (flgs[i]) {
-      gaprntf (0,"Open Error:  missing %s record \n",errs[i]);
-      err=1;
-    }
-  }
+/* xvar, yvar, zvar, and stid have one pair */
 
-  if (err) goto retrn;
-
-  /* Done scanning!
-     Check if scanned stuff makes sense, and then set things up correctly */
-
-  /* Set the default netcdf/hdf5 cache size to be big enough to contain 
-     a global 2D grid of 8-byte data values */
-  if (pfi->cachesize == (long)-1) {
-    sf = 8.0 * pfi->dnum[0] * pfi->dnum[1];
-    pfi->cachesize = sf<(gadouble)LONG_MAX ? (long)floor(sf) : LONG_MAX;
-  }
-
-  /* If no EDEF entry was found, set up the default values */
-  if (pfi->ens1==NULL) {
-      pfi->dnum[4]=1;
-      /* set up linear scaling */
-      sz = sizeof(gadouble)*6;
-      if ((vals = (gadouble *)galloc(sz,"evals3")) == NULL) goto err8;
-      v1=v2=1;
-      *(vals+1) = v1 - v2;
-      *(vals) = v2;
-      *(vals+2) = -999.9;
-      pfi->grvals[4] = vals;
-      *(vals+4) = -1.0 * ( (v1-v2)/v2 );
-      *(vals+3) = 1.0/v2;
-      *(vals+5) = -999.9;
-      pfi->abvals[4] = vals+3;
-      pfi->ab2gr[4] = liconv;
-      pfi->gr2ab[4] = liconv;
-      pfi->linear[4] = 1;
-      /* Allocate memory and initialize one ensemble structure */
-      sz = sizeof(struct gaens);
-      ens = (struct gaens *)galloc(sz,"ens5");
-      if (ens==NULL) {
-	gaprnt(0,"Open Error: memory allocation failed for default ens\n");
-	goto err8;
-      }
-      pfi->ens1 = ens;
-      ens->name = "1";
-      ens->length = pfi->dnum[3];
-      ens->gt = 1;
-      gr2t(pfi->grvals[3],1,&ens->tinit);
-      for (j=0;j<4;j++) ens->grbcode[j]=-999;
-  }
+static gaint ddfpair (struct ddf *d) {
+struct bufrinfo *info=d->pfi->bufrinfo;
+const char *name=argis(&(d->args),"xvar") ? "XVAR" : argis(&(d->args),"yvar") ? "YVAR" : argis(&(d->args),"zvar") ? "ZVAR" : "STID";
+char *ch;
+  if (info==NULL) return (wrong("a DTYPE BUFR entry must come first"));
+  if (!argnext(&(d->args))) gaprntf (1,"Description file warning: Missing x,y pair for %s entry\n",name);
   else {
-    ens=pfi->ens1;
-    j=0;
-    while (j<pfi->dnum[4]) {
-      /* Copy length and time metadata to ensemble members that only have names */
-      if (ens->length == 0) ens->length=pfi->dnum[3];
-      if (ens->tinit.mo == 0) gr2t(pfi->grvals[3],1,&ens->tinit);
-      /* Calculate the grid coordinate for the initial time */
-      ens->gt = t2gr(pfi->abvals[3],&(ens->tinit));
-      /* make sure time axis spans all ensemble members */
-      if (ens->gt - 1 + ens->length > pfi->dnum[3]) {
-	gaprntf (0,"Open Error:  ensemble %d (%s) extends beyond the time axis limits\n",j,ens->name);
-	goto retrn;
-      }
-      j++; ens++;
+    ch = d->args.at;
+    if (!pairof(&ch,*name=='X' ? info->lonxy : *name=='Y' ? info->latxy : *name=='Z' ? info->levxy : info->stidxy)) {
+      return (wrong("Invalid x,y pair"));
     }
   }
+  return (0);
+}
 
-  /* Rearrange the pvar->units fields for GRIB1 level info so they match GRIB2 */
-  if (pfi->idxflg == 1) {
-    pvar=pfi->pvar1;
-    for (j=1; j<=pfi->vnum; j++) {
-      pvar->units[8]  = pvar->units[1];  
-      pvar->units[9]  = pvar->units[2];  
-      pvar->units[10] = pvar->units[3];  
-      pvar->units[1]  = pvar->units[2] = pvar->units[3] = -999;
-      pvar++;
+/* tvar and toffvar have one for each part of a time, with its name in front */
+
+static gaint ddfpairs (struct ddf *d) {
+gaint what,offset=argis(&(d->args),"toffvar");
+const char *name=offset ? "TOFFVAR" : "TVAR";
+struct bufrtimeinfo *info;
+gaint *to[6];
+char *ch;
+
+  if (d->pfi->bufrinfo==NULL) return (wrong("a DTYPE BUFR entry must come first"));
+  info = offset ? &(d->pfi->bufrinfo->offset) : &(d->pfi->bufrinfo->base);
+  to[0] = info->yrxy; to[1] = info->moxy; to[2] = info->dyxy;
+  to[3] = info->hrxy; to[4] = info->mnxy; to[5] = info->scxy;
+  if (!argnext(&(d->args))) {
+    gaprntf (1,"Description file warning: Missing x,y pairs for %s entry\n",name);
+    return (0);
+  }
+  while (nxtwrd(d->args.at)!=NULL) {
+    if (!argoneof(&(d->args),"yr mo dy hr mn sc",&what) || !argnext(&(d->args))) return (wrong("Invalid x,y pair"));
+    ch = d->args.at;
+    if (!pairof(&ch,to[what])) return (wrong("Invalid x,y pair"));
+    d->args.at = ch;               /* at the next word, or at the end */
+  }
+  return (0);
+}
+
+
+/* ---- axes ---- */
+
+/* How many points an axis has, with a blank behind it */
+
+static gaint axissize (struct ddf *d, gaint dim) {
+static const char *names="XYZTE";
+struct gafile *pfi=d->pfi;
+char *end=NULL;
+  if (argnext(&(d->args))) end = intprs(d->args.at,&(pfi->dnum[dim]));
+  if (end==NULL) return (wrong("Missing or invalid dimension size."));
+  if (pfi->dnum[dim]<1) {
+    gaprntf (1,"Warning: Invalid %cDEF syntax in %s -- Changing size of %c axis from %d to 1 \n",
+             names[dim],pfi->dnam,names[dim],pfi->dnum[dim]);
+    pfi->dnum[dim] = 1;
+  }
+  if (dim<4 && *end!=' ' && *end!='\t') return (wrong("Missing or invalid dimension size."));
+  return (0);
+}
+
+/* Another record for the same axis counts instead of the one before */
+
+static void again (struct gafile *pfi, gaint dim) {
+  if (pfi->grvals[dim]) gree(pfi->grvals[dim],"vals1");
+  pfi->grvals[dim] = pfi->abvals[dim] = NULL;
+}
+
+/* xdef, ydef, and zdef */
+
+static gaint ddfaxis (struct ddf *d) {
+static const struct {const char *name; gadouble *(*make)(gaint, gaint);} gaussian[] = {
+  {"gausr40",gagaus},{"mom32",gamo32},{"gaust62",gagst62},{"gausr30",gags30},{"gausr20",gags20},{"gausr15",gags15}};
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+gaint dim=*(a->at)-'x',first,rc,i;
+gadouble *vals;
+
+  if (pfi->type==2) return (0);
+  if (axissize(d,dim)) return (BADLINE);
+  if (!argnext(a)) return (wrong("Missing or invalid dimension scaling type"));
+  again (pfi,dim);
+  if (argis(a,"linear")) {
+    rc = deflin(a->at,pfi,dim,0);
+    if (dim==0 && rc==0 && fabs(pfi->dnum[0]*pfi->grvals[0][0]-360.0)<0.01) pfi->wrap = 1;    /* all around */
+  }
+  else if (argis(a,"levels")) rc = deflev(a->at,&(d->line),pfi,dim);
+  else {
+    for (i=0; i<6 && !argis(a,gaussian[i].name); i++);
+    if (dim!=1 || i==6) return (wrong("Missing or invalid dimension scaling type"));
+    if (!argint(a,&first)) return (wrong("Missing or invalid dimension starting value"));
+    vals = gaussian[i].make(first,pfi->dnum[1]);
+    if (vals==NULL) return (BADLINE);
+    pfi->grvals[1] = pfi->abvals[1] = vals;
+    pfi->ab2gr[1] = lev2gr;
+    pfi->gr2ab[1] = gr2lev;
+    pfi->linear[1] = 0;
+    rc = 0;
+  }
+  if (rc) return (rc==-1 ? NOMEMORY : BADLINE);
+  d->has |= 1<<dim;                /* HASX, HASY, and HASZ */
+  return (0);
+}
+
+static gaint ddftdef (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+struct dt none={-1000,-1000,-1000,0,0},start,step;
+gaint months,minutes;
+gadouble *vals;
+char *end;
+
+  if (axissize(d,3)) return (BADLINE);
+  if (!argnext(a) || !argis(a,"linear")) return (wrong("Missing or invalid dimension scaling type"));
+  if (!argnext(a)) return (wrong("Start Time missing in tdef card starting value"));
+  end = adtprs(a->at,&none,&start);
+  if (end==NULL) return (wrong("Invalid start time in tdef card starting value"));
+  if ((*end!=' ' && *end!='\t') || start.yr==-1000 || start.mo==-1000 || start.dy==-1000) {
+    return (wrong("Missing or invalid dimension starting value"));
+  }
+  if (!argnext(a)) return (wrong("Time increment missing in tdef\n use 1 for single time data"));
+  if (rdtprs(a->at,&step)==NULL) return (wrong("Invalid time increment in tdef\n use 1 for single time data"));
+  months = step.yr*12+step.mo;
+  minutes = step.dy*1440+step.hr*60+step.mn;
+  if (months==0 && minutes==0) return (wrong("0 time increment in tdef\n use 1 for single time data"));
+  vals = (gadouble *)galloc(8*sizeof(gadouble),"tvals5");
+  if (vals==NULL) return (NOMEMORY);
+  again (pfi,3);
+  vals[0] = start.yr;
+  vals[1] = start.mo;
+  vals[2] = start.dy;
+  vals[3] = start.hr;
+  vals[4] = start.mn;
+  vals[5] = months;
+  vals[6] = minutes;
+  vals[7] = -999.9;
+  pfi->grvals[3] = pfi->abvals[3] = vals;
+  pfi->linear[3] = 1;
+  d->has |= HAST;
+  return (0);
+}
+
+
+/* ---- ensembles ---- */
+
+/* The axis of an ensemble, which is always 1, 2, 3, and so on, and its members
+   without names yet.  Returns 0 if there is no memory. */
+
+static gaint members (struct gafile *pfi) {
+gadouble *vals=(gadouble *)galloc(6*sizeof(gadouble),"evals2");
+struct gaens *ens;
+gaint i,j;
+
+  if (vals==NULL) return (0);
+  again (pfi,4);
+  if (pfi->ens1) gree(pfi->ens1,"ens4");
+  pfi->ens1 = NULL;
+  vals[0] = 1.0; vals[1] = 0.0; vals[2] = -999.9;
+  vals[3] = 1.0; vals[4] = 0.0; vals[5] = -999.9;
+  pfi->grvals[4] = vals;
+  pfi->abvals[4] = vals+3;
+  pfi->ab2gr[4] = liconv;
+  pfi->gr2ab[4] = liconv;
+  pfi->linear[4] = 1;
+  ens = (struct gaens *)galloc((size_t)pfi->dnum[4]*sizeof(struct gaens),"ens4");
+  if (ens==NULL) return (0);
+  memset (ens,0,(size_t)pfi->dnum[4]*sizeof(struct gaens));
+  for (i=0; i<pfi->dnum[4]; i++) {
+    ens[i].name = "";
+    ens[i].gt = 1;
+    for (j=0; j<4; j++) ens[i].grbcode[j] = -999;
+  }
+  pfi->ens1 = ens;
+  return (1);
+}
+
+/* A line of edef: a name, how many times, the first of them, and up to four
+   codes of GRIB2 */
+
+static gaint member (struct ddf *d, struct gaens *ens) {
+struct gaargs *a=&(d->args);
+struct dt none={-1000,-1000,-1000,0,0};
+char *ch;
+gaint i;
+
+  if (getenm(ens,d->line.mrec)) return (wrong("Invalid ensemble name"));
+  if (!argint(a,&(ens->length)) || !argnext(a) || adtprs(a->at,&none,&(ens->tinit))==NULL ||
+      ens->tinit.yr==-1000 || ens->tinit.mo==-1000 || ens->tinit.dy==-1000) return (wrong("Invalid ensemble record"));
+  if (!argnext(a)) return (0);
+  ch = a->at;
+  for (i=0; ; i++) {
+    if (i>3 || (ch=intprs(ch,ens->grbcode+i))==NULL) return (wrong("Invalid ensemble grib codes"));
+    while (*ch==' ') ch++;
+    if (*ch!=',') return (0);
+    ch++;
+    while (*ch==' ') ch++;
+  }
+}
+
+static gaint ddfedef (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+gaint i,rc;
+
+  if (axissize(d,4)) return (BADLINE);
+  if (!members(pfi)) return (NOMEMORY);
+
+  if (argnext(a)) {                /* a list of names, on this line or on more */
+    if (!argis(a,"names")) {
+      gaprnt (1,"Invalid syntax in EDEF statement: \"names\" not found\n");
+      return (wrong("Invalid ensemble keyword"));
     }
+    for (i=0; i<pfi->dnum[4]; i++) {
+      if (!argnext(a)) {
+        if (!nextline(d)) return (wrong("EOF occurred reading ensemble names"));
+        while (*(a->at)==' ' || *(a->at)=='\t') (a->at)++;
+        if (*(a->at)=='\0') return (wrong("Blank record found in EDEF data"));
+      }
+      if (getenm(pfi->ens1+i,argsaid(a))) return (wrong("Invalid ensemble name"));
+    }
+    return (0);
   }
 
-  /* Handle the index file (Station or GRIB) */
-  if (pfi->idxflg && mflag) {
-    mfile = fopen (pfi->mnam, "rb");
-    if (mfile==NULL) {
-      gaprntf (0,"Open Error:  Can't open Station/Index map file %s \n",pfi->mnam); goto retrn;
+  for (i=0; i<pfi->dnum[4]; ) {    /* a line for each, up to endedef */
+    if (!nextline(d)) return (wrong("EOF occurred reading ensemble names"));
+    if (!isrecord(d)) rc = comment(d);
+    else if (argis(a,"endedef")) {
+      gaprnt (0,"Open Error:  Unexpected ENDEDEF record\n");
+      gaprntf (2,"Was expecting %i records.  Found %i.\n",pfi->dnum[4],i);
+      rc = BADLINE;
     }
-    if (mflag==2) goto skipread;
-    
-    mflflg = 1;
-    swpflg = 0; 
-      
-    /* GRIB1 or GRIB2 gridded data */
-    if (pfi->type!=2) {
+    else rc = member(d,pfi->ens1+(i++));
+    if (rc) return (rc);
+  }
+  do {
+    if (!nextline(d)) {
+      gaprnt (0,"Open Error:  Missing ENDEDEF statement.\n");
+      return (BADFILE);
+    }
+    if (argis(a,"endedef")) return (0);
+    if (isrecord(d)) {
+      gaprntf (0,"Open Error:  Looking for \"ENDEDEF\", found \"%s\" instead.\n",d->line.mrec);
+      return (BADLINE);
+    }
+  } while (!(rc=comment(d)));
+  return (rc);
+}
 
-      /* * * GRIB1 * * */
-      if (pfi->idxflg==1) {    
 
-	/* allocate memory for index structure */
-	sz = sizeof(struct gaindx);
-	if ((pindx = (struct gaindx *)galloc(sz,"pindx"))==NULL) goto err8;
+/* ---- variables ---- */
 
-	/* get the gribmap version number */
-	fseek(mfile,1,0);
-	rc = fread(&vermap,sizeof(unsigned char),1,mfile);
-	if (rc!=1) { 
-	  gaprnt(0,"Error reading version number from GRIB1 index file\n"); goto retrn; 
-	}
+/* Behind a number in a field with commas in between: is there another one?  It
+   is 1 if there is, 0 if the field ends, and -1 if the line ends. */
 
-	/* gribmap version 2 or 3 -- these versions are deprecated, but we still support reading them */
-	if ((vermap == 2) || (vermap == 3)) {        
-	  pindx->type = vermap; 
+static gaint another (char **ch) {
+  while (**ch==' ') (*ch)++;
+  if (**ch=='\0' || **ch=='\n') return (-1);
+  if (**ch!=',') return (0);
+  (*ch)++;
+  return (1);
+}
 
-	  /* read the array sizes from header */
-	  fseek(mfile,2,0);
-	  rc = fread(urec,sizeof(unsigned char),4,mfile);
-	  if (rc!=4) { gaprnt(0,"Error reading hinum from GRIB1 index file\n"); goto retrn; }
-	  pindx->hinum=gagby(urec,0,4);
+/* A line of vars.  Returns 0 if something is wrong with it. */
 
-	  rc = fread(urec,sizeof(unsigned char),4,mfile);
-	  if (rc!=4) { gaprnt(0,"Error reading hfnum from GRIB1 index file\n"); goto retrn; }
-	  pindx->hfnum=gagby(urec,0,4);
-	  
-	  rc = fread(urec,sizeof(unsigned char),4,mfile);
-	  if (rc!=4) { gaprnt(0,"Error reading intnum from GRIB1 index file\n"); goto retrn; }
-	  pindx->intnum=gagby(urec,0,4);
-	  
-	  rc = fread(urec,sizeof(unsigned char),4,mfile);
-	  if (rc!=4) { gaprnt(0,"Error reading fltnum from GRIB1 index file\n"); goto retrn; }
-	  pindx->fltnum=gagby(urec,0,4);
-	  
-	  if (vermap == 2) {
-	    /* skip the begining time struct info; this not written out in version 3 maps */
-	    rc = fread(urec,sizeof(unsigned char),7,mfile);
-	    if (rc!=7) { gaprnt(0,"Error reading time data from GRIB1 index file\n"); goto retrn; }
-	  }
+static gaint variable (struct ddf *d, struct gavar *pvar) {
+static const char *dims="xyzte";
+struct gafile *pfi=d->pfi;
+char *ch;
+const char *dim;
+gaint i,more;
+size_t len;
 
-	  /* now read the arrays of index data */
-	  pindx->hipnt  = NULL;
-	  pindx->hfpnt  = NULL;
-	  pindx->intpnt = NULL;
-	  pindx->fltpnt = NULL;
-	  /* header integers */
-	  if (pindx->hinum>0) {  
-	    if ((pindx->hipnt = (gaint*)galloc(pindx->hinum*sizeof(gaint),"hipnt"))==NULL) goto err8;
-	    for (i=0; i<pindx->hinum; i++) {
-	      rc = fread(urec,sizeof(unsigned char),4,mfile);
-	      if (rc!=4) { 
-		gaprntf (0,"Error reading integer %d from header of GRIB1 index file\n",i); goto retrn; 
-	      }
-	      idum = gagby(urec,0,4);
-	      if (gagbb(urec,0,1)) idum = -idum;
-	      *(pindx->hipnt+i) = idum;
-	    }
-	  }
-	  /* header floats -- these are not used, hfnum is always zero */
-	  if (pindx->hfnum>0) {
-	    if ((pindx->hfpnt = (gafloat*)galloc(pindx->hfnum*sizeof(gafloat),"hfpnt"))==NULL) goto err8; 
-	    rc = fread(pindx->hfpnt,sizeof(gafloat),pindx->hfnum,mfile);
-	    if (rc!=pindx->hfnum) { 
-	      gaprnt(0,"Error reading floats from header of GRIB1 index file\n"); goto retrn; 
-	    }
-	  }
-	  /* index data: integer */
-	  if (pindx->intnum>0) {
-	    if ((pindx->intpnt = (gaint*)galloc(pindx->intnum*sizeof(gaint),"intpnt"))==NULL) goto err8; 
-	    for (i=0; i<pindx->intnum; i++) {
-	      rc = fread(urec,sizeof(unsigned char),4,mfile);
-	      if (rc!=4) { 
-		gaprntf (0,"Error reading integer %d from GRIB1 index file\n",i); goto retrn; 
-	      }
-	      idum = gagby(urec,0,4);
-	      if (gagbb(urec,0,1)) idum = -gagbb(urec,1,31);
-	      *(pindx->intpnt+i) = idum;
-	    }
-	  }
-	  /* index data: float */
-	  if (pindx->fltnum>0) {
-	    if ((pindx->fltpnt = (gafloat *)galloc(pindx->fltnum*sizeof(gafloat),"fltpnt"))==NULL) goto err8; 
-	    for (i=0; i<pindx->fltnum; i++) {
-	      rc = fread(urec,sizeof(unsigned char),4,mfile);
-	      if (rc!=4) { 
-		gaprntf (0,"Error reading float %d from GRIB1 index file\n",i); goto retrn; 
-	      }
-	      fdum = ibm2flt(urec);
-	      *(pindx->fltpnt+i) = fdum;
-	    }
-	  }
-	} 
-	else {     
-	  /* gribmap versions 1 or 4 or 5 */
-	  fseek (mfile,0L,0);
-	  rc = fread (pindx,sizeof(struct gaindx),1,mfile);
-          if (rc!=1) { gaprnt(0,"Error reading header from GRIB1 index file\n"); goto retrn; }
-	  if (pindx->type>>24 > 0) swpflg=1;
-	  if (swpflg) gabswp((gafloat *)pindx,5); /* swap the 5 integers in the gaindx structure */
-	  pindx->hipnt  = NULL;
-	  pindx->hfpnt  = NULL;
-	  pindx->intpnt = NULL;
-	  pindx->fltpnt = NULL;
-	  /* check the version number */
-          if (pindx->type != 1 && pindx->type != 4 && pindx->type != 5) {
-            snprintf(pout,100,"Invalid version number %i in GRIB index file\n",pindx->type); 
-            gaprnt(0,pout); goto retrn; 
-          }
-	  /* header integers */
-	  if (pindx->hinum>0) {
-	    if ((pindx->hipnt = (gaint *)galloc(sizeof(gaint)*pindx->hinum,"hipnt2"))==NULL) goto err8; 
-	    rc = fread (pindx->hipnt,sizeof(gaint),pindx->hinum,mfile);
-            if (rc!=pindx->hinum) { gaprnt(0,"Error reading header ints from GRIB1 index file\n"); goto retrn; }
-	    if (swpflg) gabswp((gafloat *)(pindx->hipnt),pindx->hinum);
-	  }
-	  /* header floats --  these are not used, hfnum is always zero */
-	  if (pindx->hfnum>0) {
-	    if ((pindx->hfpnt = (gafloat *)galloc(sizeof(gafloat)*pindx->hfnum,"hfpnt2"))==NULL) goto err8; 
-	    rc = fread (pindx->hfpnt,sizeof(gafloat),pindx->hfnum,mfile);
-            if (rc!=pindx->hfnum) { gaprnt(0,"Error reading header floats from GRIB1 index file\n"); goto retrn; } 
-	    if (swpflg) gabswp(pindx->hfpnt,pindx->hfnum);
-	  }
-	  /* index data: integer */
-	  if (pindx->intnum>0) {
-	    if ((pindx->intpnt = (gaint *)galloc(sizeof(gaint)*pindx->intnum,"ipnt2"))==NULL) goto err8; 
-	    rc = fread (pindx->intpnt,sizeof(gaint),pindx->intnum,mfile);
-            if (rc!=pindx->intnum) { gaprnt(0,"Error reading int array from GRIB1 index file\n"); goto retrn; }
-	    if (swpflg) gabswp((gafloat *)(pindx->intpnt),pindx->intnum);
-	  }
-	  /* index data: float */
-	  if (pindx->fltnum>0) {
-	    if ((pindx->fltpnt = (gafloat *)galloc(sizeof(gafloat)*pindx->fltnum,"fpnt2"))==NULL) goto err8; 
-	    rc = fread (pindx->fltpnt,sizeof(gafloat),pindx->fltnum,mfile);
-            if (rc!=pindx->fltnum) { gaprnt(0,"Error reading float array from GRIB1 index file\n"); goto retrn; }
-	    if (swpflg) gabswp(pindx->fltpnt,pindx->fltnum);
-	  }
-	  /* index data: off_t */
-	  if ((pindx->type==4) ||                      /* version=4 --> off_t in use */
-	      (pindx->type==5 && pindx->hipnt+4>0)) {  /* version=5 & bignum>0 --> off_t in use */
-            if (sizeof(off_t)!=8) goto err8a;
-	    if ((pindxb = (struct gaindxb *)galloc(sizeof(struct gaindxb),"pindxb"))==NULL) goto err8;
-            pindxb->bignum = *(pindx->hipnt + 4); 
-            pindxb->bigpnt = NULL;
-	    if ((pindxb->bigpnt = (off_t *)galloc(sizeof(off_t)*pindxb->bignum,"offpnt"))==NULL) goto err8; 
-	    rc = fread (pindxb->bigpnt,sizeof(off_t),pindxb->bignum,mfile);
-	    if (rc!=pindxb->bignum) { gaprnt(0,"Error reading off_t array from GRIB1 index file\n"); goto retrn; }
-	    if (swpflg) gabswp8(pindxb->bigpnt,pindxb->bignum);
-	    /* everything parsed OK, so hang the pindxb off the gafile structure */
-	    pfi->pindxb = pindxb;
-          }
-	}
-	/* everything parsed OK, so hang the pindx off the gafile structure */
-	pfi->pindx = pindx;
-      }
-#if GRIB2
-      /* * * GRIB2 * * */
-      else if (pfi->idxflg==2) {   	 
-	/* allocate memory for the grib2 index data */
-	if ((g2indx = (struct gag2indx *)galloc(sizeof(struct gag2indx),"g2indx"))==NULL) goto err8;
-        g2indx->bigflg = 0;
-	g2indx->g2intpnt = NULL;
-        g2indx->g2bigpnt = NULL;
-	/* get the grib2map version number */
-	fseek(mfile,0L,SEEK_SET);
-	rc = fread(&g2indx->version,sizeof(gaint),1,mfile);
-	if (rc!=1) {
-	  gaprnt(0,"Error reading version number from GRIB2 index file\n"); goto retrn;
-	}
-	/* check if we need to byte swap */
-	if (g2indx->version>>24 > 0) swpflg=1;
-	else swpflg=0;
-	if (swpflg) gabswp(&g2indx->version,1);
-        if (g2indx->version==3 ) {
-          /* read the extra header fields in most recent version */
-	  rc = fread(&g2indx->bigflg,sizeof(gaint),1,mfile);
-	  if (rc!=1) {
-	    gaprnt(0,"Error reading bigflg from GRIB2 index file\n"); goto retrn;
-	  }
-	  if (swpflg) gabswp(&g2indx->bigflg,1);
-	  rc = fread(&g2indx->trecs,sizeof(gaint),1,mfile);
-	  if (rc!=1) {
-	    gaprnt(0,"Error reading trecs from GRIB2 index file\n"); goto retrn;
-	  }
-	  if (swpflg) gabswp(&g2indx->trecs,1);
-	  rc = fread(&g2indx->tsz,sizeof(gaint),1,mfile);
-	  if (rc!=1) {
-	    gaprnt(0,"Error reading tsz from GRIB2 index file\n"); goto retrn;
-	  }
-	  if (swpflg) gabswp(&g2indx->tsz,1);
-	  rc = fread(&g2indx->esz,sizeof(gaint),1,mfile);
-	  if (rc!=1) {
-	    gaprnt(0,"Error reading esz from GRIB2 index file\n"); goto retrn;
-	  }
-	  if (swpflg) gabswp(&g2indx->esz,1);
-	}
-	else {
-	  /* We can't know the trecs, tsz, and esz values for older versions of the map,
-	     but we can set bigflg  */
-	  if (g2indx->version==2) 
-	    g2indx->bigflg = 1;
-	  else 
-	    g2indx->bigflg = 0;
-	}
-
-	/* get the index values */
-	if (g2indx->version==1 || g2indx->version==2 || g2indx->version==3) {     
-          if (g2indx->bigflg && sizeof(off_t)!=8) goto err8a;
-	  /* g2intnum is the size of the array of index values */
-	  rc = fread(&g2indx->g2intnum,sizeof(gaint),1,mfile);
-	  if (rc!=1) {
-	    gaprnt(0,"Error reading g2intnum from GRIB2 index file\n"); goto retrn;
-	  }
-	  if (swpflg) gabswp(&g2indx->g2intnum,1);
-	  if (g2indx->g2intnum>0) {
-	    /* read the integer index data */
-	    sz = sizeof(gaint)*g2indx->g2intnum;
-	    if ((g2indx->g2intpnt = (gaint *)galloc(sz,"g2intpnt"))==NULL) goto err8;
-	    rc = fread(g2indx->g2intpnt,sizeof(gaint),g2indx->g2intnum,mfile);
-	    if (rc!=g2indx->g2intnum) {
-	      gaprntf (0,"Error reading int array from GRIB2 index file, rc=%d\n",rc); goto retrn;
-	    }
-	    if (swpflg) gabswp(g2indx->g2intpnt,g2indx->g2intnum);
-	    /* read the off_t index data */
-            if (g2indx->bigflg) {
-	      sz = sizeof(off_t)*g2indx->g2intnum;
-	      if ((g2indx->g2bigpnt = (off_t *)galloc(sz,"g2bigpnt"))==NULL) goto err8;
-	      rc = fread(g2indx->g2bigpnt,sizeof(off_t),g2indx->g2intnum,mfile);
-	      if (rc!=g2indx->g2intnum) {
-	        gaprntf (0,"Error reading off_t array from GRIB2 index file, rc=%d\n",rc); goto retrn;
-	      }
-	      if (swpflg) gabswp8(g2indx->g2bigpnt,g2indx->g2intnum);
-            }
-	  }
-	}
-	else {     
-	  gaprntf (0,"Unknown GRIB2 index version number: %d\n",g2indx->version); goto retrn;
-	}
-	/* everything parsed OK, so hang the pindx off the gafile structure */
-	pfi->g2indx = g2indx;
-      }
+  memset (pvar,0,sizeof(struct gavar));
+  pvar->abbrv = pvar->longnm = pvar->varnm = "";
+  pvar->ncvid = pvar->sdvid = pvar->h5vid = -999;
+#if USEHDF5==1
+  pvar->h5varflg = pvar->dataspace = -999;
 #endif
-    }  /* end of GRIB index handling */
-    
-    else {
-      /* stnmap file processing */
-      memset(maphdr,0,sizeof(maphdr));
-      fread(maphdr,1,16,mfile);  /* minimum map file is 16 bytes */
-      vermap=1;
-      if (strncmp(maphdr,"GrADS_stnmapV002",16)==0) {
-	vermap=2;
-      }
-      if (vermap==2) {
-	fread(urec,sizeof(unsigned char),4,mfile);
-	idum=gagby(urec,0,4);
-	if (gagbb(urec,0,1)) idum=-idum;
-	mcnt=idum;
-	fread(urec,sizeof(unsigned char),4,mfile);
-	idum=gagby(urec,0,4);
-	if (gagbb(urec,0,1)) idum=-idum;
-	maxlv=idum;
-	sz = sizeof(gaint)*mcnt;
-	if ((pfi->tstrt = (gaint *)galloc(sz,"tstrt"))==NULL) goto err8;
-	if ((pfi->tcnt  = (gaint *)galloc(sz,"tcnt"))==NULL) goto err8;
-	for(i=0;i<mcnt;i++) {
-	  fread(urec,sizeof(unsigned char),4,mfile);
-	  idum=gagby(urec,0,4);
-	  if (gagbb(urec,0,1)) idum=-idum;
-	  *(pfi->tstrt+i)=idum;
-	}
-	for(i=0;i<mcnt;i++) {
-	  fread(urec,sizeof(unsigned char),4,mfile);
-	  idum=gagby(urec,0,4);
-	  if (gagbb(urec,0,1)) idum=-idum;
-	  *(pfi->tcnt+i)=idum;
-	}
-      } 
-      else if (vermap ==1) {
-	/* reposition and read two local ints for version 1 map*/
-	fseek (mfile,0L,0);
-	fread (&mcnt,sizeof(gaint),1,mfile);
-	fread (&maxlv,sizeof(gaint),1,mfile);
-	if (maxlv>>24 > 0) swpflg = 1;
-	if (swpflg) {
-	  gabswp((gafloat *)(&mcnt),1);
-	  gabswp((gafloat *)(&maxlv),1);
-	}
-	sz = sizeof(gaint)*mcnt;
-	if ((pfi->tstrt = (gaint *)galloc(sz,"tstrt1"))==NULL) goto err8;
-	if ((pfi->tcnt  = (gaint *)galloc(sz,"tcnt1"))==NULL) goto err8;
-	fread (pfi->tstrt,sizeof(gaint),mcnt,mfile);
-	fread (pfi->tcnt,sizeof(gaint),mcnt,mfile);
-	if (swpflg) {
-	  gabswp((gafloat *)pfi->tstrt,mcnt);
-	  gabswp((gafloat *)pfi->tcnt,mcnt);
-	}
-	pfi->mtype = 1;
-      }
-    }
+  pvar->scale = 1;
+  pvar->undef = -9.99e8;
+  pvar->vecpair = -999;
+  for (i=0; i<48; i++) pvar->units[i] = -999;
 
-  skipread:
-    fclose (mfile);
-    mflflg = 0;
-    
-  } /* End of index file handling for grib and station data files */
+  if (getvnm(pvar,d->line.mrec) || !argnext(&(d->args))) return (0);
+  ch = d->args.at;
 
-  
-#if GRIB2
-  /* Check if we need to convert pressure values from Pascals to millibars (GRIB2 only) */
-  /* Leave pressure values in Pascals for pre-processing of descriptor file (i.e. mflag==0 or 2) */
-  if (pfi->pa2mb && mflag==1) {
-    if (pfi->idxflg==2) {
-      for (i=1; i<=pfi->dnum[2]; i++) {
-	*(pfi->grvals[2]+i) = *(pfi->grvals[2]+i)/100;
-      }
+  /* How many levels, and behind it codes of GRIB2 for them, some of which can
+     be left out, in units 8 to 14 */
+  if ((ch=intprs(ch,&(pvar->levels)))==NULL) return (0);
+  for (i=8; (more=another(&ch))>0; ) {
+    i++;
+    while (*ch==',') { ch++; i++; }
+    while (*ch==' ') ch++;
+    if (*ch=='\0' || i>15 || (ch=getdbl(ch,&(pvar->units[i-1])))==NULL) return (0);
+  }
+  if (more<0) return (0);
+
+  /* More codes of GRIB2, from 16 on */
+  if (*ch=='a') {
+    pvar->g2aflg = 1;
+    ch++;
+    i = 16;
+    do {
+      while (*ch==' ') ch++;
+      if (*ch=='\0' || i>47 || (ch=getdbl(ch,&(pvar->units[i++])))==NULL) return (0);
+    } while ((more=another(&ch))>0);
+    if (more<0) return (0);
+  }
+
+  /* The units field: numbers, or for NetCDF, HDF, and BP5 the dimensions, with
+     fixed places in some of them */
+  i = 0;
+  do {
+    while (*ch==' ') ch++;
+    if (*ch=='\0' || i>8) return (0);
+    dim = strchr(dims,*ch);
+    if (dim) {
+      ch++;
+      if (*ch!=',' && *ch!=' ') return (0);
+      pvar->units[i] = -100-(dim-dims);
+      pvar->nvardims++;
+      pvar->nh5vardims++;
+    } else {
+      if ((ch=getdbl(ch,&(pvar->units[i])))==NULL) return (0);
+      if (pfi->ncflg && pvar->units[i]<0) return (0);
+      if ((pfi->ncflg==3 || pfi->adios2flg) && pvar->units[i]>=0) pvar->nh5vardims++;    /* that counts, too */
     }
-    else {
-      gaprnt(2,"Do not use Pascals as pressure units unless data format is GRIB2\n");
-      goto err9;
+    i++;
+  } while ((more=another(&ch))>0);
+  if (more<0) return (0);
+
+  /* The rest tells what it is */
+  ch = d->line.mrec+(ch-d->line.rec);
+  for (len=strlen(ch); len>0 && (ch[len-1]=='\n' || ch[len-1]=='\r' || ch[len-1]==' '); len--);
+  pvar->varnm = gakeep(ch,len);
+
+  /* -1,20: the times of a variable are together; -1,40: other numbers than floats */
+  if (pvar->units[0]==-1 && pvar->units[1]==20) pvar->var_t = 1;
+  if (pvar->units[0]==-1 && pvar->units[1]==40) {
+    if (pvar->units[2]==1) pvar->dfrm = 1;
+    if (pvar->units[2]==2) pvar->dfrm = (pvar->units[3]==-1) ? -2 : 2;
+    if (pvar->units[2]==4) pvar->dfrm = 4;
+  }
+  return (1);
+}
+
+static gaint ddfvars (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+gaint i,rc;
+size_t sz;
+
+  if (!argint(a,&(pfi->vnum)) || pfi->vnum<0) {
+    pfi->vnum = 0;
+    return (wrong("Missing or invalid variable count"));
+  }
+  /* One more, for what is asked of the first when there is none */
+  sz = ((size_t)pfi->vnum+1)*sizeof(struct gavar);
+  if (pfi->pvar1) gree(pfi->pvar1,"pvar2");
+  pfi->pvar1 = (struct gavar *)galloc(sz,"pvar2");
+  if (pfi->pvar1==NULL) return (NOMEMORY);
+  memset (pfi->pvar1,0,sz);
+
+  for (i=0; i<pfi->vnum; ) {
+    if (!nextline(d)) {
+      gaprnt (0,"Open Error:  Unexpected EOF reading variables\n");
+      gaprntf (2,"Was expecting %i records.  Found %i.\n",pfi->vnum,i);
+      return (BADFILE);
+    }
+    rc = 0;
+    if (!gavarline(d->line.mrec) && *(d->line.mrec)!='/') rc = comment(d);    /* names of HDF5 can have a / in front */
+    else if (argis(a,"endvars")) {
+      gaprnt (0,"Open Error:  Unexpected ENDVARS record\n");
+      gaprntf (2,"Was expecting %i records.  Found %i.\n",pfi->vnum,i);
+      rc = BADLINE;
+    }
+    else if (!variable(d,pfi->pvar1+(i++))) rc = wrong("Invalid variable record");
+    if (rc) return (rc);
+  }
+  do {
+    if (!nextline(d)) {
+      gaprnt (0,"Open Error:  Missing ENDVARS statement.\n");
+      return (BADFILE);
+    }
+    if (argis(a,"endvars")) {
+      d->has |= HASVARS;
+      return (0);
+    }
+    if (isrecord(d)) {
+      gaprntf (0,"Open Error:  Looking for \"endvars\", found \"%s\" instead.\n",d->line.rec);
+      return (BADLINE);
+    }
+  } while (!(rc=comment(d)));
+  return (rc);
+}
+
+
+/* ---- pdef ---- */
+
+/* How the grid of the file lies on the earth, and how many numbers tell it.
+   wind is set if the wind is along the grid, and is to be turned. */
+
+static const struct {
+  const char *name;
+  gaint kind,wind,numbers;
+} projections[] = {
+  {"nps",1,1,4}, {"sps",2,1,4}, {"lcc",3,0,9}, {"lccr",3,1,9}, {"eta.u",4,1,4}, {"pse",5,0,7}, {"ops",6,0,8},
+  {"bilin",7,1,0}, {"file",8,1,1}, {"general",8,1,1}, {"rotll",9,0,6}, {"rotllr",9,1,6}, {NULL,0,0,0}
+};
+
+static gaint pdefrecord (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gaargs *a=&(d->args);
+char name[4096];
+gaint i,j;
+
+  if (!argint(a,&(pfi->ppisiz)) || !argint(a,&(pfi->ppjsiz)) || !argnext(a)) return (0);
+  for (i=0; projections[i].name && !argis(a,projections[i].name); i++);
+  if (projections[i].name==NULL) return (0);
+  pfi->ppflag = projections[i].kind;
+  pfi->ppwrot = projections[i].wind;
+  if (pfi->ppflag==8) pfi->pdefgnrl = argis(a,"general");
+  for (j=0; j<projections[i].numbers; j++) if (!argdbl(a,pfi->ppvals+j)) return (0);
+  if (pfi->ppflag==8 && ((gaint)(pfi->ppvals[0]+0.1)<1 || (gaint)(pfi->ppvals[0]+0.1)>9)) return (0);
+
+  if (pfi->ppflag==7 || pfi->ppflag==8) {              /* it is in a file */
+    if (!argnext(a) || !argoneof(a,"stream=1 sequential",&(d->pdefread))) return (0);
+    if (!argnext(a) || !argoneof(a,"binary=1 binary-big binary-little packed",&(d->pdefbytes))) return (0);
+    if (!argnext(a)) return (0);
+    filename (d,name,sizeof(name));
+    if (pdfi) fclose (pdfi);
+    pdfi = fopen(name,"rb");
+    if (pdfi==NULL) {
+      gaprntf (0,"  Error opening pdef file:  %s\n",name);
+      return (0);
     }
   }
+  return (1);
+}
+
+static gaint ddfpdef (struct ddf *d) {
+  if (pdefrecord(d)) return (0);
+  d->pfi->ppflag = 0;
+  gaprnt (0,"Open Error: Invalid pdef record.\n");
+  return (BADLINE);
+}
+
+
+/* ---- which record it is ---- */
+
+static const struct {
+  const char *name;
+  gaint (*read) (struct ddf *);
+} records[] = {
+  {"byteswapped",ddfbyteswapped}, {"cachesize",ddfcachesize}, {"chsub",ddfchsub}, {"dset",ddfdset},
+  {"dtype",ddfdtype}, {"edef",ddfedef}, {"fileheader",ddffileheader}, {"format",ddfoptions},
+  {"headerbytes",ddfheaderbytes}, {"index",ddfmap}, {"options",ddfoptions}, {"pdef",ddfpdef},
+  {"stid",ddfpair}, {"stnmap",ddfmap}, {"tdef",ddftdef}, {"theader",ddfheaderbytes}, {"title",ddftitle},
+  {"toff",ddftoff}, {"toffvar",ddfpairs}, {"trailerbytes",ddftrailerbytes}, {"tvar",ddfpairs},
+  {"undef",ddfundef}, {"unpack",ddfunpack}, {"vars",ddfvars}, {"vectorpairs",ddfvectorpairs},
+  {"xdef",ddfaxis}, {"xvar",ddfpair}, {"xyheader",ddfxyheader}, {"xytrailer",ddfxytrailer},
+  {"ydef",ddfaxis}, {"yvar",ddfpair}, {"zdef",ddfaxis}, {"zvar",ddfpair}, {NULL,NULL}
+};
+
+static gaint readrecords (struct ddf *d) {
+static const char *names[7] = {"XDEF","YDEF","ZDEF","TDEF","UNDEF","DSET","VARS"};
+gaint i,rc=0;
+
+  while (nextline(d)) {
+    if (!isrecord(d)) rc = comment(d);
+    else {
+      for (i=0; records[i].name && !argis(&(d->args),records[i].name); i++);
+      if (records[i].name) rc = records[i].read(d);
+      else rc = wrong("Unknown keyword in description file");
+    }
+    if (rc) return (rc);
+  }
+  for (i=0; i<7; i++) {
+    if (d->has & (1<<i)) continue;
+    gaprntf (0,"Open Error:  missing %s record \n",names[i]);
+    rc = BADFILE;
+  }
+  return (rc);
+}
+
+
+/* ---- the index of a GRIB file, and the map of a station file ---- */
+
+/* n numbers of 4 or 8 bytes, in memory of their own.  It is NULL if there are
+   none, or if something is wrong, which rc then tells. */
+
+static void *readnumbers (FILE *file, gaint n, size_t size, gaint swap, gaint *rc) {
+void *data;
+  if (*rc || n<1) return (NULL);
+  data = galloc(size*n,"index");
+  if (data==NULL) *rc = NOMEMORY;
+  else if (fread(data,size,n,file)!=(size_t)n) {
+    gree (data,"index");
+    data = NULL;
+    *rc = BADFILE;
+  }
+  else if (swap && size==4) gabswp (data,n);
+  else if (swap) gabswp8 (data,n);
+  return (data);
+}
+
+/* The oldest have them in 4 bytes, the first bit for the sign, whatever the machine */
+
+static gaint readsigned (FILE *file, gaint *rc) {
+unsigned char four[4];
+gaint v;
+  if (*rc) return (0);
+  if (fread(four,1,4,file)!=4) {
+    *rc = BADFILE;
+    return (0);
+  }
+  v = gagbb(four,1,31);
+  return (gagbb(four,0,1) ? -v : v);
+}
+
+static gaint *readallsigned (FILE *file, gaint n, gaint *rc) {
+gaint *data,i;
+  if (*rc || n<1) return (NULL);
+  data = (gaint *)galloc(sizeof(gaint)*(size_t)n,"index");
+  if (data==NULL) {
+    *rc = NOMEMORY;
+    return (NULL);
+  }
+  for (i=0; i<n && !*rc; i++) data[i] = readsigned(file,rc);
+  return (data);
+}
+
+/* That of gribmap.  What is read is given to the gafile at once, so that it is
+   given back with that if something goes wrong. */
+
+static gaint readgribmap (struct ddf *d, FILE *file) {
+struct gafile *pfi=d->pfi;
+struct gaindx *map;
+struct gaindxb *big;
+unsigned char version=0,ibm[4];
+gaint swap=0,rc=0,i;
+
+  map = (struct gaindx *)galloc(sizeof(struct gaindx),"pindx");
+  if (map==NULL) return (NOMEMORY);
+  memset (map,0,sizeof(struct gaindx));
+  pfi->pindx = map;
+  fseek (file,1L,SEEK_SET);
+  if (fread(&version,1,1,file)!=1) rc = BADFILE;
+
+  if (version==2 || version==3) {  /* they are no longer written */
+    map->type = version;
+    map->hinum = readsigned(file,&rc);
+    map->hfnum = readsigned(file,&rc);
+    map->intnum = readsigned(file,&rc);
+    map->fltnum = readsigned(file,&rc);
+    if (version==2) fseek (file,7L,SEEK_CUR);          /* the first time */
+    map->hipnt = readallsigned(file,map->hinum,&rc);
+    map->hfpnt = (gafloat *)readnumbers(file,map->hfnum,sizeof(gafloat),0,&rc);
+    map->intpnt = readallsigned(file,map->intnum,&rc);
+    if (!rc && map->fltnum>0) {
+      map->fltpnt = (gafloat *)galloc(sizeof(gafloat)*(size_t)map->fltnum,"fltpnt");
+      if (map->fltpnt==NULL) rc = NOMEMORY;
+      for (i=0; i<map->fltnum && !rc; i++) {
+        if (fread(ibm,1,4,file)!=4) rc = BADFILE;
+        else map->fltpnt[i] = ibm2flt(ibm);
+      }
+    }
+  }
+  else if (!rc) {                  /* 1, 4, and 5 */
+    fseek (file,0L,SEEK_SET);
+    if (fread(map,sizeof(struct gaindx),1,file)!=1) rc = BADFILE;
+    map->hipnt = map->intpnt = NULL;
+    map->hfpnt = map->fltpnt = NULL;
+    if (map->type>>24 > 0) swap = 1;
+    if (swap) gabswp (map,5);
+    if (!rc && map->type!=1 && map->type!=4 && map->type!=5) {
+      gaprntf (0,"Invalid version number %i in GRIB index file\n",map->type);
+      return (BADFILE);
+    }
+    map->hipnt = (gaint *)readnumbers(file,map->hinum,sizeof(gaint),swap,&rc);
+    map->hfpnt = (gafloat *)readnumbers(file,map->hfnum,sizeof(gafloat),swap,&rc);
+    map->intpnt = (gaint *)readnumbers(file,map->intnum,sizeof(gaint),swap,&rc);
+    map->fltpnt = (gafloat *)readnumbers(file,map->fltnum,sizeof(gafloat),swap,&rc);
+    if (!rc && map->type>=4) {     /* places beyond 2 GB in the GRIB file */
+      if (sizeof(off_t)!=8) {
+        gaprnt (0,"Open Error:  Version 4 index file not compatible with size of off_t\n");
+        return (BADFILE);
+      }
+      if (map->hinum<5) rc = BADFILE;
+      else {
+        big = (struct gaindxb *)galloc(sizeof(struct gaindxb),"pindxb");
+        if (big==NULL) return (NOMEMORY);
+        pfi->pindxb = big;
+        big->bignum = map->hipnt[4];
+        big->bigpnt = (off_t *)readnumbers(file,big->bignum,sizeof(off_t),swap,&rc);
+      }
+    }
+  }
+  if (rc==BADFILE) gaprntf (0,"Error reading GRIB1 index file %s\n",pfi->mnam);
+  return (rc);
+}
+
+#if GRIB2
+static gaint readgrib2map (struct ddf *d, FILE *file) {
+struct gafile *pfi=d->pfi;
+struct gag2indx *map;
+gaint swap=0,rc=0,head[4];
+
+  map = (struct gag2indx *)galloc(sizeof(struct gag2indx),"g2indx");
+  if (map==NULL) return (NOMEMORY);
+  memset (map,0,sizeof(struct gag2indx));
+  pfi->g2indx = map;
+  if (fread(&(map->version),sizeof(gaint),1,file)!=1) rc = BADFILE;
+  if (map->version>>24 > 0) swap = 1;
+  if (swap) gabswp (&(map->version),1);
+  if (!rc && (map->version<1 || map->version>3)) {
+    gaprntf (0,"Unknown GRIB2 index version number: %d\n",map->version);
+    return (BADFILE);
+  }
+  map->bigflg = (map->version==2);
+  if (!rc && map->version==3) {
+    if (fread(head,sizeof(gaint),4,file)!=4) rc = BADFILE;
+    else {
+      if (swap) gabswp (head,4);
+      map->bigflg = head[0];
+      map->trecs = head[1];
+      map->tsz = head[2];
+      map->esz = head[3];
+    }
+  }
+  if (map->bigflg && sizeof(off_t)!=8) {
+    gaprnt (0,"Open Error:  Version 4 index file not compatible with size of off_t\n");
+    return (BADFILE);
+  }
+  if (!rc) {
+    if (fread(&(map->g2intnum),sizeof(gaint),1,file)!=1) rc = BADFILE;
+    else if (swap) gabswp (&(map->g2intnum),1);
+  }
+  map->g2intpnt = (gaint *)readnumbers(file,map->g2intnum,sizeof(gaint),swap,&rc);
+  if (map->bigflg) map->g2bigpnt = (off_t *)readnumbers(file,map->g2intnum,sizeof(off_t),swap,&rc);
+  if (rc==BADFILE) gaprntf (0,"Error reading GRIB2 index file %s\n",pfi->mnam);
+  return (rc);
+}
 #endif
 
-  /* Parse the vector pairs */
-  npairs = 0;
-  if (vectorpairs) {
-    vplist = vectorpairs; 
-    sz = strlen(vplist)+1;
-    if ((pair = (char *)galloc(sz,"pair"))==NULL) {
-      gaprnt(0,"memory allocation error for list of vector pairs\n");
-      goto err8;
-    } 
+/* That of stnmap */
+
+static gaint readstnmap (struct ddf *d, FILE *file) {
+struct gafile *pfi=d->pfi;
+char head[16];
+gaint swap=0,rc=0,two[2];
+
+  memset (head,0,sizeof(head));
+  if (fread(head,1,16,file)==16 && !strncmp(head,"GrADS_stnmapV002",16)) {
+    d->mcnt = readsigned(file,&rc);
+    d->maxlv = readsigned(file,&rc);
+    pfi->tstrt = readallsigned(file,d->mcnt,&rc);
+    pfi->tcnt = readallsigned(file,d->mcnt,&rc);
+  }
+  else {                           /* version 1 has nothing that tells it */
+    fseek (file,0L,SEEK_SET);
+    if (fread(two,sizeof(gaint),2,file)!=2) rc = BADFILE;
     else {
-      while (1) {
-	/* copy the comma-delimited pair of variable names */
-	getwrd(pair,vplist,strlen(vplist));
-	i=0;
-	while (1) {
-	  if (*(pair+i)=='\0') {
-	    gaprntf (1,"Warning: VECTORPAIRS entry %s is not a pair, such as u,v without a blank\n",pair);
-	    break;
-	  }
-	  if (*(pair+i)==',') {
-	    if (i>=(gaint)sizeof(var1) || strlen(pair)-i>sizeof(var2)) {
-	      gaprnt(1,"Warning: VECTORPAIRS names are too long\n");
-	      break;
-	    }
-
-	    /* get the two variable names that comprise the vector pair */
-	    getstr(var1, pair, i);
-	    getstr(var2, pair+(i+1), strlen(pair)-i+1);
-	    npairs++;
-
-	    /* mark the two variables, the first one as the u-component */
-	    pu = gavarnamed(pfi,var1);
-	    pv = gavarnamed(pfi,var2);
-	    if (pu && pv) {
-	      pu->vecpair = pv->vecpair = npairs;
-	      pu->isu = 1;
-	    }
-	    else {
-	      gaprntf (1,"Warning: VECTORPAIRS variables %s,%s were not found \n",var1,var2);
-	    }
-	    break;
-	  }
-	  i++; 
-	}
-	/* move pointer forward one word */
-	if ((vplist = nxtwrd (vplist))==NULL) break;
-      }
+      if (two[1]>>24 > 0) swap = 1;
+      if (swap) gabswp (two,2);
+      d->mcnt = two[0];
+      d->maxlv = two[1];
+      pfi->tstrt = (gaint *)readnumbers(file,d->mcnt,sizeof(gaint),swap,&rc);
+      pfi->tcnt = (gaint *)readnumbers(file,d->mcnt,sizeof(gaint),swap,&rc);
+      pfi->mtype = 1;
     }
-    gree(pair,"f174");
-    gree(vectorpairs,"f175");
+  }
+  if (rc==BADFILE) gaprntf (0,"Error reading station map file %s\n",pfi->mnam);
+  return (rc);
+}
+
+static gaint readmap (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+FILE *file;
+gaint rc=0;
+
+  if (!pfi->idxflg || !d->mflag) return (0);
+  file = pfi->mnam ? fopen(pfi->mnam,"rb") : NULL;
+  if (file==NULL) {
+    gaprntf (0,"Open Error:  Can't open Station/Index map file %s \n",pfi->mnam ? pfi->mnam : "(null)");
+    return (BADFILE);
+  }
+  if (d->mflag!=2) {
+    if (pfi->type==2) rc = readstnmap(d,file);
+    else if (pfi->idxflg==1) rc = readgribmap(d,file);
+#if GRIB2
+    else rc = readgrib2map(d,file);
+#endif
+  }
+  fclose (file);
+  return (rc);
+}
+
+
+/* ---- what follows from the records ---- */
+
+/* The axis and the only member of an ensemble that no edef told of, or the times
+   of the members */
+
+static gaint completemembers (struct gafile *pfi) {
+struct gaens *ens;
+gaint i;
+
+  if (pfi->ens1==NULL) {
+    pfi->dnum[4] = 1;
+    if (!members(pfi)) return (NOMEMORY);
+    pfi->ens1->name = "1";
+    pfi->ens1->length = pfi->dnum[3];
+    gr2t (pfi->grvals[3],1,&(pfi->ens1->tinit));
+    return (0);
+  }
+  for (i=0; i<pfi->dnum[4]; i++) {
+    ens = pfi->ens1+i;
+    if (ens->length==0) ens->length = pfi->dnum[3];
+    if (ens->tinit.mo==0) gr2t (pfi->grvals[3],1,&(ens->tinit));
+    ens->gt = t2gr(pfi->abvals[3],&(ens->tinit));
+    if (ens->length>pfi->dnum[3]-ens->gt+1) {
+      gaprntf (0,"Open Error:  ensemble %d (%s) extends beyond the time axis limits\n",i,ens->name);
+      return (BADFILE);
+    }
+  }
+  return (0);
+}
+
+/* The units fields of GRIB1 have the levels where those of GRIB2 have them */
+
+static void gribunits (struct gafile *pfi) {
+struct gavar *pvar;
+gaint i,j;
+  if (pfi->idxflg!=1) return;
+  for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    for (j=1; j<4; j++) {
+      pvar->units[j+7] = pvar->units[j];
+      pvar->units[j] = -999;
+    }
+  }
+}
+
+#if GRIB2
+/* Levels in Pascals become those in hPa, but not for gribmap and stnmap */
+
+static gaint pascals (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+gaint i;
+  if (!pfi->pa2mb || d->mflag!=1) return (0);
+  if (pfi->idxflg!=2) {
+    gaprnt (2,"Do not use Pascals as pressure units unless data format is GRIB2\n");
+    return (BADLINE);
+  }
+  for (i=1; i<=pfi->dnum[2]; i++) pfi->grvals[2][i] = pfi->grvals[2][i]/100;
+  return (0);
+}
+#endif
+
+/* Is it U (1) or V (2) of the wind, by the number that it has in GRIB, or neither? */
+
+static gaint windpart (const struct gavar *pvar, gaint grib2) {
+const gadouble *units=pvar->units;
+  if (grib2) return (units[0]==0 && units[1]==2 ? (units[2]==2 ? 1 : units[2]==3 ? 2 : 0) : 0);
+  return (units[0]==33 ? 1 : units[0]==34 ? 2 : 0);
+}
+
+/* Which variables are the two parts of a vector: those of vectorpairs, and U
+   and V of the same levels */
+
+static void vectors (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gavar *u,*v,*pvar,*other;
+char *pair,*comma;
+gaint i,j,len,part,n=0;
+
+  for (pair=d->pairs; pair; pair=nxtwrd(pair)) {
+    len = wrdlen(pair);
+    comma = (char *)memchr(pair,',',len);
+    if (comma==NULL) {
+      gaprntf (1,"Warning: VECTORPAIRS entry %.*s is not a pair, such as u,v without a blank\n",len,pair);
+      continue;
+    }
+    n++;
+    u = gavarnamed(pfi,gakeep(pair,comma-pair));
+    v = gavarnamed(pfi,gakeep(comma+1,pair+len-comma-1));
+    if (u && v) {
+      u->vecpair = v->vecpair = n;
+      u->isu = 1;
+    }
+    else gaprntf (1,"Warning: VECTORPAIRS variables %.*s were not found \n",len,pair);
   }
 
-  /* Find u,v variables -- vector pairs that havn't already been flagged */
-  pvar=pfi->pvar1;
-  for (j=1; j<=pfi->vnum; j++) {
-    /* for GRIB2 data sets */
-    if (pfi->idxflg==2) {
-      /* Look for a variable with units[0-2] == 0,2,2 or 0,2,3  that hasn't been handled yet */
-      if ((pvar->vecpair<0) && 
-	  ((pvar->units[0]==0 && 
-	    pvar->units[1]==2 && 
-	    pvar->units[2]==2) /* variabls is u */ ||   
-	   (pvar->units[0]==0 && 
-	    pvar->units[1]==2 && 
-	    pvar->units[2]==3))) /* variabls is v */ {
-	if (pvar->units[2]==2) 
-	  rc = 3;
-	else 
-	  rc = 2; 
-	/* Look for a matching variable with all units fields equal */
-	pvar2 = pfi->pvar1;
-	i = 0;
-	while (i<pfi->vnum) {
-	  if ((pvar2->vecpair<0) &&        
-	      (pvar2->units[0]==pvar->units[0]) &&
-	      (pvar2->units[1]==pvar->units[1]) &&
-	      (pvar2->units[2]==rc) &&
-	      (pvar2->units[8]==pvar->units[8]) &&
-	      (pvar2->units[9]==pvar->units[9]) &&
-	      (pvar2->units[10]==pvar->units[10])) break;
-	  pvar2++; i++;
-	}	
-	if (i<pfi->vnum) { /* We've got a match! */
-	  npairs++;
-	  /* set the gavar parameters */
-	  pvar->vecpair=npairs;
-	  pvar2->vecpair=npairs;
-	  if (pvar->units[2]==2) 
-	    pvar->isu=1; 
-	  else 
-	    pvar2->isu=1;
-	}      
-      }
+  for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    part = windpart(pvar,pfi->idxflg==2);
+    if (part==0 || pvar->vecpair>=0) continue;
+    for (j=0; j<pfi->vnum; j++) {
+      other = pfi->pvar1+j;
+      if (other->vecpair<0 && windpart(other,pfi->idxflg==2)==3-part && other->units[8]==pvar->units[8] &&
+          other->units[9]==pvar->units[9] && other->units[10]==pvar->units[10]) break;
     }
-    /* for GRIB1 and binary data sets */
-    else {
-      /* Look for a variable with units[0]==33,34 that hasn't been handled yet */
-      if ((pvar->units[0]==33 || pvar->units[0]==34) && 
-	  (pvar->vecpair<0)) {
-	if (pvar->units[0]==33) 
-	  rc = 34; 
-	else 
-	  rc = 33;
-	/* Look for a matching variable with all units fields equal */
-	pvar2 = pfi->pvar1;
-	i = 0;
-	while (i<pfi->vnum) {
-	  if ((pvar2->vecpair<0) &&        
-	      (pvar2->units[0]==rc) &&
-	      (pvar2->units[8]==pvar->units[8]) &&
-	      (pvar2->units[9]==pvar->units[9]) &&
-	      (pvar2->units[10]==pvar->units[10])) break;
-	  pvar2++; i++;
-	}
-	if (i<pfi->vnum) { /* We've got a match! */
-	  npairs++;
-	  /* set the gavar parameters */
-	  pvar->vecpair=npairs;
-	  pvar2->vecpair=npairs;
-	  if (pvar->units[0]==33) 
-	    pvar->isu=1;
-	  else 
-	    pvar2->isu=1;
-	}
-      }
-    }
-    pvar++;
+    if (j==pfi->vnum) continue;
+    pvar->vecpair = other->vecpair = ++n;
+    if (part==1) pvar->isu = 1;
+    else other->isu = 1;
   }
-  if (err) goto retrn;  /* end of vector pair management */
+}
 
-  /* Chect time count in station index file and descriptor file */
-  if (pfi->type>1 && mflag==1) {
-    if (mcnt==-1) {
+/* Do the records go together? */
+
+static gaint conflicts (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+gaint i,rc=0;
+
+  if (pfi->type>1 && d->mflag==1) {
+    if (d->mcnt==-1) {
       gaprnt (0,"Open Error: missing STNMAP record\n");
-      err=1;
-    } else if (mcnt != pfi->dnum[3]) {
+      rc = BADFILE;
+    } else if (d->mcnt!=pfi->dnum[3]) {
       gaprnt (0,"Open Error: Inconsistent time count\n");
-      gaprntf (0,"  Count in station map file = %i\n",mcnt);
+      gaprntf (0,"  Count in station map file = %i\n",d->mcnt);
       gaprntf (0,"  Count in descriptor file = %i\n",pfi->dnum[3]);
-      err=1;
+      rc = BADFILE;
     }
+    if (rc) return (rc);
   }
-
-  if (err) goto retrn;
-
+  if (pfi->tlpst>=pfi->dnum[3]) {  /* where it was in front of tdef */
+    gaprnt (0,"Open Error:  Invalid toff value\n");
+    return (BADFILE);
+  }
   if (pfi->adios2flg && (pfi->tmplat || pfi->ppflag)) {
-    gaprnt(0,"Open Error: BP5 currently supports non-templated, non-PDEF grids only\n");
-    goto retrn;
+    gaprnt (0,"Open Error: BP5 currently supports non-templated, non-PDEF grids only\n");
+    return (BADFILE);
   }
   if (pfi->adios2flg && pfi->type!=1) {
-    gaprnt(0,"Open Error: BP5 currently supports gridded data only\n");
-    goto retrn;
+    gaprnt (0,"Open Error: BP5 currently supports gridded data only\n");
+    return (BADFILE);
   }
-
-  /* Make sure there are no conflicting options and data types */
-  pvar=pfi->pvar1;
-  for (j=1; j<=pfi->vnum; j++) {
-    if (pvar->units[0]==-1 && pvar->units[1]==20) {
-      if (pfi->tmplat) {
-	gaprnt(0,"Open Error: Variables with transposed VAR-T dimensions cannot be templated together\n");
-	err=1;
-      }
-      if (hdrb>0) {
-	gaprnt(0,"Open Error: Variables with transposed VAR-T dimensions are incompatible with time headers\n");
-	err=1;
-      }
-      if (trlb>0) {
-	gaprnt(0,"Open Error: Variables with transposed VAR-T dimensions are incompatible with TRAILERBYTES\n");
-	err=1;
-      }
+  for (i=0; i<pfi->vnum; i++) {
+    if (!pfi->pvar1[i].var_t) continue;
+    if (pfi->tmplat) {
+      gaprnt (0,"Open Error: Variables with transposed VAR-T dimensions cannot be templated together\n");
+      rc = BADFILE;
     }
-    pvar++;
+    if (d->head>=4) {
+      gaprnt (0,"Open Error: Variables with transposed VAR-T dimensions are incompatible with time headers\n");
+      rc = BADFILE;
+    }
+    if (d->tail>=4) {
+      gaprnt (0,"Open Error: Variables with transposed VAR-T dimensions are incompatible with TRAILERBYTES\n");
+      rc = BADFILE;
+    }
   }
-  if (err) goto retrn;
+  return (rc);
+}
 
-  /* Figure out locations of variables within a time group */
-  pvar = pfi->pvar1;
+/* Where the grids of the variables are within a time, counted in numbers of as
+   many bytes as the first variable has */
 
-  /* Grid data */
-  if (pfi->type==1) {
-    if ((gadouble)pfi->dnum[0]*pfi->dnum[1] > 2147483647.0 && pfi->ncflg==0 && !pfi->adios2flg) {
-      /* the places of the grids in the file count from this product */
-      gaprntf (0,"Open Error: A grid of %d x %d points is too large for this kind of file\n",
-	       pfi->dnum[0],pfi->dnum[1]);
-      err=1;
-      goto retrn;
-    }
-    pfi->gsiz = (gaint)((gadouble)pfi->dnum[0]*pfi->dnum[1] > 2147483647.0 ? 2147483647 : pfi->dnum[0]*(long)pfi->dnum[1]);
-    if (pfi->ppflag) pfi->gsiz = pfi->ppisiz * pfi->ppjsiz;
-    /* add the XY header/trailer to gsiz */
-    if (pfi->xyhdr) {
-      if (pvar->dfrm == 1) {
-	pfi->xyhdr = pfi->xyhdr*4/1;          
-      } 
-      else if (pvar->dfrm ==  2 || pvar->dfrm == -2 ) {
-	pfi->xyhdr = pfi->xyhdr*4/2;
-      } 
-      pfi->gsiz = pfi->gsiz + pfi->xyhdr;
-    }
-    if (pfi->xytrlr) {
-      if (pvar->dfrm == 1) {
-	pfi->xytrlr = pfi->xytrlr*4/1;          
-      } 
-      else if (pvar->dfrm ==  2 || pvar->dfrm == -2 ) {
-	pfi->xytrlr = pfi->xytrlr*4/2;
-      } 
-      pfi->gsiz = pfi->gsiz + pfi->xytrlr;
-    }
+static gaint places (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+struct gavar *pvar=pfi->pvar1;
+gadouble points=(gadouble)pfi->dnum[0]*pfi->dnum[1];
+gaint size,mark,i,levs,plain=0;
+off_t at,head,tail;
 
-    /* adjust the size of hdrb and trlb for non-float data */
-    if (pvar->dfrm == 1) {
-      hdrb = hdrb*4/1;
-      trlb = trlb*4/1;
-    } 
-    else if (pvar->dfrm == 2 || pvar->dfrm == -2 ) {
-      hdrb = hdrb*4/2;
-      trlb = trlb*4/2;
-    } 
-    
-    if (pfi->seqflg) {
-      /* pad the grid size with 2 4-byte chunks */
-      if (pvar->dfrm == 1) {
-	pfi->gsiz += 8;
-      } 
-      else if (pvar->dfrm == 2 || pvar->dfrm == -2 ) {
-	pfi->gsiz += 4;
-      } 
-      else {
-	pfi->gsiz += 2;             
-      }
-      /* pad the header with 2 4-byte chunks*/
-      if (hdrb>0) {
-	if (pvar->dfrm == 1) {
-	  hdrb = hdrb + 8;
-	} 
-	else if (pvar->dfrm == 2 || pvar->dfrm == -2 ) {
-	  hdrb = hdrb + 4;
-	} 
-	else {
-	  hdrb += 2; 
-	}
-      }
-      /* how far we have to go into the file before getting to 1st var */
-      if (pvar->dfrm == 1) {
-	pvar->offset = 4+hdrb;
-	acum = 4+hdrb;
-      } 
-      else if (pvar->dfrm == 2 || pvar->dfrm == -2 ) {
-	pvar->offset = 2+hdrb;
-	acum = 2+hdrb;
-      } 
-      else {
-	pvar->offset = 1+hdrb;
-	acum = 1+hdrb;
-      } 
-    }
-    else {
-      /* how far we have to go into the file before getting to 1st var */
-      pvar->offset = hdrb;
-      acum = hdrb;
-    }
-
-    levs = pvar->levels;
-    if (levs==0) levs=1;
-    pvar->recoff = 0;
-    recacm = 0;
-    pvar++;
-    acumvz=acum;
-
-    for (i=1; i<pfi->vnum; i++) {
-      if (pvar->var_t) {   
-	acum = acum + levs*(pfi->gsiz)*(pfi->dnum[3]); 
-      } else {                              
-	acum = acum + (levs*pfi->gsiz);
-	acumstride = acum ;
-      }
-      recacm += levs;
-      pvar->offset = acum;
-      pvar->recoff = recacm;
-      levs = pvar->levels;
-      if (levs==0) levs=1;
-      pvar++;
-    }
-
-    recacm += levs;
-
-    /* last variable */
-    acum = acum + (levs*pfi->gsiz);
-
-    pfi->tsiz = acum;
-    pfi->trecs = recacm;
-    if (pfi->seqflg) pfi->tsiz-=1;
-    pfi->tsiz += trlb;
-    
-  } 
-  else {   /* non grid data */
-
-    for (i=0; i<pfi->vnum; i++) {
-      if (pvar->levels!=0) break;
-      pvar->offset = i;
-      pvar++;
-    }
-    for (j=i; j<pfi->vnum; j++) {
-      if (pvar->levels==0) {
-	if (!(pfi->bufrflg)) {   /* order of variables doesn't matter for BUFR data */
-	  gaprnt (0,"Open Error: Variables out of order\n");
-	  gaprnt (0,"  Non-vertical variables must go first\n");
-	  goto retrn;
-	}
-      }
-      pvar->offset = j-i;
-      pvar++;
-    }
-    pfi->lvnum = pfi->vnum - i;
+  if (pfi->type!=1) {              /* stations: variables without levels come first */
+    for (i=0; i<pfi->vnum && pvar[i].levels==0; i++) pvar[i].offset = i;
     pfi->ivnum = i;
+    pfi->lvnum = pfi->vnum-i;
+    for (; i<pfi->vnum; i++) {
+      if (pvar[i].levels==0 && !pfi->bufrflg) {        /* for BUFR it doesn't matter */
+        gaprnt (0,"Open Error: Variables out of order\n");
+        gaprnt (0,"  Non-vertical variables must go first\n");
+        return (BADFILE);
+      }
+      pvar[i].offset = i-pfi->ivnum;
+    }
+    return (0);
   }
 
-/* set the global calendar and check if we are trying to change with a new file...
-   we do this here to set the calandar for templating */
+  if (points>INT_MAX && pfi->ncflg==0 && !pfi->adios2flg) {
+    gaprntf (0,"Open Error: A grid of %d x %d points is too large for this kind of file\n",pfi->dnum[0],pfi->dnum[1]);
+    return (BADFILE);
+  }
+  pfi->gsiz = points>INT_MAX ? INT_MAX : (gaint)points;
+  if (pfi->ppflag) pfi->gsiz = pfi->ppisiz*pfi->ppjsiz;
 
-  if (mfcmn.cal365<0) {
-    mfcmn.cal365 = cal365;
+  size = (pvar->dfrm==1) ? 1 : (pvar->dfrm==2 || pvar->dfrm==-2) ? 2 : 4;
+  mark = pfi->seqflg ? 4/size : 0; /* the length in front of a record of Fortran, and behind it */
+  pfi->xyhdr = pfi->xyhdr/size;
+  pfi->xytrlr = pfi->xytrlr/size;
+  pfi->gsiz += pfi->xyhdr+pfi->xytrlr+2*mark;
+  head = d->head/size;
+  if (head>0) head += 2*mark;
+  tail = d->tail/size;
+
+  at = head+mark;
+  for (i=0; i<pfi->vnum; i++) {
+    levs = pvar[i].levels==0 ? 1 : pvar[i].levels;
+    pvar[i].offset = at;
+    pvar[i].recoff = plain;
+    plain += levs;
+    if (i<pfi->vnum-1 && pvar[i+1].var_t) at += (off_t)levs*pfi->gsiz*pfi->dnum[3];
+    else at += (off_t)levs*pfi->gsiz;
+  }
+  if (pfi->vnum==0) {              /* one, all the same */
+    pvar->offset = at;
+    at += pfi->gsiz;
+    plain = 1;
+  }
+  pfi->trecs = plain;
+  pfi->tsiz = at-mark+tail;
+  return (0);
+}
+
+/* Does the index of a GRIB file belong to this descriptor?  One that was made
+   before variables or levels were added to it tells other places for them, from
+   the second time on, and with more times it ends too early.  gribmap -u reads
+   such an index to make it longer, so that this is for open.  Returns 1, after a
+   message, if it does not. */
+
+gaint gamapfits (struct gafile *pfi) {
+struct gaindx *map=pfi->pindx;
+gaint times,grids,members;
+gadouble all;
+
+  if (!pfi->idxflg || pfi->type==2) return (0);
+  times = pfi->dnum[3];
+  grids = pfi->trecs;
+  members = pfi->dnum[4];
+  if (pfi->idxflg==1) {
+    if (map->hinum<4) {
+      gaprntf (0,"Error reading GRIB1 index file %s\n",pfi->mnam);
+      return (1);
+    }
+    times = map->hipnt[1];
+    grids = map->hipnt[2];
+    if (map->hinum>5) members = map->hipnt[5];
+  }
+#if GRIB2
+  else if (pfi->g2indx->version==3) {
+    times = pfi->g2indx->tsz;
+    grids = pfi->g2indx->trecs;
+    members = pfi->g2indx->esz;
+  }
+#endif
+  if (grids!=pfi->trecs || times<pfi->dnum[3] || members<pfi->dnum[4] || (pfi->dnum[4]>1 && times!=pfi->dnum[3])) {
+    gaprntf (0,"Open Error:  The index file %s was made for another descriptor, or before this one was changed\n",pfi->mnam);
+    gaprntf (0,"  It has %i grids at each of %i times for %i members; the descriptor has %i, %i, and %i\n",
+             grids,times,members,pfi->trecs,pfi->dnum[3],pfi->dnum[4]);
+    gaprntf (0,"  Make it again: %s -i %s\n",pfi->idxflg==1 ? "gribmap" : "grib2map",pfi->dnam);
+    return (1);
+  }
+  if (pfi->idxflg==1) {            /* three numbers for each grid, and for those of type 29 twice as many */
+    all = (gadouble)grids*times*members*(map->hipnt[3]==29 ? 2 : 1);
+    if (map->fltnum<3*all || map->intnum<(pfi->pindxb && pfi->pindxb->bignum>0 ? 1 : 3)*all ||
+        (pfi->pindxb && pfi->pindxb->bignum>0 && pfi->pindxb->bignum<2*all)) {
+      gaprntf (0,"Error reading GRIB1 index file %s\n",pfi->mnam);
+      return (1);
+    }
+  }
+  return (0);
+}
+
+/* All files that are open have the same calendar */
+
+static gaint samecalendar (const struct gafile *pfi) {
+  if (mfcmn.cal365<0) mfcmn.cal365 = pfi->calendar;
+  if (mfcmn.cal365==pfi->calendar) return (0);
+  gaprnt (0,"Attempt to change the global calendar...\n");
+  if (mfcmn.cal365) gaprnt (0,"The calendar is NOW 365 DAYS and you attempted to open a standard calendar file\n");
+  else gaprnt (0,"The calendar is NOW STANDARD and you attempted to open a 365-day calendar file\n");
+  return (BADFILE);
+}
+
+/* Room for a row of a grid, or for a report of a station */
+
+static gaint buffers (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+size_t sz;
+  if (!d->mflag) return (0);
+  if (pfi->type>1) {
+    pfi->sbufsz = d->maxlv;
+    sz = (size_t)d->maxlv*sizeof(gafloat);
+    pfi->sbuf = (gafloat *)galloc(sz,"sbuf1");
+    if (pfi->sbuf==NULL) return (NOMEMORY);
   } else {
-    if (cal365 != mfcmn.cal365) {
-      gaprnt(0,"Attempt to change the global calendar...\n");
-      if (mfcmn.cal365) {
-	gaprnt(0,"The calendar is NOW 365 DAYS and you attempted to open a standard calendar file\n");
-      } else {
-	gaprnt(0,"The calendar is NOW STANDARD and you attempted to open a 365-day calendar file\n");
-      }
-      goto retrn;
+    sz = (size_t)pfi->dnum[0]*sizeof(gadouble);
+    pfi->rbuf = (gadouble *)galloc(sz,"rbuf1");
+    if (pfi->rbuf==NULL) return (NOMEMORY);
+    if (pfi->idxflg) {             /* for unpacking GRIB1 */
+      pfi->pbuf = (unsigned char *)galloc(sz,"pbuf1");
+      if (pfi->pbuf==NULL) return (NOMEMORY);
     }
   }
+  pfi->ubuf = (char *)galloc(sz,"ubuf1");
+  return (pfi->ubuf==NULL ? NOMEMORY : 0);
+}
 
-  /* Allocate an I/O buffer.
-     If we're just parsing the descriptor (mflag==0), no need to do this */
-  if (mflag) {
-    if (pfi->type > 1) {
-      /* for station data, the buffer is the size of max levels  */
-      if (pfi->bufrflg) maxlv=1;    /* maxlv not used for BUFR interface, set to 1 */
-      size = maxlv * sizeof(gafloat);
-      sz = size;
-      pfi->sbuf = (gafloat *)galloc(sz,"sbuf1");
-      pfi->sbufsz = maxlv;
-      if (pfi->sbuf==NULL) {
-	gaprnt(0,"Open Error: memory allocation failed for sbuf\n");
-	goto err8;
-      }
-      
-    } else {
-      /* for grids, the buffer is the size of one row */
-      size = pfi->dnum[0] * sizeof(gadouble);
-      sz = size;
-      pfi->rbuf = (gadouble *)galloc(sz,"rbuf1");
-      if (pfi->rbuf==NULL) {
-	gaprnt(0,"Open Error: memory allocation failed for rbuf\n");
-	goto err8;
-      }
-      /* pbuf is used for unpacking grib1 data */
-      if (pfi->idxflg) {
-	pfi->pbuf = (unsigned char *)galloc(sz,"pbuf1");
-	if (pfi->pbuf==NULL)  {
-	  gaprnt(0,"Open Error: memory allocation failed for pbuf\n");
-	  goto err8;
-	}
-      }
+/* If the name of the file is a template: for each time of each member, the first
+   time that is in the same file, or -1 if the member hasn't got that time.  BUFR
+   files are treated the same, so that they are not read before that is needed. */
+
+static gaint templates (struct gafile *pfi) {
+struct gaens *ens;
+struct dt start,now;
+gaint e,t,flag,from,*fnums;
+char *name=NULL,*last;
+
+  if (!pfi->tmplat && !pfi->bufrflg) return (0);
+  pfi->fnums = (gaint *)galloc(sizeof(gaint)*pfi->dnum[3]*pfi->dnum[4],"fnums1");
+  if (pfi->fnums==NULL) return (NOMEMORY);
+
+  for (e=1; e<=pfi->dnum[4]; e++) {
+    ens = pfi->ens1+e-1;
+    if (ens->gt<1 || ens->gt>pfi->dnum[3]) {
+      gaprntf (0,"Open Error:  ensemble %d (%s) begins beyond the time axis limits\n",e,ens->name);
+      return (BADFILE);
     }
-    pfi->ubuf = (char *)galloc(sz,"ubuf1");
-    if (pfi->ubuf==NULL) {
-      gaprnt(0,"Open Error: memory allocation failed for ubuf\n");
-      goto err8;
+    fnums = pfi->fnums+(size_t)(e-1)*pfi->dnum[3]-1;   /* times count from 1 */
+    for (t=1; t<=pfi->dnum[3]; t++) fnums[t] = -1;
+    gr2t (pfi->grvals[3],ens->gt,&start);
+    last = NULL;
+    from = ens->gt;
+    for (t=ens->gt; t==ens->gt || t<ens->gt+ens->length; t++) {
+      gr2t (pfi->grvals[3],(gadouble)t,&now);
+      name = gafndt(pfi->name,t==ens->gt ? &start : &now,&start,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,e,&flag);
+      if (name==NULL) {
+        gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
+        if (last) gree(last,"f176");
+        return (NOMEMORY);
+      }
+      if (t==ens->gt) {
+        if (flag==0) {
+          gaprnt (1,"Warning: OPTIONS keyword \"template\" is used, but the \n");
+          gaprnt (1,"   DSET entry contains no substitution templates.\n");
+        }
+        pfi->tmplat = (flag==0) ? 1 : flag;
+        if (pfi->type==1 && pfi->ncflg==0 && pfi->dnum[4]>1) {
+          if (pfi->idxflg==0 && flag==1) {
+            gaprnt (0,"Open Error: If the data type is gridded binary, \n");
+            gaprnt (0,"  and the E dimension size is greater than 1 \n");
+            gaprnt (0,"  and templating in the T dimension is used,\n");
+            gaprnt (0,"  then templating in the E dimension must also be used.\n");
+            gree (name,"f177");
+            return (BADFILE);
+          }
+          if (pfi->idxflg==1 && flag<2) {
+            gaprnt (0,"Open Error: If the data type is GRIB1 \n");
+            gaprnt (0,"  and the E dimension size is greater than 1 \n");
+            gaprnt (0,"  then templating in the E dimension must be used.\n");
+            gree (name,"f177");
+            return (BADFILE);
+          }
+        }
+      }
+      if (last && strcmp(last,name)) from = t;
+      if (last) gree(last,"f176");
+      last = name;
+      fnums[t] = from;
     }
+    if (last) gree(last,"f177");
   }
+  pfi->fnumc = 0;
+  pfi->fnume = 0;
+  return (0);
+}
 
-  /* If a pre-projected grid, set up the interpolation constants. 
-     If we're just checking the descriptor (mflag==2), no need to do this */
-  if (pfi->ppflag && mflag!=2) {
-    rc = gappcn(pfi,pdefop1,pdefop2);
-    if (rc) goto retrn;
+/* Open a descriptor, as it is named or with .ctl behind it */
+
+static FILE *openddf (char *name, struct gafile *pfi) {
+FILE *file=NULL;
+struct stat info;
+char *other;
+  if (stat(name,&info) || !S_ISDIR(info.st_mode)) file = fopen(name,"r");
+  if (file) {
+    getwrd (pfi->dnam,name,sizeof(pfi->dnam)-1);
+    return (file);
   }
+  other = (char *)galloc(strlen(name)+5,"sname2");
+  if (other==NULL) return (NULL);
+  strcpy (other,name);
+  strcat (other,".ctl");
+  file = fopen(other,"r");
+  if (file) getwrd (pfi->dnam,other,sizeof(pfi->dnam)-1);
+  gree (other,"sname2");
+  return (file);
+}
 
-  /* If the file name is a time series template, figure out
-     which times go with which files, so we don't waste a lot
-     of time later opening and closing files unnecessarily. */
+/* Read a GrADS data descriptor file and fill in the information
+   into a gafile structure.  The gafile structure should be
+   allocated and must be initialized by getpfi.  If this routine
+   returns an error, release the pfi structure and allocated
+   storage via frepfi.  mflag indicates whether to read the
+   stnmap/index file; if this routine is being called to
+   preprocess the dd file then this flag should be 0.
+   A mflag value of 2 will check if the stnmap/index file can be
+   opened, but will not read it; mflag==2 will also turn off
+   calculation of the pdef interpolation values */
 
-  /* BUFR files are treated like templated files, so that the 
-     data file isn't parsed until an I/O request is made */
+gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
+struct ddf d;
+gadouble size;
+gaint rc;
 
-  if (pfi->tmplat || pfi->bufrflg==1) {
-    /* The fnums array is the size of the time axis 
-       multiplied by the size of the ensemble axis. 
-       It contains the t index which generates the filename 
-       that contains the data for each timestep.
-       If the ensemble has no data file for a given time, 
-       the fnums value will be -1 */
-    sz = sizeof(gaint)*pfi->dnum[3]*pfi->dnum[4];
-    pfi->fnums = (gaint *)galloc(sz,"fnums1");   
-    if (pfi->fnums==NULL) {
-      gaprnt(0,"Open Error: memory allocation failed for fnums\n");
-      goto err8;
-    }
-    /* get dt structure for t=1 */
-    gr2t(pfi->grvals[3],1.0,&tdefi); 
-    /* loop over ensembles */
-    ens=pfi->ens1;
-    e=1;
-    while (e<=pfi->dnum[4]) {
-      j = -1; 
-      t=1;
-      /* set fnums value to -1 for time steps before ensemble initial time */
-      while (t<ens->gt) {
-	pfi->fnums[(e-1)*pfi->dnum[3]+t-1] = j;                                                    
-	t++;
-      }
-      j = ens->gt;
-      /* get dt structure for ensemble initial time */
-      gr2t(pfi->grvals[3],ens->gt,&tdefe);
-      /* get filename for initial time of current ensemble member  */
-      ch = gafndt(pfi->name,&tdefe,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,ens->gt,e,&flag);   
-      if (ch==NULL) {
-	gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
-	goto err8;
-      }
-      /* set the pfi->tmplat flag to the flag returned by gafndt */
-      if (flag==0) {
-	gaprnt(1,"Warning: OPTIONS keyword \"template\" is used, but the \n");
-	gaprnt(1,"   DSET entry contains no substitution templates.\n");
-	pfi->tmplat = 1;
-      } else {
-	pfi->tmplat = flag; 
-      }
-      /* for non-indexed, non-netcdf/hdf, gridded data */
-      if (pfi->type==1) {                /* gridded data   */
-	if (pfi->ncflg==0) {             /* not netcdf/hdf */
-	  if (pfi->idxflg==0) {          /* not indexed    */
-	    if ((flag==1) && (pfi->dnum[4]>1)) {
-	      gaprnt(0,"Open Error: If the data type is gridded binary, \n");
-	      gaprnt(0,"  and the E dimension size is greater than 1 \n");
-	      gaprnt(0,"  and templating in the T dimension is used,\n");
-	      gaprnt(0,"  then templating in the E dimension must also be used.\n");
-	      goto retrn;
-	    }
-	  }
-	  else if (pfi->idxflg==1) {     /* GRIB1 */
-	    if ((flag<2) && (pfi->dnum[4]>1)) {
-	      gaprnt(0,"Open Error: If the data type is GRIB1 \n");
-	      gaprnt(0,"  and the E dimension size is greater than 1 \n");
-	      gaprnt(0,"  then templating in the E dimension must be used.\n");
-	      goto retrn;
-	    }
-	  }
-	}
-      }
-      pfi->fnums[(e-1)*pfi->dnum[3]+t-1] = j;                                                    
-      /* loop over remaining valid times for this ensemble */
-      for (t=ens->gt+1; t<ens->gt+ens->length; t++) {
-	/* get filename for time index=t ens=e */
-	gr2t(pfi->grvals[3],(gadouble)t,&tdef);
-	pos = gafndt(pfi->name,&tdef,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,e,&flag);  
-	if (pos==NULL) {
-	  gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
-	  goto err8;
-	}
-	if (strcmp(ch,pos)!=0) {    /* filename has changed */
-	  j = t;   
-	  gree(ch,"f176");
-	  ch = pos;
-	}
-	else {
-	  gree(pos,"f176a");
-	}
-	pfi->fnums[(e-1)*pfi->dnum[3]+t-1] = j;                                                    
-      }
-      gree(ch,"f177");
-
-      /* set fnums value to -1 for time steps after ensemble final time */
-      j = -1;
-      while (t<=pfi->dnum[3]) {
-	pfi->fnums[(e-1)*pfi->dnum[3]+t-1] = j;                                                    
-	t++;
-      }
-      e++; ens++;
-    }
-    pfi->fnumc = 0;
-    pfi->fnume = 0;
+  mfcmn.fullyear = -999;
+  pfi->mfile = NULL;
+  pdfi = NULL;
+  descr = openddf(name,pfi);
+  if (descr==NULL) {
+    gaprnt (0,"Open Error:  Can't open description file\n");
+    return (1);
   }
-  garecfree (&line);
+  memset (&d,0,sizeof(d));
+  d.pfi = pfi;
+  d.name = name;
+  d.mflag = mflag;
+  d.mcnt = -1;
+  d.maxlv = 1;
+
+  rc = readrecords(&d);
+  if (!rc) {
+    if (pfi->cachesize==-1L) {     /* enough for a global grid of 8-byte numbers */
+      size = 8.0*pfi->dnum[0]*pfi->dnum[1];
+      pfi->cachesize = size<(gadouble)LONG_MAX ? (long)size : LONG_MAX;
+    }
+    rc = completemembers(pfi);
+  }
+  if (!rc) {
+    gribunits (pfi);
+    rc = readmap(&d);
+  }
+#if GRIB2
+  if (!rc) rc = pascals(&d);
+#endif
+  if (!rc) vectors (&d);
+  if (!rc) rc = conflicts(&d);
+  if (!rc) rc = places(&d);
+  if (!rc) rc = samecalendar(pfi);
+  if (!rc) rc = buffers(&d);
+  if (!rc && pfi->ppflag && mflag!=2 && gappcn(pfi,d.pdefread,d.pdefbytes)) rc = BADFILE;
+  if (!rc) rc = templates(pfi);
+
+  if (rc==NOMEMORY) gaprnt (0,"Open Error:  Memory allocation Error in gaddes.c\n");
+  if (rc==BADLINE) {
+    gaprnt (0,"  --> The invalid description file record is: \n");
+    garecshow (&d.line);
+  }
+  if (rc) gaprnt (0,"  The data file was not opened. \n");
+  if (d.pairs) gree(d.pairs,"argtext");
+  garecfree (&d.line);
   fclose (descr);
-  if (pdfi) fclose(pdfi);
-
-  return(0);
-
- errm:
-  gaprnt(0,"Open Error: Invalid pdef record.\n");
-  pfi->ppflag = 0;
-  goto err9;
-
- err1:
-  gaprnt (0,"Open Error:  Missing or invalid dimension size.\n");
-  goto err9;
-
- err2:
-  gaprnt (0,"Open Error:  Missing or invalid dimension");
-  gaprnt (0," scaling type\n");
-  goto err9;
-
- err3a_tdef:
-  gaprnt (0,"Open Error:  Start Time missing in tdef card");
-  gaprnt (0," starting value\n");
-  goto err9;
-
- err3b_tdef:
-  gaprnt (0,"Open Error:  Invalid start time in tdef card");
-  gaprnt (0," starting value\n");
-  goto err9;
-
- err3c_tdef:
-  gaprnt (0,"Open Error:  Missing or invalid dimension");
-  gaprnt (0," starting value\n");
-  goto err9;
-
- err3:
-  gaprnt (0,"Open Error:  Missing or invalid dimension");
-  gaprnt (0," starting value\n");
-  goto err9;
-
- err4a_tdef:
-  gaprnt (0,"Open Error:  Time increment missing in tdef\n");
-  gaprnt (0," use 1 for single time data\n");
-  goto err9;
-
- err4b_tdef:
-  gaprnt (0,"Open Error:  Invalid time increment in tdef\n");
-  gaprnt (0," use 1 for single time data\n");
-  goto err9;
-
- err4c_tdef:
-  gaprnt (0,"Open Error:  0 time increment in tdef\n");
-  gaprnt (0," use 1 for single time data\n");
-  goto err9;
-
- err5:
-  gaprnt (0,"Open Error:  Missing or invalid variable");
-  gaprnt (0," count\n");
-  goto err9;
-
- err6:
-  gaprnt (0,"Open Error:  Invalid variable record\n");
-  goto err9;
-
- err6a:
-  gaprnt (0,"Open Error:  Invalid x,y pair\n");
-  goto err9;
-
- err7a: 
-  gaprnt (0,"Open Error:  EOF occurred reading ensemble names\n");
-  goto err9;
-
- err7b:
-  gaprnt (0,"Open Error:  Blank record found in EDEF data\n");
-  goto err9;
-
- err7c:
-  gaprnt (0,"Open Error:  Invalid ensemble grib codes\n");
-  goto err9;
-
- err7d:
-  gaprnt (0,"Open Error:  Invalid ensemble name\n");
-  goto err9;
-
- err7e:
-  gaprnt (0,"Open Error:  Invalid ensemble record\n");
-  goto err9;
-
- err7f:
-  gaprnt (0,"Open Error:  Invalid ensemble keyword\n");
-  goto err9;
-
- err8:
-  gaprnt (0,"Open Error:  Memory allocation Error in gaddes.c\n");
-  goto retrn;
-
- err8a:
-  gaprnt (0,"Open Error:  Version 4 index file not compatible with size of off_t");
-  goto retrn;
-
- err9:
-  gaprnt (0,"  --> The invalid description file record is: \n");
-  garecshow (&line);
-
- retrn:
-  gaprnt (0,"  The data file was not opened. \n");
-  garecfree (&line);
-  fclose (descr);
-  if (mflflg) fclose(mfile);
-  if (pdfi) fclose(pdfi);
-  return(1);
-
+  if (pdfi) fclose (pdfi);
+  return (rc ? 1 : 0);
 }
 
 /* Process linear scaling args */
@@ -2458,11 +1574,11 @@ size_t sz;
   if (vals==NULL) return (-1);
 
   if ((ch = nxtwrd(ch))==NULL) goto err1;
-  if (getdbl(ch,&v1)==NULL) goto err1;
+  if (getdbl(ch,&v1)==NULL || !isfinite(v1)) goto err1;
   if (flag) v2 = 1.0;
   else {
     if ((ch = nxtwrd(ch))==NULL) goto err2;
-    if (getdbl(ch,&v2)==NULL) goto err2;
+    if (getdbl(ch,&v2)==NULL || !isfinite(v2)) goto err2;
   }
   if (dim!=3 && v2<=0.0) goto err2;
   *(vals)   = v2;
@@ -2519,7 +1635,7 @@ size_t sz;
       while (*ch==' ' || *ch=='\t') ch++;
       if (*ch=='\0') goto err3;
     }
-    if (getdbl(ch,&v1)==NULL) goto err1;
+    if (getdbl(ch,&v1)==NULL || !isfinite(v1)) goto err1;
     *vvs = v1;
     vvs++;
   }
@@ -2814,94 +1930,20 @@ struct gaattr *parseattr (char *ch) {
 /* Allocate and initialize a gafile structure */
 
 struct gafile *getpfi (void) {
-struct gafile *pfi;
-gaint i;
-size_t sz;
-
-  sz = sizeof(struct gafile);
-  pfi = (struct gafile *)galloc(sz,"pfi");
+struct gafile *pfi=(struct gafile *)galloc(sizeof(struct gafile),"pfi");
   if (pfi==NULL) return (NULL);
 
-  pfi->name[0]='\0';     /* dset name is null  */
+  /* No names, no flags, and no memory: a plain file, not swapped, with direct
+     access, from south to north and upward, on a lat-lon grid */
+  memset (pfi,0,sizeof(struct gafile));
   pfi->type = 1;         /* Assume grid unless told otherwise */
-  pfi->climo = 0;        /* Native files are not defined climatologies */
-  pfi->cysiz = 0;
-  pfi->tlpflg = 0;       /* Assume file not circular */
-  pfi->bswap = 0;        /* Assume no byte swapping needed */
-  pfi->seqflg = 0;       /* Assume direct access */
-  pfi->yrflg = 0;        /* Assume south to north */
-  pfi->zrflg = 0;        /* Assume bottom to top */
-  pfi->idxflg = 0;       /* Assume binary */
-  pfi->ncflg = 0;        /* Assume not netcdf */
-  pfi->sdfopener = 0;
-  pfi->bufrflg = 0;      /* Assume not bufr */
-  pfi->adios2flg = 0;    /* Assume not ADIOS2 BP5 */
-  pfi->adios2 = NULL;     /* No ADIOS2 state allocated */
+  pfi->undef = -9.99e8;
   pfi->ncid = -999;      /* No netcdf file open */
   pfi->sdid = -999;      /* No hdfsds file open */
   pfi->h5id = -999;      /* No hdf5 file open */
-  pfi->fhdr = 0;         /* Assume no file header */
-  pfi->xyhdr=0;          /* Assume no xyheader */
-  pfi->xytrlr=0;         /* Assume no xytrailer */
   pfi->fseq = -999;      /* No sequence number assigned */
   pfi->dhandle = -999;   /* Assume not a gadods stn data set */
-  pfi->packflg = 0;      /* Assume data are not packed */
-  pfi->opens = 0;
-  pfi->undefattrflg = 0; /* Assume no undef attribute names given */
-  pfi->pa2mb = 0;        /* Assume pressure values are given in mb */
-  pfi->undef = -9.99e8; 
-  pfi->ppisiz = 0;
-  pfi->ppjsiz = 0;
-  pfi->bufrinfo = NULL;
-  pfi->bufrdset = NULL;
-  pfi->attr = NULL;
-  pfi->scattr = NULL;   
-  pfi->ofattr = NULL;   
-  pfi->undefattr = NULL;   
-  pfi->undefattr2 = NULL;   
-  pfi->tempname = NULL;
-  pfi->mnam = NULL;
-  pfi->infile = NULL;
-  pfi->rbuf = NULL;
-  pfi->sbuf = NULL;
-  pfi->sbufsz = 0;
-  pfi->pbuf = NULL;
-  pfi->bbuf = NULL;
-  pfi->ubuf = NULL;
-  pfi->tstrt = NULL;
-  pfi->tcnt = NULL;
-  pfi->mfile = NULL;
-  pfi->vnum = 0;
-  pfi->pvar1 = NULL;
-  pfi->ens1 = NULL;
-  pfi->pindx = NULL;
-  pfi->pindxb = NULL;
-  pfi->fnums = NULL;
-  pfi->pchsub1 = NULL;
-#if GRIB2
-  pfi->g2indx = NULL;
-#endif
-  pfi->wrap = 0;        /* Assume no wrapping */
-  for (i=0; i<5; i++) pfi->dimoff[i] = 0;
-  pfi->title[0] = '\0';
-  pfi->grvals[0] = NULL;
-  pfi->grvals[1] = NULL;
-  pfi->grvals[2] = NULL;
-  pfi->grvals[3] = NULL;
-  pfi->grvals[4] = NULL;
   pfi->grbgrd = -999;
-  pfi->tmplat = 0;
-  pfi->errcnt = 0;
-  pfi->errflg = 0;
-  pfi->ppflag = 0;  /* Assume lat-lon grid */
-  pfi->ppwrot = 0;  /* Assume no wind rotataion */
-  pfi->pdefgnrl = 0; 
-  for (i=0; i<9; i++) pfi->ppi[i] = NULL;
-  for (i=0; i<9; i++) pfi->ppf[i] = NULL;
-  pfi->ppw = NULL;
-  pfi->calendar=0;
-  pfi->nsdfdims = 0; 
-  pfi->sdfdims = NULL;
   pfi->cachesize = -1;   /* if <0, a good default cache size has not been calcuated */
   return (pfi);
 }

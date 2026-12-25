@@ -987,6 +987,7 @@ gaint sdfwdim (struct gafile *, struct gacmn *, gaint, gaint);
 gaint sdfdefdim (gaint, char *, gaint, gaint *, gaint *, gaint, gaint);
 
 gaint gaddes (char *, struct gafile *, gaint);
+gaint gamapfits (struct gafile *);
 gaint deflin (char *, struct gafile *, gaint, gaint);
 gaint deflev (char *, struct garec *, struct gafile *, gaint);
 gaint garecnext (struct garec *, FILE *);
