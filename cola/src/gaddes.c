@@ -72,14 +72,17 @@ gaint n,i;
 void garecfree (struct garec *line) {
   free (line->rec);
   free (line->mrec);
+  free (line->first);
   memset (line,0,sizeof(struct garec));
 }
 
 /* The line that something is wrong with */
 
 void garecshow (struct garec *line) {
-  if (line->mrec==NULL) return;
-  snprintf (pout,1255,"  --> %.1000s%s\n",line->mrec,strlen(line->mrec)>1000 ? " ..." : "");
+char *rec;
+  rec = line->first ? line->first : line->mrec;
+  if (rec==NULL) return;
+  snprintf (pout,1255,"  --> %.1000s%s\n",rec,strlen(rec)>1000 ? " ..." : "");
   gaprnt (0,pout);
 }
 
@@ -106,7 +109,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   gaint flgs[8],e,t,i,j,ii,jj,err,hdrb,trlb,mflflg,cal365;
   gaint mcnt,maxlv,foundvar1,foundvar2;
   size_t sz;
-  struct garec line={NULL,NULL,0,0};
+  struct garec line={NULL,NULL,NULL,0,0};
   char *rec, *mrec, *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
   char path[4096],pdefnm[4096],var1[256],var2[256],ekwrd[6];
   char *varname,*attrname,*attrtype;
@@ -1233,10 +1236,14 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	
     } else if (cmpwrd("vars",rec)) {
       if ( (ch = nxtwrd(rec)) == NULL) goto err5;
-      if ( (pos = intprs(ch,&(pfi->vnum)))==NULL) goto err5;
-      size = pfi->vnum * (sizeof(struct gavar) + 7 );
-      sz = size;
+      if ( (pos = intprs(ch,&(pfi->vnum)))==NULL || pfi->vnum<0) {
+        pfi->vnum = 0;
+        goto err5;
+      }
+      /* one more, for what is asked of the first when there is none */
+      sz = ((size_t)pfi->vnum + 1) * (sizeof(struct gavar) + 7);
       if ((pvar = (struct gavar *)galloc(sz,"pvar2")) == NULL) goto err8;
+      memset (pvar,0,sz);
       pfi->pvar1 = pvar;
       i = 0;
       while (i<pfi->vnum) {
@@ -2546,6 +2553,7 @@ size_t sz;
   vvs++;
   for (i=0; i<pfi->dnum[dim]; i++) {
     if ( (ch = nxtwrd(ch))==NULL) {
+      if (line->first==NULL) line->first = strdup(line->mrec);
       if (garecnext(line,descr)) goto err2;
       ch = line->rec;
       while (*ch==' ' || *ch=='\t') ch++;
@@ -2555,6 +2563,8 @@ size_t sz;
     *vvs = v1;
     vvs++;
   }
+  free (line->first);
+  line->first = NULL;
   *vvs = -999.9;
   pfi->abvals[dim] = vals;
   pfi->grvals[dim] = vals;

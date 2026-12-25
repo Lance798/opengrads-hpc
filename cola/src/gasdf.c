@@ -3656,7 +3656,7 @@ struct dt tdef,tdefi,tdefe,dt1,dt2;
 gadouble *tvals,*evals,v1,v2,temp;
 gaint rc,len,tim1,tim2;
 gaint flgs[1],i,j,jj,t,e,err,flag;
-struct garec line={NULL,NULL,0,0};
+struct garec line={NULL,NULL,NULL,0,0};
 char *rec, *mrec, *ch, *pos, *sname; 
 size_t sz;
   
@@ -4187,7 +4187,10 @@ size_t sz;
     /* parse the variable declarations */
     else if (cmpwrd("vars",rec)) {
       if ((ch = nxtwrd(rec)) == NULL) goto err5;
-      if ((pos = intprs(ch,&(pfi->vnum)))==NULL) goto err5;
+      if ((pos = intprs(ch,&(pfi->vnum)))==NULL || pfi->vnum<0) {
+        pfi->vnum = 0;
+        goto err5;
+      }
       sz = pfi->vnum * sizeof(struct sdfnames) ;
       if ((varnames = (struct sdfnames *) galloc(sz,"varnames")) == NULL) goto err8;
       parms->names1 = varnames;

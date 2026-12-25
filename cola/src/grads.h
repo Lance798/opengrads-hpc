@@ -847,6 +847,7 @@ typedef struct {
 /* A line of a descriptor file (garecnext) */
 struct garec {
   char *rec,*mrec;           /* in lower case, and as it is */
+  char *first;               /* where a list of levels began that goes on in it, or NULL */
   size_t rsize,msize;        /* their sizes */
 };
 
