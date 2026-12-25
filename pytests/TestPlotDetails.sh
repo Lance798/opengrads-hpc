@@ -111,6 +111,35 @@ class Plots(unittest.TestCase):
             self.assertGreater(min(rows), top+3, ends)
             self.assertLess(max(rows), bottom-3, ends)
 
+    def test_corners_of_the_frame(self):
+        """What crosses a corner of a frame that does not lie on grid points: colors were in the wrong place there,
+        or the corner was left white, and lines were missing."""
+        low, high = 2.4, 4.3
+        setup = 'set mproj off\nset lon %g %g\nset lat %g %g\nset z 1\nset grid off\n' % (low, high, low, high)
+        levels = [-8.7+0.5*n for n in range(7)]
+        palette = {2: (250, 60, 60), 3: (0, 220, 0), 4: (30, 60, 255), 5: (0, 200, 200), 6: (240, 0, 130), 7: (230, 220, 50),
+                   8: (240, 130, 40), 9: (160, 0, 200)}
+        for kind in 'shaded', 'shade1', 'shade2', 'shade2b':
+            pixel, (left, right, top, bottom) = self.picture('corners_'+kind, setup+'set gxout %s\nset clevs %s\nset ccols %s\nd a+b/2' % (
+                kind, ' '.join('%g' % level for level in levels), ' '.join(map(str, range(2, 10)))))
+            looked = 0
+            for row in range(top+3, bottom-2, 3):
+                for column in range(left+3, right-2, 3):
+                    x = low+(high-low)*(column+0.5-left)/(right-left)
+                    y = high-(high-low)*(row+0.5-top)/(bottom-top)
+                    value = x+y-14                      # that is what a+b/2 is there
+                    if min(abs(value-level) for level in levels) < 0.03:
+                        continue
+                    want = palette[2+sum(value > level for level in levels)]
+                    self.assertEqual(tuple(pixel(column, row)[:3]), want, (kind, x, y))
+                    looked += 1
+            self.assertGreater(looked, 20000)
+        for level in -8.9, -5.7:                        # across the lower left and the upper right corner
+            pixel, (left, right, top, bottom) = self.picture(
+                'corner_line', setup+'set gxout contour\nset clevs %g\nset clab off\nset ccolor 2\nset cthick 6\nd a+b/2' % level)
+            red = sum(pixel(x, y)[0] > 200 and pixel(x, y)[1] < 120 for y in range(top, bottom+1) for x in range(left, right+1))
+            self.assertGreater(red, 100)
+
     def test_logarithmic_axes(self):
         """Labels at the powers of ten. They were at even steps, all in the last one, and a line to a zero left the frame."""
         def rows(pixel, box, wanted):
@@ -197,7 +226,7 @@ class Plots(unittest.TestCase):
                      'gxprint no.png x200 y150 -b %s.png\n' % (deep, deep, deep, 'n'*4200))
         self.assertIn('Created PNG file on.png ; bgImage = %s/short.png\n' % deep, text)
         self.assertIn('Created PNG file both.png ; bgImage = short.png ; fgImage = %s/short.png\n' % deep, text)
-        self.assertIn('Background image file name is too long', text)
+        self.assertIn('failed to import background image', text)
         self.assertFalse((ROOT/'no.png').exists())
         # the name of the data in full, and a descriptor without its suffix
         (deep/'full.ctl').write_text((ROOT/'grid.ctl').read_text().replace('^', str(deep)+'/'))
@@ -217,9 +246,11 @@ class Plots(unittest.TestCase):
             (ROOT/(name+'.ctl')).write_text(text)
             said = grads('open %s.ctl\nset z 1 100\nset gxout print\nset prnopts %%.3f 100 1\nd lev' % name)
             self.assertIn('\n'+' '.join(levels)+' \n', said, name+said[:1500])
-        # the name in the file, before =>, has room for 256 characters
-        (ROOT/'name.ctl').write_text(head+'zdef 1 linear 1 1\n'+(tail % 'q').replace('q 100', 'n'*600+'=>q 0'))
-        self.assertIn('Invalid variable record', grads('open name.ctl'))
+        # so have the name in the file, before =>, the one in GrADS, and the description
+        (ROOT/'name.ctl').write_text(head+'zdef 1 linear 1 1\n'+(tail % words).replace('q 100', 'n'*600+'=>'+'q'*700+' 0'))
+        said = grads('open name.ctl\nq ctlinfo\nset gxout stat\nd %s+1\nd %s' % ('q'*700, 'q'*699))
+        self.assertIn('\n'+'n'*600+'=>'+'q'*700+'  0  99  '+words.rstrip()+'\n', said)
+        self.assertEqual(said.count('Valid count = 1\n'), 1, said)
 
     def test_formats(self):
         """A format for a number may be %d, may have text and a percent sign, and is refused when it is not one."""

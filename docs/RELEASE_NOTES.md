@@ -1,17 +1,29 @@
 ## opengrads-hpc 1.0.18
 
 Commands, settings, functions, and scripts can be looked up at the prompt, and an
-animation can be saved as a movie.
+animation can be saved as a movie. Names can have any length, and `sdfopen` opens more
+files. The largest parts of the program were written anew in small pieces, and what
+turned out to be wrong on the way is corrected.
 
-Please update if you use NetCDF files in one of these ways, since the values were
-wrong without a message:
+Please update if you use one of these, since the values were wrong without a message.
+In OpenGrADS, too:
 
 - Many packed files opened as one, such as the months of a reanalysis: the scale of
-  the first file was used for all of them, also by OpenGrADS.
+  the first file was used for all of them.
+- `sdfopen` and a file with a single level in Pa, or with evenly spaced ones.
+- Binary files with `options sequential` and numbers of one or two bytes, from the
+  second time on.
+- A GRIB descriptor that was changed after `gribmap` had been run for it.
+- `ave`, `sum`, and the like with an increment and `-b`, as in
+  `ave(ts,t=1,t=9,2,-b)`: every time was taken.
+- `lterp` with `aave` or `amean` to a grid that reaches beyond the source.
+- `amaxlocx`, `amaxlocy`, `aminlocx`, and `aminlocy` of a field without X or Y, such
+  as a zonal mean.
+
+Only in opengrads-hpc:
+
 - A descriptor that fixes a dimension by its number, as in `t,0,z,y,x`: wrong in
   1.0.14 to 1.0.16, and refused by 1.0.17.
-- `sdfopen` and a file with a single level in Pa, or with evenly spaced ones: the
-  levels were wrong, also in OpenGrADS.
 - Many files opened as one by `xdfopen` with `options template 365_day_calendar`: from
   March of a leap year on, the values were those of the day before, in 1.0.9 to 1.0.17.
 
@@ -28,36 +40,54 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - **`animate -gs movie`** writes the animation as a script with a loop, for you to
   change. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
+- **Names of any length** for variables, for what `define` makes, and for members of
+  an ensemble. They were cut after 15 letters, so that `mass_mixing_ratio_of_cloud`
+  and `mass_mixing_ratio_of_rain` had the same name. The short names still work.
+- **`sdfopen` and `xdfopen`** open files with times as NOAA writes them
+  (`yyyymmddhhmmss`), with steps of less than a minute, and with units of time that
+  are not known. In the last two cases T counts the steps, and a message says so.
+- **Many NetCDF files as one with `xdfopen`:** an ensemble in the files has all its
+  members, and the first file may be missing.
 
 ### Improved
 
+- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to set the
+  first level, and `set gxout` with a misspelled word ended `stat`.
 - **`undo` after an animation** brings back the picture from before.
 - **`q commands` and `gxprint fig.gs`** no longer calculate anything again, so they
   are quick also for pictures that took long.
 - **The progress line** knows how much is left in more cases: reading BP5 files,
   `vint`, `fndlvl`, `oacres`, statistics over time, drawing large grids, and
-  `gxprint`. It used to show only the time that had passed.
-- **Ctrl-C** stops long reads of BP5 files, too.
+  `gxprint`. It used to show only the time that had passed. Ctrl-C stops long reads
+  of BP5 files, too.
+- **`open` tells when the index of a GRIB file does not belong to the descriptor,**
+  and files with thousands of variables open in a moment.
+- `gxprint plot.png x1600` is enough; the height follows from the page.
 
 ### Corrected results
 
-- Packed files that `open` or `xdfopen` take as one (`options template`), and
-  descriptors that fix a dimension, as above.
-- Templates of `xdfopen` with a 365-day calendar, as above.
-- Levels with `sdfopen`: 50000 Pa, if it is the only one, was at 500.99 hPa, where
-  nothing is; 1000, 900, and 800 hPa given in Pa were at -8900, -18900, and -28900.
-  Levels without units could be upside down.
+- What is listed at the top.
 - NetCDF and HDF5 variables for which the descriptor lists dimensions that they do
   not have, such as `rho=>rho 40 z,y,x` for a profile. The numbers beside the first
-  were from anywhere, and 1.0.17 ended with compressed files.
+  were from anywhere.
+- Levels without units, which `sdfopen` could put upside down.
+- Colors and lines where they cross a corner of the frame, and arrows and error bars
+  that lie on the frame (ARM and macOS).
+- `q w2gr`, `q xy2gr`, and the like after a plot of time by height or with
+  `set xyrev on`, and after the data of the plot were closed or undefined.
 
 ### Fixed
 
-- NetCDF variables whose `missing_value` has more than one number could end GrADS.
-- A mistake in the first argument of `lterp` or `stnave`, behind another field, as
-  in `d ts-lterp(tss,ps)`, ended GrADS.
+- These no longer end GrADS: a NetCDF variable whose `missing_value` has more than one
+  number; a mistake in the first argument of `lterp` or `stnave`, behind another field,
+  as in `d ts-lterp(tss,ps)`; a script that runs itself, or a function in a script that
+  calls itself without an end; an increment of 0; numbers in dates that are too large;
+  and a damaged index.
 - Text in font 4, which has no file, and in fonts of your own, 6 to 9, was missing,
-  and so was what came after it.
+  and so was what came after it. So were titles after `draw shp` with a number that no
+  shape has.
+- Titles and descriptions of NetCDF-4 files that are of the type string had one letter,
+  or none.
 
 <!-- end of the release page -->
 
@@ -83,6 +113,25 @@ The GrADS baseline remains `2.2.1.oga.1`.
   files and goes through the times in a `while` loop, with the picture in a function
   of its own. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
+- **Names of any length.** The name of a variable in a file or after `define`, and that
+  of a member of an ensemble, had 15 letters at most. `sdfopen` cut the names of a file
+  there, without a word, so that only one of two long ones that begin alike could be
+  had, and `define` refused longer names. A template with `%e` did not find the files
+  of members with longer names. A name can begin with a digit if the file has such a
+  variable (`2m_temperature`). Signs that mean something else in an expression become
+  underscores, so that `T-surface` is `t_surface`; letters of other scripts are
+  letters. Scripts that use the names with 15 letters work as before.
+- **Times of NetCDF files.** Those written as dates, `yyyymmddhhmmss`, were refused: a
+  success was taken for a failure. If the attribute `delta_t` is missing, the increment
+  is the difference of the first two. Files with steps of less than a minute, such as
+  those of large-eddy simulations, with units that are not known, or without units open
+  with T counting the steps. Years in seconds or minutes are years.
+- **Ensembles and templates of `xdfopen`.** With `options template`, an ensemble in the
+  files had its first member only, and with `edef` and one name its first time only. The
+  names in `edef` keep their capitals, which file names with `%e` need. If the first
+  file is missing, the axes are taken from the next one that is there. The records are
+  read by the same functions as those of `open`, so that `ydef` knows `gaust62`, and a
+  list of names can go on in the next line.
 
 ### Everything improved in 1.0.18
 
@@ -103,6 +152,19 @@ The GrADS baseline remains `2.2.1.oga.1`.
   frames of `animate -sec`.
 - The hints after an error know the short commands `r` and `his`; `r 99` with fewer
   commands to repeat was followed by the usage of `clear`.
+- **`set`:** all that an option is given is read first, and takes effect if it is right.
+  Messages name the option. `set mpdset` and `set imprun` keep capital letters in the
+  names of files.
+- **`draw`:** the same; `draw line 1 1 5 5 x` drew the part in front of the mistake.
+- **`open` compares the index of a GRIB1 file with the descriptor.** One that was made
+  before the descriptor was changed gave other variables, such as pressure for
+  temperature, from the second time on. Now `open` says to run `gribmap` again.
+- **`gxprint` and `printim` with `x1600` or `y1200` alone** take the other size from the
+  shape of the page. It was the usual one.
+- **Opening files:** 3,000 variables with ten attributes each take 0.3 instead of 4.5
+  seconds, and opening the same file many times no longer takes 70 kB each time.
+- **Messages** of any length come out whole; they were cut after 1,255 letters.
+- `pdefwrite` closes its file and says why it could not write.
 
 ### Everything fixed in 1.0.18
 
@@ -132,20 +194,62 @@ The GrADS baseline remains `2.2.1.oga.1`.
   level, such as `plev = 50000`, had it at 500.99 hPa instead of 500, so that everything
   drawn from it was undefined; evenly spaced levels, such as 1000, 900, and 800 hPa, were
   at -8900, -18900, and -28900. Unevenly spaced ones were right.
+- **Levels without units with `sdfopen`** were upside down at random, as was the vertical
+  axis then. They now go up.
+- **Binary files.** `options sequential` with numbers of one or two bytes gave values from
+  places beside, from the second time on. So did headers and trailers that are no
+  multiple of four bytes with such numbers.
+- **Averages.** With `-b`, the increment counted for nothing. An increment of 0 ended
+  GrADS; the original program never comes back from it.
+- **`lterp(...,aave)` and `lterp(...,amean)`** gave a box beside the source grid the
+  value of its first column. It has no value now.
+- **`amaxlocx`, `amaxlocy`, `aminlocx`, `aminlocy`, `amax`, `amin`, and `scorr`** take a
+  field that lacks X or Y as `aave` does. `amaxlocy(ave(ts,x=1,x=36),g)` was 1.
+- **The frame.** An edge that crosses a corner of the frame has both ends outside, and
+  was left out, or colors went to the wrong place there. What lies on the frame, such as
+  arrows at the lowest level, was missing on ARM processors.
+- **Positions.** After a plot with exchanged axes, `q w2gr` and `q xy2gr` gave wrong
+  numbers. After `undefine`, `close`, a new `define`, or undo, and always after a time
+  series of a station, `q gr2w`, `q xy2gr`, and the like read memory that had been given
+  back. `q xy2gr` left heights of -999 and below as they were.
+- `q w2gr` after `tloop` or `eloop` returned the coordinate itself instead of the
+  grid number.
 - **An attribute `missing_value` with several numbers** could end GrADS as soon as the
   variable was used, as there was room in memory for one of them only. The
   first two of them count now; the original program knew the first at best.
-- **Levels without units with `sdfopen`** were upside down at random, as was the vertical
-  axis then. They now go up.
 - **`lterp` and `stnave` with a mistake in an argument** behind another operand, such
   as `ts-lterp(tss,ps)`, ended GrADS, in the original program too. `coll2gr` with a
   number beyond 31 read past its list.
+- **Descriptors.** `vars 0` and a negative number; a member of an ensemble that begins in
+  front of the time axis; `toff` in front of `tdef`; a date without a month; a tab behind
+  the size of an axis; the seconds of BUFR times; a directory with the name of the
+  descriptor. A damaged index or station map is told instead of being read beyond its
+  end.
+- **NetCDF.** Files with more than 100 dimensions, or with names of dimensions longer than
+  128 letters, ended GrADS. An attribute of the type string was cut to one letter in the
+  title, and to nothing in the description of a variable. An axis whose values are all the
+  same counts the grid points.
+- **`query`.** A file number 0 or below was the first file. `q gxout` told numbers that
+  `set gxout` does not take, which `hist.gs` and `v2s` tried to set back. `q attr` of a
+  template of HDF5 files told the attributes of another file, and a missing one brought
+  fifteen lines of messages for each time. Scripts get the answer of `q vars`.
+  `q sdfwrite` told the chunk size of E for that of T.
+- **Scripts.** One that runs itself, a list for `exec` that does, a function that calls
+  itself without an end, and a script of `set imprun` that displays something ended GrADS.
+  Now there is a limit, with a message.
 - **Fonts.** Text in a font without a file, such as font 4, printed an error for each
   letter and drew nothing. It is drawn in font 0 now, and said once. Files of your own
   for fonts 6 to 9 (`font6.dat` to `font9.dat`) work. What followed such
   text in the same string was lost.
-- `q w2gr` after `tloop` or `eloop` returned the coordinate itself instead of the
-  grid number.
+- **`draw shp`** with a number that no shape has left the page cut off at the frame, so
+  that titles after it were missing. The outline of a polygon that its file leaves open
+  went astray where the map shows it twice.
+- **`set`.** `set time 00z02jan2000 nonsense` made T run backward, `set dfile 0` was
+  accepted, `set ylpos` told a wrong offset, and `set rgb ... tile` passed on whatever was
+  in memory. Numbers in dates that are too large ended GrADS.
+- `set xyrev on` with `d coll2gr(1)` ended GrADS. `DISABLE FWRITE` in capital letters was
+  an invalid keyword, and `outxwd` with a name over 255 letters wrote over memory.
+- The source compiles without NetCDF, HDF5, and the other libraries, and with HDF4.
 
 ## opengrads-hpc 1.0.17
 

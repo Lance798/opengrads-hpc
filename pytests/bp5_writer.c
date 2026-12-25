@@ -103,6 +103,44 @@ static int write_blocks(const char *path)
   return EXIT_SUCCESS;
 }
 
+/* Fields of 2 x 3 with names that agree in their first letters or in all that
+   follows the last slash: each holds its number, from one, times 100, and more. */
+static int write_names(const char *path)
+{
+  static const char *names[] = {"micro/Mass_Mixing_Ratio_of_Cloud", "micro/Mass_Mixing_Ratio_of_Rain",
+                                "other/Mass_Mixing_Ratio_of_Rain", "2m_temperature"};
+  const size_t shape[2] = {2, 3}, start[2] = {0, 0};
+  float values[6];
+  adios2_step_status status;
+  adios2_adios *adios;
+  adios2_io *io;
+  adios2_engine *engine;
+  adios2_variable *variable;
+  size_t k, n;
+
+  adios = require_handle(adios2_init_serial(), "adios2_init_serial");
+  io = require_handle(adios2_declare_io(adios, "opengrads_bp5_names"),
+                      "adios2_declare_io");
+  fail_error(adios2_set_engine(io, "BP5"), "adios2_set_engine(BP5)");
+  engine = require_handle(adios2_open(io, path, adios2_mode_write),
+                          "adios2_open");
+  fail_error(adios2_begin_step(engine, adios2_step_mode_append, -1.0f, &status),
+             "adios2_begin_step");
+  for (n = 0; n < sizeof(names)/sizeof(names[0]); ++n) {
+    variable = require_handle(
+        adios2_define_variable(io, names[n], adios2_type_float, 2, shape, start,
+                               shape, adios2_constant_dims_true),
+        "adios2_define_variable(names)");
+    for (k = 0; k < 6; ++k) values[k] = (float)(100 * (n + 1) + k);
+    fail_error(adios2_put(engine, variable, values, adios2_mode_sync),
+               "adios2_put(names)");
+  }
+  fail_error(adios2_end_step(engine), "adios2_end_step");
+  fail_error(adios2_close(engine), "adios2_close");
+  fail_error(adios2_finalize(adios), "adios2_finalize");
+  return EXIT_SUCCESS;
+}
+
 int main(int argc, char **argv)
 {
   const size_t temp_shape[3] = {2, 3, 4};
@@ -147,6 +185,7 @@ int main(int argc, char **argv)
   int arg;
 
   if (argc == 3 && strcmp(argv[2], "--blocks") == 0) return write_blocks(argv[1]);
+  if (argc == 3 && strcmp(argv[2], "--names") == 0) return write_names(argv[1]);
   with_time = 1;
   nsteps = 2;
   for (arg = 2; arg < argc; ++arg) {
@@ -164,7 +203,8 @@ int main(int argc, char **argv)
   }
   if (argc < 2 || arg != argc) {
     fprintf(stderr, "usage: %s OUTPUT.bp [--no-time] [--steps N] [--long-text N]\n"
-                    "       %s OUTPUT.bp --blocks\n", argv[0], argv[0]);
+                    "       %s OUTPUT.bp --blocks\n"
+                    "       %s OUTPUT.bp --names\n", argv[0], argv[0], argv[0]);
     return EXIT_FAILURE;
   }
 

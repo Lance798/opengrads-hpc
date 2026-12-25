@@ -623,7 +623,7 @@ gaint bgwidth,bgheight,len;
 
   if (fmtflg==5) {  /* Image output */
     /*  Set the image width and height */
-    if (xin<0 || yin<0) {     /* user has not specified image size */
+    if (xin<0 && yin<0) {     /* user has not specified image size */
       if (xsize > ysize) {    /* landscape */
 	dw = SX; 
 	dh = (gaint)((ysize/xsize)*SX);
@@ -633,9 +633,9 @@ gaint bgwidth,bgheight,len;
 	dh = SX;
       }
     } 
-    else {
-      dw = xin; 
-      dh = yin;
+    else {                    /* one alone: the other follows from the shape of the page */
+      dw = xin>=0 ? xin : (gaint)(yin*xsize/ysize+0.5);
+      dh = yin>=0 ? yin : (gaint)(xin*ysize/xsize+0.5);
     }
     /* image dimensions */
     width = dw; 

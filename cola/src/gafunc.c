@@ -16,6 +16,7 @@
 #endif /* HAVE_CONFIG_H */
 
 #include <limits.h>
+#include <float.h>
 #include <stdint.h>
 #include <math.h>
 #include <ctype.h>
@@ -145,7 +146,7 @@ gaint ffdimsize (struct gafunc *pfc, struct gastat *pst) {
 }
 
 /* Handles function calls from gaexpr.c  */
-char *rtnprs (char *ch, char *name, struct gastat *pst) {
+char *rtnprs (char *ch, const char *name, struct gastat *pst) {
 struct gafunc *pfc;
 struct gastat *pst2;
 struct gaupb *upb=NULL;
@@ -245,8 +246,7 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
 
   if (upb==NULL && fpntr==NULL) {           /* Didn't find it....      */
     gaprnt (0,"Syntax Error:  Invalid Operand \n");
-    snprintf(pout,1255,"  '%s' not a variable or function name\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  '%s' not a variable or function name\n",name);
     gahelpnote(1,name);
     return (NULL);
   }
@@ -320,13 +320,11 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
   }
 
   if (rc==-1) {
-    snprintf(pout,1255,"Error in %s : Arg was stn data type\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Error in %s : Arg was stn data type\n",name);
   }
 
   if (rc) {                                /* If an error occurred... */
-    snprintf(pout,1255,"Operation Error:  Error from %s function\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Operation Error:  Error from %s function\n",name);
     gahelpnote(2,name);
     goto err;
   }
@@ -402,8 +400,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from SQRT:  Data has %i values < zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from SQRT:  Data has %i values < zero \n",ecnt);
     gaprnt (1,"                    These were set to the undefined value \n");
   }
   return (0);
@@ -755,8 +752,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from LOG:  Data has %i values <= zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from LOG:  Data has %i values <= zero \n",ecnt);
     gaprnt (1,"                   These were set to the undefined value \n");
   }
 
@@ -811,8 +807,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from LOG10:  Data has %i values <= zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from LOG10:  Data has %i values <= zero \n",ecnt);
     gaprnt (1,"                     These were set to the undefined value \n");
   }
 
@@ -825,7 +820,7 @@ char *valu;
 gaint ffif (struct gafunc *pfc, struct gastat *pst) {
 struct gastat pst2,pst3;
 struct gagrid *mypgr=NULL,*pgr1,*pgrres1,*pgrres2,*pgrres3;
-gaint rc,i,savaloc;
+gaint rc,i,size,savaloc;
 
   if (pfc->argnum!=3) {
     gaprnt (0,"Error from IF:  Too many or too few args \n");
@@ -865,32 +860,16 @@ gaint rc,i,savaloc;
      step.  We will re-use the scaling info, but we have to be
      careful with the alocf issue. */
 
-  mypgr = galloc(sizeof(struct gagrid),"ffif3");
-  if (mypgr==NULL) goto err1;
-
   pgr1 = pst->result.pgr;
   savaloc = pgr1->alocf;   /* preserve original alocf value */
-  *mypgr = *pgr1;
-  mypgr->alocf = 0;
+  mypgr = gaglike(pgr1);
+  if (mypgr==NULL) goto err1;
   pgr1->alocf = 0;   /* don't let scaling info get freed until we are ready */
-
-  /* Both branch operations modify their inputs. A one-dimensional condition
-     needs its own values/masks too; scalar pointers must refer to the copy's
-     embedded storage rather than the original condition. */
-  if (mypgr->idim != -1) {
-    mypgr->grid = NULL;
-    mypgr->umask = NULL;
-    mypgr->grid = galloc(sizeof(gadouble)*mypgr->isiz*mypgr->jsiz,"ffif1");
-    if (mypgr->grid==NULL) goto err1;
-    mypgr->umask = galloc(sizeof(char)*mypgr->isiz*mypgr->jsiz,"ffif2");
-    if (mypgr->umask==NULL) goto err1;
-    for (i=0; i<mypgr->isiz*mypgr->jsiz; i++) {
-      *(mypgr->grid+i) = *(pgr1->grid+i);
-      *(mypgr->umask+i) = *(pgr1->umask+i);
-    }
-  } else {
-    mypgr->grid = &mypgr->rmin;
-    mypgr->umask = &mypgr->umin;
+  if (gagroom(mypgr)) goto err1;
+  size = mypgr->isiz*mypgr->jsiz;
+  for (i=0; i<size; i++) {
+    *(mypgr->grid+i) = *(pgr1->grid+i);
+    *(mypgr->umask+i) = *(pgr1->umask+i);
   }
 
   /* Don't let gagrop free anything  */
@@ -932,11 +911,7 @@ gaint rc,i,savaloc;
   err1:
     if (mypgr) {
       pgr1->alocf = savaloc;
-      if (mypgr->idim>=0) {
-        if (mypgr->grid) gree(mypgr->grid,"ffif1");
-        if (mypgr->umask) gree(mypgr->umask,"ffif2");
-      }
-      gree(mypgr,"ffif3");
+      gagfre(mypgr);
     }
     gafree(pst);
     gafree(&pst2);
@@ -1489,6 +1464,12 @@ gadouble tval;
     for (j=0; j<pgr2->jsiz; j++) {
       for (i=0; i<pgr2->isiz; i++) {
 	ij = j*pgr2->isiz+i;
+	/* nothing is known of an output box that lies beside the input grid */
+	if (*(x2b+i+1)<=*(x1b) || *(x2b+i)>=*(x1b+pgr1->isiz) ||
+	    *(y2b+j+1)<=*(y1b) || *(y2b+j)>=*(y1b+pgr1->jsiz)) {
+	  *(gr2u+ij) = 0;
+	  continue;
+	}
 	if (*(area2+ij) > 0) {
 	  /* whole integer values of gxout and gyout correspond to the boundaries of input grid boxes */
 	  ib = (int)*(gxout+i);
@@ -1508,7 +1489,7 @@ gadouble tval;
 	     Start with the length along the latitude axis.
 	     If input grid box is partially inside output grid box, we need to recalculate w1 */
 	  icnt=0;   /* initialize the counter for input grid boxes that are within output grid box */
-	  for (jj=jb; jj<=je; jj++) {
+	  for (jj=jb; jj<=je && jj<pgr1->jsiz; jj++) {     /* je is jsiz where it ends with the input grid */
 	    pygbflg=0;                 /* not a partial grid box in y */
 	    if (jb!=je && jj==jb) {
 	      /* more than one in y range, and this grid box is at bottom of y range */
@@ -1555,7 +1536,7 @@ gadouble tval;
 	    }
 	    /* Now get the width along the longitude axis.
 	       If input grid box is partially inside the output grid box, we need to recalculate w2 */
-	    for (ii=ib; ii<=ie; ii++) {
+	    for (ii=ib; ii<=ie && ii<pgr1->isiz; ii++) {
 	      pxgbflg=0;                 /* not a partial grid box in x */
 	      if (ib!=ie && ii==ib) {
 		/* more than one in x range, and this grid box is at left edge of range */
@@ -1916,8 +1897,7 @@ struct gastn *stn;
    have none, and their conversion pointers are not set. */
 static gaint station_default (struct gastat *pst, const char *name) {
   if (pst->pfid && (pst->pfid->type==2 || pst->pfid->type==3)) {
-    snprintf(pout,1255,"Error from %s:  The default file holds station data; this function needs a grid\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  The default file holds station data; this function needs a grid\n",name);
     return (1);
   }
   return (0);
@@ -1958,15 +1938,12 @@ gaint rc;
 /* Bare defined variables can be reduced through a private read-only view.
    The view is never returned to the evaluator, whose operators mutate grids. */
 static struct gafile *reduction_defined(char *expression, struct gastat *pst) {
-  char name[17],*p=expression;
-  gaint n=0;
+  char *p=expression;
+  const char *name;
   while (*p==' ') p++;
-  while ((*p>='a' && *p<='z') || (*p>='0' && *p<='9') || *p=='_') {
-    if (n==16) return NULL;
-    name[n++]=*p++;
-  }
-  name[n]=0; while (*p==' ') p++;
-  return n && !*p ? getdfn(name,pst) : NULL;
+  name=ganamehere(&p);
+  while (*p==' ') p++;
+  return *name && !*p ? getdfn(name,pst) : NULL;
 }
 
 static char doaave_stride(struct gagrid *, gadouble, gadouble, gadouble, gadouble,
@@ -2037,23 +2014,22 @@ gaint i,again;
 /* Add the grids that an expression reads, by the names in it: th, th.2,
    qv.3*rhobar.4, or a defined variable. */
 
-static void globe_scan (struct globe *g, const char *ch, struct gastat *pst, gadouble edge) {
+static void globe_scan (struct globe *g, const char *expr, struct gastat *pst, gadouble edge) {
 struct gafile *pfi;
-struct gavar *pvar;
-char name[20];
+const char *name;
+char *ch=(char *)expr;
 gaint i,num;
 
   while (*ch) {
-    if ((*ch>='0' && *ch<='9') || *ch=='.') {                /* a number, 1.5e-3 */
-      while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
-      if (*ch=='e') ch++;
+    if (!ganamestart(ch,pst)) {
+      if ((*ch>='0' && *ch<='9') || *ch=='.') {              /* a number, 1.5e-3 */
+        while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
+        if (*ch=='e') ch++;
+      }
+      else ch++;
       continue;
     }
-    if (*ch<'a' || *ch>'z') { ch++; continue; }
-    for (i=0; (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_'; ch++) {
-      if (i<(gaint)sizeof(name)-1) name[i++] = *ch;
-    }
-    name[i] = '\0';
+    name = ganamehere(&ch);
     if (*ch=='.') {
       num = 0;
       for (ch++; *ch>='0' && *ch<='9'; ch++) if (num<100000) num = num*10+(*ch-'0');
@@ -2061,11 +2037,7 @@ gaint i,num;
       for (i=1; i<num && pfi!=NULL; i++) pfi = pfi->pforw;
     } else {
       pfi = getdfn(name,pst);
-      if (pfi==NULL && pst->pfid!=NULL) {
-        pvar = pst->pfid->pvar1;
-        for (i=0; i<pst->pfid->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
-        if (i<pst->pfid->vnum) pfi = pst->pfid;
-      }
+      if (pfi==NULL && pst->pfid!=NULL && gavarnamed(pst->pfid,name)) pfi = pst->pfid;
     }
     globe_add (g,pfi,edge,-1);
   }
@@ -2113,6 +2085,145 @@ gadouble lo=0.0,hi=360.0,a,b;
   else hi = g.hi[1];
   pst->dmin[1] = lo;
   pst->dmax[1] = hi;
+}
+
+/* The box of an area function: four dimension expressions from argument arg on,
+   lon= or x= twice and lat= or y= twice. box gets them in grid coordinates.
+   The number of a column or row stands for all of its grid box (edge 0.5), or
+   for the middle of it (edge 0). Returns 1 if they are something else. */
+
+static gaint box_parse (struct gafunc *pfc, gaint arg, struct gastat *pst, gadouble edge, gadouble *box) {
+gaint i,dim,wflag=0;
+
+  for (i=0; i<4; i++) {
+    if (dimprs(pfc->argpnt[arg+i],pst,pst->pfid,&dim,box+i,1,&wflag)==NULL || dim!=i/2) return (1);
+    if (!wflag) box[i] += i%2 ? edge : -edge;
+  }
+  return (0);
+}
+
+/* Set the limits of pst to a box */
+
+static void box_limits (struct gastat *pst, const gadouble *box) {
+struct gafile *pfi=pst->pfid;
+gaint i;
+
+  for (i=0; i<2; i++) {
+    pst->dmin[i] = pfi->gr2ab[i](pfi->grvals[i],box[2*i]);
+    pst->dmax[i] = pfi->gr2ab[i](pfi->grvals[i],box[2*i+1]);
+  }
+}
+
+/* What AVE and its kin go over, and TCORR, TREGR, and TMAVE: from where to where
+   in which dimension. All of it is in the coordinates of the default file. */
+
+struct range {
+  struct gafile *pfi;
+  gaint dim;
+  gadouble gr1,gr2;            /* in grid coordinates, as they were given */
+  gaint first,last,incr;       /* the grids: every incr-th of these */
+  gaint bounds;                /* -b: only what is from gr1 to gr2 counts */
+  gadouble lo,hi;              /* the same in world coordinates; not for time */
+};
+
+/* Read the two dimension expressions from argument arg on. times is 1 for a
+   function that only goes over time. Returns 0, or 1 or 2 for the one that is
+   wrong, with a message if fnam is not NULL. */
+
+static gaint range_parse (struct gafunc *pfc, gaint arg, struct gastat *pst, const char *fnam,
+                          gaint times, struct range *r) {
+gaint i,dim=-1,wflag;
+gadouble gr=0.0;
+char *ch;
+
+  r->pfi = pst->pfid;
+  r->incr = 1;
+  r->bounds = 0;
+  for (i=0; i<2; i++) {
+    wflag = 0;
+    ch = dimprs(pfc->argpnt[arg+i],pst,r->pfi,&dim,&gr,1,&wflag);
+    if (i==0) { r->dim = dim; r->gr1 = gr; }
+    r->gr2 = gr;
+    if (ch!=NULL && wflag!=2 && dim==r->dim && gr>=r->gr1 && (!times || dim==3)) continue;
+
+    if (fnam==NULL) return (i+1);
+    gaprntf (0,"Error from %s:  %s dimension expression invalid\n",fnam,i==0 ? "1st" : "2nd");
+    if (wflag==2) {
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
+    } else if (ch!=NULL) {
+      if (times && dim!=3) gaprnt (0,"  expr does not describe time dimension\n");
+      else if (dim!=r->dim) gaprnt (0,"  start and end points have different dimensions\n");
+      else gaprnt (0,"  end grid point is less than start grid point \n");
+    }
+    return (i+1);
+  }
+  return (0);
+}
+
+/* Find the grids of a range whose bounds are set */
+
+static void range_ends (struct range *r) {
+gadouble a,b;
+
+  r->lo = -DBL_MAX;
+  r->hi = DBL_MAX;
+  if (!r->bounds) {
+    r->first = ceil(r->gr1-0.001);
+    r->last = floor(r->gr2+0.001);
+    return;
+  }
+  r->first = floor(r->gr1+0.5);
+  r->last = ceil(r->gr2-0.5);
+  if (r->dim==3) return;
+  a = r->pfi->gr2ab[r->dim](r->pfi->grvals[r->dim],r->gr1);
+  b = r->pfi->gr2ab[r->dim](r->pfi->grvals[r->dim],r->gr2);
+  r->lo = a<b ? a : b;                 /* pressure decreases with height */
+  r->hi = a<b ? b : a;
+}
+
+/* Have pst ask for grid number d of a range */
+
+static void range_at (const struct range *r, struct gastat *pst, gaint d) {
+  if (r->dim==3) {
+    gr2t (r->pfi->grvals[3],d,&(pst->tmin));
+    pst->tmax = pst->tmin;
+  } else {
+    pst->dmin[r->dim] = r->pfi->gr2ab[r->dim](r->pfi->grvals[r->dim],d);
+    pst->dmax[r->dim] = pst->dmin[r->dim];
+  }
+}
+
+/* After its n expressions an area function has a box or "global", of which the
+   first letter is enough. Returns 1 with a message for anything else. */
+
+static gaint area_global (struct gafunc *pfc, gaint n) {
+  return (pfc->argnum==n+1 && *(pfc->argpnt[n])=='g');
+}
+
+static gaint area_args (struct gafunc *pfc, struct gastat *pst, const char *fnam, gaint n) {
+  if (station_default(pst,fnam)) return (1);
+  if (pfc->argnum==n+4 || area_global(pfc,n)) return (0);
+  gaprntf (0,"Error from %s:  Too many or too few args\n",fnam);
+  gaprntf (0,"                  %d arguments expected \n",n+4);
+  return (1);
+}
+
+/* Set pst up for the grids of its region. Returns 1 if that is not a box. */
+
+static gaint area_region (struct gafunc *pfc, struct gastat *pst, const char *fnam, gaint n, gadouble edge) {
+gadouble box[4];
+
+  if (area_global(pfc,n)) globe_limits (pfc->argpnt[0],n>1 ? pfc->argpnt[1] : NULL,pst,edge);
+  else {
+    if (box_parse(pfc,n,pst,edge,box)) {
+      gaprntf (0,"Error from %s:  Invalid dimension expression \n",fnam);
+      return (1);
+    }
+    box_limits (pst,box);
+  }
+  pst->idim = 0;
+  pst->jdim = 1;
+  return (0);
 }
 
 /* The area functions give one number for their region. Where Z, T, or E vary,
@@ -2181,114 +2292,73 @@ gaint n,i,g,dim,rc=0,lv;
   return (0);
 }
 
-gaint aave (struct gafunc *pfc, struct gastat *pst, int sel) {
-gadouble (*iconv) (gadouble *, gadouble);
-gadouble (*jconv) (gadouble *, gadouble);
-struct gagrid *pgr;
-struct gafile *pfi;
-gadouble res=-999,x1,x2,y1,y2;
-gaint dim,wflag,rc,gflag=0;
-char *ch,*fnam,resu;
+/* The grid of an expression in the region of an area function. A constant, or a
+   field that lacks X or Y, is spread over the region, in a grid of its shape. */
 
-  fnam = aavenam[sel-1];
+static gaint area_grid (char *expression, struct gastat *pst, const char *fnam) {
+struct gastat pst2;
+struct gagrid *pgr,*full;
+gaint i,j,k,rc;
 
-  if (station_default(pst,fnam)) return (1);
-
-  /* Check for valid number of args       */
-  if (pfc->argnum==2 && !strncmp(pfc->argpnt[1],"global",1)) gflag=1;
-  if (pfc->argnum!=5 && !gflag) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args\n",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"                  5 arguments expected \n");
-    return (1);
-  }
-
-  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,aave));
-
-  /* Parse the dimension expressions */
-  pfi = pst->pfid;
-  if (gflag) {
-    globe_limits (pfc->argpnt[0],NULL,pst, sel==4 ? 0.0 : 0.5);
-  } else {
-    pfi = pst->pfid;
-    ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x1 = x1 - 0.5;
-    ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag && sel!=4) x2 = x2 + 0.5;
-    ch = dimprs (pfc->argpnt[3], pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y1 = y1 - 0.5;
-    ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag && sel!=4) y2 = y2 + 0.5;
-    iconv = pfi->gr2ab[0];
-    pst->dmin[0] = iconv(pfi->grvals[0],x1);
-    pst->dmax[0] = iconv(pfi->grvals[0],x2);
-    jconv = pfi->gr2ab[1];
-    pst->dmin[1] = jconv(pfi->grvals[1],y1);
-    pst->dmax[1] = jconv(pfi->grvals[1],y2);
-  }
-
-  /* Set up pst block properly to get the grid */
-  pst->idim = 0;
-  pst->jdim = 1;
-
-  /* Defined arrays stay read-only and do not need an intermediate XY copy. */
-  if (!aave_defined(pfc->argpnt[0],pst,sel,&res,&resu)) goto area_result;
-
-  /* Get the grid */
-  rc = gaexpr(pfc->argpnt[0],pst);
+  rc = gaexpr(expression,pst);
   if (rc) return (rc);
   if (pst->type!=1) {
     gafree (pst);
     return (-1);
   }
   pgr = pst->result.pgr;
-  if (pgr->idim!=0 || pgr->jdim!=1) {
-    /* A constant, or a field that lacks X or Y: spread it over the region,
-       in a grid of the region's shape */
-    struct gastat pst2 = *pst;
-    struct gagrid *full;
-    gaint i,j,k;
-    rc = gaexpr("lon",&pst2);
-    if (rc || pst2.type!=1 || pst2.result.pgr->idim!=0 || pst2.result.pgr->jdim!=1 ||
-        pgr->idim>1 || pgr->jdim>1 ||
-        (pgr->idim==0 && pgr->isiz!=pst2.result.pgr->isiz) ||
-        (pgr->idim==1 && pgr->isiz!=pst2.result.pgr->jsiz)) {
-      if (!rc) gafree (&pst2);
-      snprintf(pout,1255,"Error from %s:  The expression does not fit the region\n",fnam);
-      gaprnt (0,pout);
-      gafree (pst);
-      return (1);
-    }
-    full = pst2.result.pgr;
-    for (j=0; j<full->jsiz; j++) for (i=0; i<full->isiz; i++) {
-      k = pgr->idim==0 ? i : (pgr->idim==1 ? j : 0);
-      full->grid[(size_t)j*full->isiz+i] = pgr->grid[k];
-      full->umask[(size_t)j*full->isiz+i] = pgr->umask[k];
-    }
+  if (pgr->idim==0 && pgr->jdim==1) return (0);
+
+  pst2 = *pst;
+  rc = gaexpr("lon",&pst2);
+  if (rc || pst2.type!=1 || pst2.result.pgr->idim!=0 || pst2.result.pgr->jdim!=1 ||
+      pgr->idim>1 || pgr->jdim>1 ||
+      (pgr->idim==0 && pgr->isiz!=pst2.result.pgr->isiz) ||
+      (pgr->idim==1 && pgr->isiz!=pst2.result.pgr->jsiz)) {
+    if (!rc) gafree (&pst2);
+    gaprntf (0,"Error from %s:  The expression does not fit the region\n",fnam);
     gafree (pst);
-    pst->type = 1;
-    pst->result.pgr = full;
-    pgr = full;
+    return (1);
   }
-
-  /* Average over the grid  */
-  resu = doaave(pgr,pst->dmin[0],pst->dmax[0],pst->dmin[1],pst->dmax[1],sel,&res);
+  full = pst2.result.pgr;
+  for (j=0; j<full->jsiz; j++) for (i=0; i<full->isiz; i++) {
+    k = pgr->idim==0 ? i : (pgr->idim==1 ? j : 0);
+    full->grid[(size_t)j*full->isiz+i] = pgr->grid[k];
+    full->umask[(size_t)j*full->isiz+i] = pgr->umask[k];
+  }
   gafree (pst);
-area_result:
-  pgr = gagrvl(res);
-  pgr->umin = resu;
   pst->type = 1;
-  pst->result.pgr = pgr;
+  pst->result.pgr = full;
   return (0);
+}
 
-err1:
-  snprintf(pout,1255,"Error from %s:  Invalid dimension expression \n",fnam);
-  gaprnt(0,pout);
-  return (1);
+/* One number as the result of a function */
+
+static void area_result (struct gastat *pst, gadouble val, char umask) {
+  pst->type = 1;
+  pst->result.pgr = gagrvl(val);
+  pst->result.pgr->umin = umask;
+}
+
+gaint aave (struct gafunc *pfc, struct gastat *pst, int sel) {
+char *fnam=aavenam[sel-1];
+gadouble res=-999;
+gaint rc;
+char resu;
+
+  if (area_args(pfc,pst,fnam,1)) return (1);
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,aave));
+  if (area_region(pfc,pst,fnam,1,sel==4 ? 0.0 : 0.5)) return (1);
+
+  /* Defined arrays stay read-only and do not need an intermediate XY copy. */
+  if (aave_defined(pfc->argpnt[0],pst,sel,&res,&resu)) {
+    rc = area_grid(pfc->argpnt[0],pst,fnam);
+    if (rc) return (rc);
+    resu = doaave(pst->result.pgr,pst->dmin[0],pst->dmax[0],pst->dmin[1],pst->dmax[1],sel,&res);
+    gafree (pst);
+  }
+  area_result (pst,res,resu);
+  return (0);
 }
 
 char *mnmxnam[6] = {"AMIN","AMAX","AMINLOCX","AMINLOCY","AMAXLOCX", "AMAXLOCY"};
@@ -2330,113 +2400,39 @@ gaint rc;
 }
 
 gaint mnmx (struct gafunc *pfc, struct gastat *pst, int sel) {
-  gadouble (*iconv) (gadouble *, gadouble);
-  gadouble (*jconv) (gadouble *, gadouble);
-  struct gagrid *pgr;
-  struct gafile *pfi;
-  gadouble res=-999,x1,x2,y1,y2,min,max,minx,maxx,miny,maxy;
-  gaint dim,wflag,rc,gflag=0,i,j,x,y,cnt;
-  char *ch,*fnam,resu;
-  gadouble *gr;
-  char *gru;
+char *fnam=mnmxnam[sel-1];
+struct gagrid *pgr;
+gadouble *gr,min=0.0,max=0.0,res;
+gaint i,j,rc,cnt=0,minx=0,maxx=0,miny=0,maxy=0;
+char *gru;
 
-  fnam = mnmxnam[sel-1];
-
-  if (station_default(pst,fnam)) return (1);
-
-  /* Check for valid number of args       */
-  if (pfc->argnum==2 && !strncmp(pfc->argpnt[1],"global",1)) gflag=1;
-  if (pfc->argnum!=5 && !gflag) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args\n",fnam);
-    gaprnt(0,pout);
-    gaprnt (0,"                  5 arguments expected \n");
-    return (1);
-  }
-
+  if (area_args(pfc,pst,fnam,1)) return (1);
   if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,mnmx));
-
-  /* Parse the dimension expressions */
-  pfi = pst->pfid;
-  if (gflag) {
-    globe_limits (pfc->argpnt[0],NULL,pst,0.0);
-  } else {
-    pfi = pst->pfid;
-    ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    ch = dimprs (pfc->argpnt[3], pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    iconv = pfi->gr2ab[0];
-    pst->dmin[0] = iconv(pfi->grvals[0],x1);
-    pst->dmax[0] = iconv(pfi->grvals[0],x2);
-    jconv = pfi->gr2ab[1];
-    pst->dmin[1] = jconv(pfi->grvals[1],y1);
-    pst->dmax[1] = jconv(pfi->grvals[1],y2);
-  }
-
-  /* Set up pst block properly to get the grid */
-  pst->idim = 0;
-  pst->jdim = 1;
-
-  /* Get the grid */
-  rc = gaexpr(pfc->argpnt[0],pst);
+  if (area_region(pfc,pst,fnam,1,0.0)) return (1);
+  rc = area_grid(pfc->argpnt[0],pst,fnam);
   if (rc) return (rc);
-  if (pst->type!=1) {
-    gafree (pst);
-    return (-1);
-  }
   pgr = pst->result.pgr;
 
   /* Get the area min/max and its location */
-  min =  9.99e35;
-  max = -9.99e35;
-  minx = maxx = miny = maxy = -1;
   gr  = pgr->grid;
   gru = pgr->umask;
-  cnt = 0;
   for (j=0; j<pgr->jsiz; j++) {
-    y = (gadouble)(j+pgr->dimmin[1]);
-    for (i=0; i<pgr->isiz; i++) {
-      x = (gadouble)(i+pgr->dimmin[0]);
-      if (*gru == 1) {
-	cnt++;
-	if (cnt==1 || min>*gr) { min = *gr; minx = x; miny = y; }   /* any size */
-	if (cnt==1 || max<*gr) { max = *gr; maxx = x; maxy = y; }
-      }
-      gr++; gru++;
+    for (i=0; i<pgr->isiz; i++,gr++,gru++) {
+      if (*gru!=1) continue;
+      if (cnt==0 || min>*gr) { min = *gr; minx = i+pgr->dimmin[0]; miny = j+pgr->dimmin[1]; }
+      if (cnt==0 || max<*gr) { max = *gr; maxx = i+pgr->dimmin[0]; maxy = j+pgr->dimmin[1]; }
+      cnt = 1;
     }
   }
-  if (cnt==0) {
-    resu = 0;
-    res = pgr->undef;
-  }
-  else {
-    resu = 1;
-    if      (sel==1) res = min;
-    else if (sel==2) res = max;
-    else if (sel==3) res = minx;
-    else if (sel==4) res = miny;
-    else if (sel==5) res = maxx;
-    else if (sel==6) res = maxy;
-  }
+  if (cnt==0) res = pgr->undef;
+  else if (sel==1) res = min;
+  else if (sel==2) res = max;
+  else res = sel==3 ? minx : sel==4 ? miny : sel==5 ? maxx : maxy;
 
   gafree (pst);
-  pgr = gagrvl(res);
-  pgr->umin = resu;
-  pst->type = 1;
-  pst->result.pgr = pgr;
+  area_result (pst,res,cnt);
   return (0);
-
-err1:
-  snprintf(pout,1255,"Error from %s:  Invalid dimension expression \n",fnam);
-  gaprnt(0,pout);
-  return (1);
 }
-
-
 
 gaint ffscor (struct gafunc *pfc, struct gastat *pst) {
 gaint rc;
@@ -2451,83 +2447,34 @@ gaint rc;
 }
 
 gaint scorr (struct gafunc *pfc, struct gastat *pst, gaint sel) {
-gadouble (*iconv) (gadouble *, gadouble);
-gadouble (*jconv) (gadouble *, gadouble);
+char *fnam=sel==1 ? "SCORR" : "SREGR";
 struct gagrid *pgr,*pgr2;
-struct gafile *pfi;
 struct gastat pst2;
 gadouble *gr1, *gr2, *gr3, *grid3;
-gadouble res,x1,x2,y1,y2,mn1,mn2,s1,s2,ss,cov;
-gaint i,dim,wflag,rc,cnt,gflag=0;
-char *ch,*gr1u,*gr2u,*grid3u,*gr3u,s1u,s2u,mn1u,mn2u,resu,covu;
-size_t sz;
+gadouble res,mn1,mn2,s1,s2,ss,cov;
+gaint i,rc,cnt;
+char *gr1u,*gr2u,*grid3u,*gr3u,s1u,s2u,mn1u,mn2u,resu,covu;
 
-   mn1=mn2=s1=s2=cov=ss=res=0;
+  mn1=mn2=s1=s2=cov=ss=res=0;
 
-  if (station_default(pst,sel==1 ? "SCORR" : "SREGR")) return (1);
-
-  /* Check for valid number of args       */
-  if (pfc->argnum==3 && !strncmp(pfc->argpnt[2],"global",1)) gflag=1;
-  if (pfc->argnum!=6 && !gflag) {
-    gaprnt (0,"Error from SCORR:  Too many or too few args \n");
-    gaprnt (0,"                   6 arguments expected \n");
-    return (1);
-  }
-
-  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,sel==1 ? "scorr" : "sregr",scorr));
-
-  /* Parse the dimension expressions */
-  pfi = pst->pfid;
-  if (gflag) {
-    globe_limits (pfc->argpnt[0],pfc->argpnt[1],pst,0.5);
-  } else {
-    ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &x1, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x1 = x1 - 0.5;
-    ch = dimprs (pfc->argpnt[3], pst, pfi, &dim, &x2, 1, &wflag);
-    if (ch==NULL || dim!=0) goto err1;
-    if (!wflag) x2 = x2 + 0.5;
-    ch = dimprs (pfc->argpnt[4], pst, pfi, &dim, &y1, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y1 = y1 - 0.5;
-    ch = dimprs (pfc->argpnt[5], pst, pfi, &dim, &y2, 1, &wflag);
-    if (ch==NULL || dim!=1) goto err1;
-    if (!wflag) y2 = y2 + 0.5;
-    iconv = pfi->gr2ab[0];
-    pst->dmin[0] = iconv(pfi->grvals[0],x1);
-    pst->dmax[0] = iconv(pfi->grvals[0],x2);
-    jconv = pfi->gr2ab[1];
-    pst->dmin[1] = jconv(pfi->grvals[1],y1);
-    pst->dmax[1] = jconv(pfi->grvals[1],y2);
-  }
-
-  /* Set up pst block properly to get the grids */
-  pst->idim = 0;
-  pst->jdim = 1;
+  if (area_args(pfc,pst,fnam,2)) return (1);
+  if (pst->idim>1 || pst->jdim>1) return (area_each(pfc,pst,sel,fnam,scorr));
+  if (area_region(pfc,pst,fnam,2,0.5)) return (1);
   pst2 = *pst;
 
-  /* Get the first grid */
-  rc = gaexpr(pfc->argpnt[0],pst);
+  rc = area_grid(pfc->argpnt[0],pst,fnam);
   if (rc) return (rc);
-  if (pst->type!=1) {
-    gafree (pst);
-    return (-1);
-  }
   pgr = pst->result.pgr;
-
-  /* Get the 2nd grid */
-  rc = gaexpr(pfc->argpnt[1],&pst2);
-  if (rc) return (rc);
-  if (pst2.type!=1) {
-    gafree (&pst2);
+  rc = area_grid(pfc->argpnt[1],&pst2,fnam);
+  if (rc) {
     gafree (pst);
-    return (-1);
+    return (rc);
   }
   pgr2 = pst2.result.pgr;
 
   /* Verify that the grids are compatible for operations */
   if (gagchk(pgr,pgr2,0) || gagchk(pgr,pgr2,1)) {
-    gaprnt (0,"Error from SCORR:  Incompatable grids\n");
+    gaprntf (0,"Error from %s:  Incompatable grids\n",fnam);
     gafree (&pst2);
     gafree (pst);
     return (1);
@@ -2571,21 +2518,14 @@ size_t sz;
     }
 
     /* Get gr1 * gr2; stash in a safe place.  Also get the squares of each variable. */
-    sz = sizeof(gadouble)*cnt;
-    grid3 = (gadouble *)galloc(sz,"scorr3");
-    if (grid3==NULL) {
-      gafree (pst);
-      gafree (&pst2);
-      gaprnt (0,"Error from SCORR:  Memory Allocation \n");
-      return (1);
-    }
-    sz = sizeof(char)*cnt;
-    grid3u = (char *)galloc(sz,"scorr3u");
-    if (grid3u==NULL) {
+    grid3 = (gadouble *)galloc(sizeof(gadouble)*cnt,"scorr3");
+    grid3u = (char *)galloc(cnt,"scorr3u");
+    if (grid3==NULL || grid3u==NULL) {
       if (grid3) gree(grid3,"f408");
+      if (grid3u) gree(grid3u,"f408b");
       gafree (pst);
       gafree (&pst2);
-      gaprnt (0,"Error from SCORR:  Memory Allocation \n");
+      gaprntf (0,"Error from %s:  Memory Allocation \n",fnam);
       return (1);
     }
     gr1 = pgr->grid;
@@ -2642,67 +2582,75 @@ size_t sz;
 
   gafree (pst);
   gafree (&pst2);
-  pgr = gagrvl(res);
-  pgr->umin = resu;
-  pst->type = 1;
-  pst->result.pgr = pgr;
+  area_result (pst,res,resu);
   return (0);
-
-err1:
-  gaprnt (0,"Error from SCORR:  Invalid dimension expression \n");
-  return (1);
 }
 
-/* Function that actually does area average over a grid */
+/* What a grid box counts in an average or a sum. The rules have the numbers of
+   the functions that use them: ave, mean, sum, and sumg, or aave and so on. */
 
-/* Shared coordinate weights for plane and streamed profile reductions. */
-static void aave_weights(struct gagrid *pgr, gadouble dmin0, gadouble dmax0,
+#define WEIGHT_AREA   1            /* its area on the globe; its length but along latitude */
+#define WEIGHT_LENGTH 2            /* its length in degrees, or in the units of levels */
+#define WEIGHT_PART   3            /* the part of it that is inside of the range */
+#define WEIGHT_ONE    4            /* one */
+
+/* The box is from alo to ahi in world coordinates, and only what is between lo
+   and hi counts. lat tells that these are latitudes. */
+
+static gadouble box_weight (gaint rule, gaint lat, gadouble alo, gadouble ahi, gadouble lo, gadouble hi) {
+gadouble d2r=M_PI/180.0,whole=fabs(ahi-alo);
+
+  if (alo < lo) alo = lo;
+  if (alo > hi) alo = hi;
+  if (ahi < lo) ahi = lo;
+  if (ahi > hi) ahi = hi;
+  if (lat) {                           /* the outer boxes go beyond the poles */
+    if (alo < -90.0) alo = -90.0;
+    if (ahi < -90.0) ahi = -90.0;
+    if (alo >  90.0) alo =  90.0;
+    if (ahi >  90.0) ahi =  90.0;
+  }
+  if (rule==WEIGHT_PART) return (whole>FUZZ_SCALE ? fabs(ahi-alo)/whole : 0.0);
+  if (rule==WEIGHT_ONE) return (1.0);
+  if (!lat) return (ahi-alo);
+  return (rule==WEIGHT_AREA ? fabs(sin(ahi*d2r)-sin(alo*d2r)) : fabs(ahi-alo));
+}
+
+/* The weight of grid number d in ave, mean, sum, and sumg (sel is 1 to 4). Each
+   time counts the same, or with -b the part of its step, from d-0.5 to d+0.5,
+   that is inside of the range. The extremes have no weights. */
+
+static gadouble range_weight (const struct range *r, gaint sel, gaint d) {
+struct gafile *pfi=r->pfi;
+gadouble lo=d-0.5,hi=d+0.5;
+
+  if (r->dim==3) {
+    if (!r->bounds) return (1.0);
+    if (r->gr1>lo) lo = r->gr1;
+    if (r->gr2<hi) hi = r->gr2;
+    return (hi<lo ? 0.0 : hi-lo);
+  }
+  return (box_weight(sel<WEIGHT_ONE ? sel : WEIGHT_ONE,r->dim==1,pfi->gr2ab[r->dim](pfi->grvals[r->dim],lo),
+                     pfi->gr2ab[r->dim](pfi->grvals[r->dim],hi),r->lo,r->hi));
+}
+
+/* The weights of the columns and of the rows of a grid in an area function */
+
+static void aave_weights (struct gagrid *pgr, gadouble dmin0, gadouble dmax0,
                           gadouble dmin1, gadouble dmax1, gaint sel,
                           gadouble *xw, gadouble *yw) {
-  gadouble (*iconv)(gadouble *,gadouble)=pgr->igrab;
-  gadouble (*jconv)(gadouble *,gadouble)=pgr->jgrab;
-  gadouble *ivals=pgr->ivals,*jvals=pgr->jvals;
-  gadouble x1,y1,alo,ahi,alen,w1,w2=0,d2r=M_PI/180.0;
-  gaint i,j;
-    for (i=0; i<pgr->isiz; i++) {
-      x1 = (gadouble)(i+pgr->dimmin[0]);
-      alo = iconv(ivals, x1-0.5);
-      ahi = iconv(ivals, x1+0.5);
-      alen=fabs(ahi-alo);
-      if (alo < dmin0) alo = dmin0;
-      if (alo > dmax0) alo = dmax0;
-      if (ahi < dmin0) ahi = dmin0;
-      if (ahi > dmax0) ahi = dmax0;
-      if (sel==1 || sel==2) w2 = ahi-alo;
-      else if (sel==5) w2 = d2r*(ahi-alo);
-      else if (sel==3) {
-        if (alen > FUZZ_SCALE) w2=fabs(ahi-alo)/alen;
-        else w2=0.0;
-      }
-      else w2=1.0;
-      xw[i] = w2;
-    }
-    for (j=0; j<pgr->jsiz; j++) {
-      y1 = (gadouble)(j+pgr->dimmin[1]);
-      alo = jconv(jvals, y1-0.5);
-      ahi = jconv(jvals, y1+0.5);
-      alen=fabs(ahi-alo);
-      if (alo < dmin1) alo = dmin1;
-      if (alo > dmax1) alo = dmax1;
-      if (ahi < dmin1) ahi = dmin1;
-      if (ahi > dmax1) ahi = dmax1;
-      if (alo < -90.0) alo = -90.0; if (ahi < -90.0) ahi = -90.0;
-      if (alo >  90.0) alo =  90.0; if (ahi >  90.0) ahi =  90.0;
-      w1 = 1.0;
-      if (sel==1 || sel==5) w1 = fabs(sin(ahi*d2r)-sin(alo*d2r));
-      else if (sel==2) w1 = fabs(ahi-alo);
-      else if (sel==3) {
-        if (alen > FUZZ_SCALE) w1=fabs(ahi-alo)/alen;
-        else w1=0.0;
-      }
-      yw[j] = w1;
-    }
+gaint i,g,rule;
 
+  rule = sel==5 ? WEIGHT_AREA : sel;                         /* atot has the area itself */
+  for (i=0; i<pgr->isiz; i++) {
+    g = i+pgr->dimmin[0];
+    xw[i] = box_weight(rule,0,pgr->igrab(pgr->ivals,g-0.5),pgr->igrab(pgr->ivals,g+0.5),dmin0,dmax0);
+    if (sel==5) xw[i] *= M_PI/180.0;
+  }
+  for (i=0; i<pgr->jsiz; i++) {
+    g = i+pgr->dimmin[1];
+    yw[i] = box_weight(rule,1,pgr->jgrab(pgr->jvals,g-0.5),pgr->jgrab(pgr->jvals,g+0.5),dmin1,dmax1);
+  }
 }
 
 static void aave_row(struct gagrid *grid, size_t base, const gadouble *xw,
@@ -2731,138 +2679,34 @@ char doaave(struct gagrid *grid, gadouble x1, gadouble x2, gadouble y1,
 static char doaave_stride(struct gagrid *pgr, gadouble dmin0, gadouble dmax0,
                           gadouble dmin1, gadouble dmax1, gaint sel,
                           size_t stride, gadouble *result) {
-gadouble (*iconv) (gadouble *, gadouble);
-gadouble (*jconv) (gadouble *, gadouble);
-gadouble *ivals, *jvals, *gr, *xw=NULL, *yw=NULL;
-gadouble d2r,sum,w1,w2=0,y1,x1,abs,alo,ahi,alen,wt,cellwt;
-gaint i,j,n,size;
-char *gru,sumu=0;
-size_t sz;
-
-  d2r = M_PI/180.0;
-  iconv = pgr->igrab;
-  jconv = pgr->jgrab;
-  ivals = pgr->ivals;
-  jvals = pgr->jvals;
-  sum = 0.0;
-  wt = 0.0;
-  gr  = pgr->grid;
-  gru = pgr->umask;
+gadouble *xw,*yw,sum=0.0,wt=0.0;
+gaint j,size;
 
   /* Coordinate weights are independent of the data values.  Calculate
      them once, then reduce the grid in parallel. */
-  sz = pgr->isiz*sizeof(gadouble);
-  xw = (gadouble *)galloc(sz,"aavexw");
-  sz = pgr->jsiz*sizeof(gadouble);
-  yw = (gadouble *)galloc(sz,"aaveyw");
+  xw = (gadouble *)galloc(pgr->isiz*sizeof(gadouble),"aavexw");
+  yw = (gadouble *)galloc(pgr->jsiz*sizeof(gadouble),"aaveyw");
   if (xw!=NULL && yw!=NULL) {
     aave_weights(pgr,dmin0,dmax0,dmin1,dmax1,sel,xw,yw);
-
     size = pgr->isiz*pgr->jsiz;
 #if USEOPENMP == 1
-#pragma omp parallel for schedule(static) reduction(+:sum,wt) private(i,cellwt) if(ga_omp_parallelize(size))
+#pragma omp parallel for schedule(static) reduction(+:sum,wt) if(ga_omp_parallelize(size))
 #endif
     for (j=0; j<pgr->jsiz; j++) {
       gadouble rowsum=0,rowwt=0;
       aave_row(pgr,(size_t)j*stride,xw,yw[j],sel,&rowsum,&rowwt);
       sum+=rowsum; wt+=rowwt;
     }
-    gree(xw,"aavexw");
-    gree(yw,"aaveyw");
-    if (wt>0.0) {
-      sumu = 1;
-      if (sel<=2) sum = sum/wt;
-    }
-    else {
-      sumu = 0;
-      sum = pgr->undef;
-    }
-    *result = sum;
-    return (sumu);
-  }
+  } else gaprnt (0,"Memory allocation error in an area function: the result is missing\n");
   if (xw!=NULL) gree(xw,"aavexw");
   if (yw!=NULL) gree(yw,"aaveyw");
 
-  for (j=0; j<pgr->jsiz; j++) {
-    gr=pgr->grid+(size_t)j*stride; gru=pgr->umask+(size_t)j*stride;
-    y1 = (gadouble)(j+pgr->dimmin[1]);
-    abs = jconv(jvals, y1);
-    alo = jconv(jvals, y1-0.5);
-    ahi = jconv(jvals, y1+0.5);
-    alen=fabs(ahi-alo);                /* length of the grid side in world coord */
-    if (alo < dmin1) alo = dmin1;
-    if (alo > dmax1) alo = dmax1;
-    if (ahi < dmin1) ahi = dmin1;
-    if (ahi > dmax1) ahi = dmax1;
-    if (alo < -90.0) alo = -90.0; if (ahi < -90.0) ahi = -90.0;
-    if (alo >  90.0) alo =  90.0; if (ahi >  90.0) ahi =  90.0;
-    w1 = 1.0;
-    if (sel==1 || sel==5) {
-      w1 = fabs(sin(ahi*d2r)-sin(alo*d2r));  /* for aave and atot, area weighting by latitude */
-    }
-    else if (sel==2) {
-      w1 = fabs(ahi-alo);           /* for amean, weight is length of interval in world coords */
-    }
-    else if (sel==3) {
-      if (alen > FUZZ_SCALE) {    /* grid weighting (asum), weighted by length of interval in grid coords */
-	w1=fabs(ahi-alo)/alen;
-      }
-      else {
-	w1=0.0;
-      }
-    }
-    for (i=0; i<pgr->isiz; i++) {
-      x1 = (gadouble)(i+pgr->dimmin[0]);
-      alo = iconv(ivals, x1-0.5);
-      ahi = iconv(ivals, x1+0.5);
-      alen=fabs(ahi-alo);
-      if (alo < dmin0) alo = dmin0;
-      if (alo > dmax0) alo = dmax0;
-      if (ahi < dmin0) ahi = dmin0;
-      if (ahi > dmax0) ahi = dmax0;
-
-      if (sel==1 || sel==2) {
-	w2 = ahi - alo;                      /* for aave and amean */
-      }
-      else if (sel==5) {
-	w2 = d2r*(ahi - alo);                /* for atot */
-      }
-      else if (sel==3) {
-	if (alen > FUZZ_SCALE) {             /* grid weighting (asum) */
-	  w2=fabs(ahi-alo)/alen;
-	}
-	else {
-	  w2=0.0;
-	}
-      }
-      else if (sel==4) {
-	w2=1.0;              /* no weighting (asumg) */
-      }
-
-      if (*gru != 0) {
-	if (sel==4) {
-	  sum = sum + *gr;    /* no weighting for asumg */
-	}
-	else {
-	  sum = sum + (*gr * w1 * w2);  /* otherwise apply weights */
-	}
-        wt = wt + (w1 * w2);
-      }
-      gr++; gru++;
-    }
+  if (!(wt>0.0)) {
+    *result = pgr->undef;
+    return (0);
   }
-  if (wt>0.0) {
-    sumu = 1;
-    if (sel<=2 ) {
-      sum = sum / wt;
-    }
-  }
-  else {
-    sumu = 0;
-    sum = pgr->undef;
-  }
-  *result = sum;
-  return (sumu);
+  *result = sel<=2 ? sum/wt : sum;
+  return (1);
 }
 
 
@@ -2925,18 +2769,11 @@ static gaint aave_defined_span(struct gafunc *call, struct gastat *pst, gaint ax
   struct gafile *file=reduction_defined(call->argpnt[0],pst);
   struct gastat sample=*pst;
   struct gagrid *views=NULL;
-  gadouble *xw=NULL,*yw=NULL,bounds[4],value,sum,weight;
-  gaint nz=last-first+1,k,j,i,dim,wflag=0,rc=-1,model=-1;
+  gadouble *xw=NULL,*yw=NULL,box[4],value,sum,weight;
+  gaint nz=last-first+1,k,j,i,rc=-1,model=-1;
   size_t stride=0,one_stride;
-  if (!file || call->argnum!=5) return -1;
-  for (i=0;i<4;i++) {
-    if (!dimprs(call->argpnt[i+1],pst,pst->pfid,&dim,bounds+i,1,&wflag) || dim!=i/2) return -1;
-    if (!wflag) bounds[i]+=(i%2 ? 0.5 : -0.5);
-  }
-  for (i=0;i<2;i++) {
-    sample.dmin[i]=pst->pfid->gr2ab[i](pst->pfid->grvals[i],bounds[2*i]);
-    sample.dmax[i]=pst->pfid->gr2ab[i](pst->pfid->grvals[i],bounds[2*i+1]);
-  }
+  if (!file || call->argnum!=5 || box_parse(call,1,pst,0.5,box)) return -1;
+  box_limits(&sample,box);
   views=galloc((size_t)nz*sizeof(*views),"definedviews");
   if (!views) return -1;
   memset(views,0,(size_t)nz*sizeof(*views));
@@ -3013,12 +2850,12 @@ char *tmnam[3] = {"TMAVE","TCORR","TREGR"};
      sel = 3:  time regression.     */
 
 gaint tmaskf (struct gafunc *pfc, struct gastat *pst, gaint sel) {
-struct gafile *pfi;
 struct gagrid *pgr;
 gadouble *gr, *mn1, *mn2, *cnt, *s1, *s2, *cov, *wt;
-gadouble t1,t2,vv,res=0,v1,v2;
-gaint dim,wflag=0,d1,d2,d,rc,i,siz,size=0;
-char *ch,*fnam, uu, *gru, *mn1u, *mn2u, *cntu, *s1u, *s2u, *covu, resu=0;
+struct range r;
+gadouble vv,res=0,v1,v2;
+gaint d1,d2,d,rc,i,siz,size=0;
+char *fnam, uu, *gru, *mn1u, *mn2u, *cntu, *s1u, *s2u, *covu, resu=0;
 size_t sz;
 
   cov=s2=s1=cnt=mn2=wt=0;
@@ -3027,54 +2864,25 @@ size_t sz;
   fnam = tmnam[sel-1];
   /* Check for valid number of args       */
   if (pfc->argnum!=4) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args\n",fnam);
     gaprnt (0,"                   4 arguments expected \n");
     return (1);
   }
 
-  /* Parse the dimension expression       */
-  pfi = pst->pfid;
-  ch = dimprs (pfc->argpnt[2], pst, pfi, &dim, &t1, 1, &wflag);
-  if (ch==NULL || dim!=3 || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  1st dimension expr invalid\n",fnam);
-    gaprnt (0,pout);
-    if (dim!=3) gaprnt (0,"  expr does not describe time dimension\n");
-    if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
-    }
-    return (1);
-  }
-
-  /* Now parse the 2nd dimension expression.  */
-  ch = dimprs (pfc->argpnt[3], pst, pfi, &dim, &t2, 1, &wflag);
-  if (ch==NULL || dim!=3 || t2<t1 || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  2nd dimension expr invalid\n",fnam);
-    gaprnt (0,pout);
-    if (dim!=3) gaprnt (0,"  expr does not describe time dimension\n");
-    if (t2<t1)  gaprnt (0,"  end time is earlier than start time\n");
-    if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
-    }
-    return (1);
-  }
-
-  /* Loop through all times and get means */
-  if (pst->jdim==dim) pst->jdim = -1;
-  d1 =  ceil(t1-0.001);          /* Loop limits are integers    */
-  d2 = floor(t2+0.001);          /* No weighting  */
-  snprintf(pout,1255,"%s:  dim = %i, start = %i, end = %i\n", fnam, dim, d1, d2);
-  gaprnt (2,pout);
+  /* Loop through all times and get means; no weighting */
+  if (range_parse(pfc,2,pst,fnam,1,&r)) return (1);
+  range_ends (&r);
+  if (pst->jdim==3) pst->jdim = -1;
+  d1 = r.first;
+  d2 = r.last;
+  gaprntf (2,"%s:  dim = %i, start = %i, end = %i\n", fnam, r.dim, d1, d2);
 
   rc = 0;
   mn1 = NULL;
   gaprogtotal((d2-d1+1)*(sel==1 ? 1 : 2));
   for (d=d1; d<=d2 && !rc; d++) {
     gaprogstep(d-d1);
-    gr2t (pfi->grvals[3],d,&(pst->tmin));
-    pst->tmax = pst->tmin;
+    range_at (&r,pst,d);
     rc = gaexpr(pfc->argpnt[0],pst);
     if (rc) goto err2;
     if (!rc && pst->type==0) {
@@ -3083,8 +2891,7 @@ size_t sz;
     }
     pgr = pst->result.pgr;
     if (pgr->idim != -1 || pgr->isiz!=1 || pgr->jsiz!=1) {
-      snprintf(pout,1255,"Error from %s:  1st arg must be 0-D\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"Error from %s:  1st arg must be 0-D\n",fnam);
       gafree (pst);
       goto err2;
     }
@@ -3205,8 +3012,7 @@ size_t sz;
     rc = 0;
     for (d=d1; d<=d2 && !rc; d++) {
       gaprogstep(d2-d1+1+d-d1);
-      gr2t (pfi->grvals[3],d,&(pst->tmin));
-      pst->tmax = pst->tmin;
+      range_at (&r,pst,d);
       rc = gaexpr(pfc->argpnt[0],pst);
       if (rc) goto err2;
       pgr = pst->result.pgr;
@@ -3261,8 +3067,7 @@ size_t sz;
 
   /* Get one final grid, and use it to return the result. */
 
-  gr2t (pfi->grvals[3],d1,&(pst->tmin));
-  pst->tmax = pst->tmin;
+  range_at (&r,pst,d1);
   rc = gaexpr(pfc->argpnt[1],pst);
   if (rc) goto err2;
   if (!rc && pst->type==0) {
@@ -3308,20 +3113,17 @@ size_t sz;
   return (0);
 
 err1:
-  snprintf(pout,1255,"Error from %s:  Memory allocation error\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Memory allocation error\n",fnam);
   if (mn1) gree(mn1,"f411");
   if (mn1u) gree(mn1u,"f412");
   return (1);
 err2:
-  snprintf(pout,1255,"Error from %s:  Error getting grids\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Error getting grids\n",fnam);
   if (mn1) gree(mn1,"f413");
   if (mn1u) gree(mn1u,"f414");
   return (1);
 err3:
-  snprintf(pout,1255,"Error from %s:  Args must be grid data\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Args must be grid data\n",fnam);
   if (mn1) gree(mn1,"f415");
   if (mn1u) gree(mn1u,"416");
   return (1);
@@ -3385,91 +3187,64 @@ gaint rc;
 #define AVE_TILE 1024
 
 /* Fold one grid point of one time into the running result of ave and its
-   kin: sum and cnt are the two grids they keep, val the time's value. The
-   step-by-step loop and the many-times-at-once loop both use it, so the two
-   accumulate identically. */
+   kin. sum has the sum and cnt the weights so far; or for the extremes, sum has
+   the value and cnt the grid number that it is from. val is the time's value.
+   Every loop below uses it, so that all of them accumulate identically. */
 static inline void ave_accumulate (gaint sel, gaint d, gadouble wt,
-                                   gadouble *sum, char *sumu,
-                                   gadouble *cnt, char *cntu,
+                                   gadouble *sum, char *sumu, gadouble *cnt,
                                    gadouble val, char valu) {
-  if (sel>=5 && sel<=8) {
-    if (*sumu==0 || valu==0) {
-      if (valu!=0) {
-        *sum = val;
-        *cnt = d;
-        *sumu = 1;
-        *cntu = 1;
-      }
+  if (valu==0) return;
+  if (sel>=5) {
+    if (*sumu==0 || (sel%2 ? val < *sum : val > *sum)) {     /* min and minloc, max and maxloc */
+      *sum = val;
+      *cnt = d;
+      *sumu = 1;
     }
-    else {
-      if ((sel==5 || sel==7) && val < *sum) {*sum = val; *cnt = d;}
-      if ((sel==6 || sel==8) && val > *sum) {*sum = val; *cnt = d;}
-    }
-  } else {
-    if (valu!=0) {
-      /* weight for ave,mean,sum  for sumg just accum */
-      if (sel<=3) val = val*wt;
-      if (*sumu==0) {
-        *sum = val;
-        *sumu = 1;
-        *cnt += wt;
-      } else {
-        *sum += val;
-        *cnt += wt;
-      }
-    }
+    return;
   }
+  if (sel<=3) val = val*wt;                                  /* sumg just adds */
+  *sum = *sumu ? *sum+val : val;
+  *cnt += wt;
+  *sumu = 1;
 }
 
-/* The weight -b gives time d of an average from gr1 to gr2: how much of its
-   cell, d-0.5 to d+0.5, lies between them. Times inside count fully, the
-   first and last by the part of their cell inside, as the other dimensions
-   are weighted. The first two times, the time-at-a-time loop, and the
-   many-times-at-once loop all take their weights from here. */
-static inline gadouble ave_tbndwt (gadouble gr1, gadouble gr2, gaint d) {
-  gadouble lo, hi;
-  lo = d-0.5;
-  hi = d+0.5;
-  if (gr1 > lo) lo = gr1;
-  if (gr2 < hi) hi = gr2;
-  if (hi < lo) return 0.0;
-  return hi - lo;
+/* The name in an expression that is nothing but a variable, th or th.2, and
+   the gridded file it belongs to.  NULL for anything else, such as what is
+   defined, a function, or an offset. */
+static const char *plain_name (char *expr, struct gastat *pst, struct gafile **pfi) {
+  const char *name;
+  gaint i, fnum;
+
+  while (*expr==' ') expr++;
+  if (!ganamestart(expr,pst)) return NULL;
+  name = ganamehere(&expr);
+  *pfi = pst->pfid;
+  if (*expr=='.') {
+    expr = intprs(expr+1,&fnum);
+    if (expr==NULL || fnum<1) return NULL;
+    *pfi = pst->pfi1;
+    for (i=1; i<fnum && *pfi!=NULL; i++) *pfi = (*pfi)->pforw;
+  }
+  else if (getdfn(name,pst)!=NULL) return NULL;
+  while (*expr==' ') expr++;
+  if (*expr!='\0' || *pfi==NULL || (*pfi)->type!=1) return NULL;
+  return name;
 }
 
-/* The file variable an averaging argument names when it is nothing else: a
-   bare variable of the default file, not a defined grid, a function, or an
-   expression. Only then can many times be read at once rather than through
-   gaexpr one time at a time; pgr, the grid gaexpr returned for the first
-   time, must have come from that variable. */
+/* The file variable an averaging argument names when it is nothing else, and
+   of the default file.  Only then can many times be read at once rather than
+   through gaexpr one time at a time; pgr, the grid gaexpr returned for the
+   first time, must have come from that variable. */
 static struct gavar *ave_plain_var (char *expr, struct gastat *pst,
                                     struct gagrid *pgr) {
   struct gafile *pfi;
   struct gavar *pvar;
-  char name[20], *ch;
-  gaint i, fnum;
+  const char *name;
 
-  ch = expr;
-  while (*ch==' ') ch++;
-  if (*ch<'a' || *ch>'z') return NULL;
-  i = 0;
-  while ((*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_') {
-    if (i>=16) return NULL;
-    name[i++] = *ch++;
-  }
-  name[i] = '\0';
-  pfi = pst->pfid;
-  if (*ch=='.') {
-    ch = intprs(ch+1,&fnum);
-    if (ch==NULL || fnum<1) return NULL;
-    pfi = pst->pfi1;
-    for (i=1; i<fnum && pfi!=NULL; i++) pfi = pfi->pforw;
-  }
-  else if (getdfn(name,pst)!=NULL) return NULL;
-  while (*ch==' ') ch++;
-  if (*ch!='\0' || pfi==NULL || pfi!=pst->pfid || pfi->type!=1) return NULL;
-  pvar = pfi->pvar1;
-  for (i=0; i<pfi->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
-  if (i>=pfi->vnum) return NULL;
+  name = plain_name(expr,pst,&pfi);
+  if (name==NULL || pfi!=pst->pfid) return NULL;
+  pvar = gavarnamed(pfi,name);
+  if (pvar==NULL) return NULL;
   if (pgr && (pgr->pvar!=pvar || pgr->pfile!=pfi || pgr->toff)) return NULL;
   return pvar;
 }
@@ -3532,22 +3307,19 @@ static gaint spatial_plan(char *expr, struct gastat *pst, struct spatial_plan *p
     "asin","acos","pow","mag","atan2","maskout","if","const","esat","qvsat",NULL};
   struct gafile *file;
   struct gavar *var;
-  char name[32],*p=expr,*start,*end,alias[17];
+  const char *name;
+  char *p=expr,*start,*end,alias[17];
   size_t used=0,len;
   gaint i,j,n,id,qualified,slot,compatible,d,k,literal;
   memset(plan,0,sizeof(*plan));
   if (!spatial_enabled() || !pst->pfid || strlen(expr)>=sizeof(plan->expression)) return 0;
   while (*p) {
     start=p; slot=-1;
-    if ((*p>='0' && *p<='9') || (*p=='.' && p[1]>='0' && p[1]<='9')) {
+    if (((*p>='0' && *p<='9') || (*p=='.' && p[1]>='0' && p[1]<='9')) && !ganamestart(p,pst)) {
       (void)strtod(p,&end); if (end==p) return 0; p=end;
-    } else if (*p>='a' && *p<='z') {
-      n=0;
-      while ((*p>='a' && *p<='z') || (*p>='0' && *p<='9') || *p=='_') {
-        if (n>=sizeof(name)-1) return 0;
-        name[n++]=*p++;
-      }
-      name[n]=0; file=pst->pfid; qualified=0;
+    } else if (ganamestart(p,pst)) {
+      name=ganamehere(&p); n=p-start;
+      file=pst->pfid; qualified=0;
       if (*p=='.') {
         qualified=1; p++; end=intprs(p,&id);
         if (!end || id<1) return 0;
@@ -3559,11 +3331,7 @@ static gaint spatial_plan(char *expr, struct gastat *pst, struct spatial_plan *p
               start>expr+1 && start[-1]=='-' && start[-2]==',' && (*p==')' || *p==',');
       var=NULL;
       if ((qualified || !getdfn(name,pst)) && strcmp(name,"lon") &&
-          strcmp(name,"lat") && strcmp(name,"lev")) {
-        for (i=0;i<file->vnum;i++) if (!strcmp(name,file->pvar1[i].abbrv)) {
-          var=file->pvar1+i; break;
-        }
-      }
+          strcmp(name,"lat") && strcmp(name,"lev")) var=gavarnamed(file,name);
       if (*p=='(') {
         if (qualified || var || getdfn(name,pst)) return 0; /* field modifiers */
         for (i=0;calls[i] && strcmp(calls[i],name);i++);
@@ -3682,7 +3450,7 @@ static gaint spatial_volume(char *expr, struct gastat *pst, struct gagrid *box,
     if (rc) goto done;
     ga_perf_source(source);
     spatial_view(&storage[i].file,source,&read,first,last,storage[i].file.rbuf,storage[i].file.ubuf);
-    strcpy(storage[i].node.abbrv,plan.fields[i].alias);
+    storage[i].node.abbrv=plan.fields[i].alias;
     storage[i].node.pfi=&storage[i].file;
     storage[i].node.pforw=sample.pdf1; sample.pdf1=&storage[i].node;
   }
@@ -3817,59 +3585,27 @@ static void ave_section_at (struct gagrid *sec, gaint dim, gaint k, gaint siz,
 
 /* An owned output grid sliced from an immutable input section. */
 static struct gagrid *ave_section_grid(struct gagrid *sec, gaint dim, gaint at) {
-  struct gagrid *grid=galloc(sizeof(*grid),"avesectiongrid");
-  gaint r=sec->idim==dim ? sec->jdim : sec->idim;
+  struct gagrid *grid=gaglike(sec);
   if (!grid) return NULL;
-  *grid=*sec;
-  grid->idim=r; grid->jdim=-1; grid->jsiz=1;
-  grid->isiz=r<0 ? 1 : sec->idim==r ? sec->isiz : sec->jsiz;
+  if (sec->idim==dim) gagturn(grid);
+  grid->jdim=-1; grid->jsiz=1;
+  if (grid->idim<0) grid->isiz=1;
   grid->dimmin[dim]=grid->dimmax[dim]=sec->dimmin[dim]+at;
-  if (r==sec->jdim) {
-    grid->igrab=sec->jgrab; grid->iabgr=sec->jabgr;
-    grid->ivals=sec->jvals; grid->iavals=sec->javals; grid->ilinr=sec->jlinr;
-  }
-  if (r<0) { grid->grid=&grid->rmin; grid->umask=&grid->umin; }
-  else {
-    grid->grid=galloc((size_t)grid->isiz*sizeof(*grid->grid),"avesectionvalues");
-    grid->umask=galloc((size_t)grid->isiz,"avesectionmask");
-    if (!grid->grid || !grid->umask) { gagfre(grid); return NULL; }
-  }
+  if (gagroom(grid)) { gagfre(grid); return NULL; }
   ave_section_at(sec,dim,at,grid->isiz,grid->grid,grid->umask);
   return grid;
 }
 
-/* Spatial weights follow the evaluator's cell edges and clipping order. */
-static gadouble ave_spatial_weight(struct gafile *file, gaint dim, gaint d,
-                                    gaint sel, gaint bounded, gadouble wlo, gadouble whi) {
-  gadouble alo=file->gr2ab[dim](file->grvals[dim],d-0.5);
-  gadouble ahi=file->gr2ab[dim](file->grvals[dim],d+0.5),alen=fabs(ahi-alo);
-  if (bounded) {
-    gadouble low=whi<wlo ? whi : wlo,high=whi<wlo ? wlo : whi;
-    if (alo<low) alo=low; if (alo>high) alo=high;
-    if (ahi<low) ahi=low; if (ahi>high) ahi=high;
-  }
-  if (dim==1) {
-    if (alo>90) alo=90; if (ahi>90) ahi=90;
-    if (alo< -90) alo= -90; if (ahi< -90) ahi= -90;
-    if (sel==1) return fabs(sin(ahi*(M_PI/180))-sin(alo*(M_PI/180)));
-    if (sel==2) return fabs(ahi-alo);
-  } else if (sel<=2) return ahi-alo;
-  if (sel==3) return alen>FUZZ_SCALE ? fabs(ahi-alo)/alen : 0;
-  return 1;
-}
-
 /* One region for the whole resident section. Every result point retains
    the evaluator's position-by-position addition and min/max tie order. */
-static gaint ave_fold_section(struct gagrid *sec, struct gagrid *sum, struct gagrid *cnt,
-                               struct gafile *file, gaint dim, gaint first, gaint last,
-                               gaint sel, gaint bounded, gadouble wlo, gadouble whi) {
+static gaint ave_fold_section(struct gagrid *sec, struct gagrid *sum, gadouble *cnt,
+                               const struct range *r, gaint first, gaint sel) {
   gadouble *weights;
-  gaint i,k,n=last-first+1,size=sum->isiz*sum->jsiz;
+  gaint i,k,dim=r->dim,n=r->last-first+1,size=sum->isiz*sum->jsiz;
   size_t pos;
-  if (n<1) return 0;
   weights=galloc((size_t)n*sizeof(*weights),"avesectionweights");
-  if (!weights) return -1;
-  for (k=0;k<n;k++) weights[k]=ave_spatial_weight(file,dim,first+k,sel,bounded,wlo,whi);
+  if (!weights) return 1;
+  for (k=0;k<n;k++) weights[k]=range_weight(r,sel,first+k);
 #if USEOPENMP == 1
 #pragma omp parallel for schedule(static) private(k,pos) \
     if(ga_omp_parallelize((double)size*n>INT_MAX ? INT_MAX : size*n))
@@ -3879,7 +3615,7 @@ static gaint ave_fold_section(struct gagrid *sec, struct gagrid *sum, struct gag
       size_t at=(size_t)(first+k-sec->dimmin[dim]);
       pos=sec->jdim<0 ? at : sec->idim==dim ? (size_t)i*sec->isiz+at : at*sec->isiz+i;
       ave_accumulate(sel,first+k,weights[k],&sum->grid[i],&sum->umask[i],
-                     &cnt->grid[i],&cnt->umask[i],sec->grid[pos],sec->umask[pos]);
+                     &cnt[i],sec->grid[pos],sec->umask[pos]);
     }
   }
   gree(weights,"avesectionweights");
@@ -3890,14 +3626,14 @@ static gaint ave_fold_section(struct gagrid *sec, struct gagrid *sum, struct gag
    pointwise expression. Expression and prefetch storage share the budget.
    Each output column keeps its original level-by-level addition order.
    Reads are serial; independent columns run on the calculation threads. */
-static gaint ave_volume(struct gafunc *pfc, struct gastat *pst, struct gafile *file,
-                         struct gagrid *sum, struct gagrid *cnt, gaint first, gaint last,
-                         gaint sel, gaint bounded, gadouble wlo, gadouble whi) {
+static gaint ave_volume(struct gafunc *pfc, struct gastat *pst, const struct range *r,
+                         struct gagrid *sum, gadouble *cnt, gaint first, gaint sel) {
+  struct gafile *file=r->pfi;
   struct gagrid tile=*sum;
   struct gavar *var=ave_plain_var(pfc->argpnt[0],pst,sum);
-  gadouble *values=NULL,*weights=NULL,alo,ahi,alen,value;
+  gadouble *values=NULL,*weights=NULL,value;
   char *mask=NULL;
-  gaint nx,ny,tx,ty,x,y,i,j,k,rc=-1,nz=last-first+1,begun=0;
+  gaint nx,ny,tx,ty,x,y,i,j,k,rc=-1,last=r->last,nz=last-first+1,begun=0;
   size_t plane,n,pos,dst;
   struct spatial_plan plan;
   if (!spatial_enabled() && ((!file->adios2flg && file->ncflg!=3) || !var || sel>4)) return -1;
@@ -3921,16 +3657,7 @@ static gaint ave_volume(struct gafunc *pfc, struct gastat *pst, struct gafile *f
   values=galloc(n*sizeof(*values),"avevolume"); mask=galloc(n,"avevolumemask");
   weights=galloc((size_t)nz*sizeof(*weights),"avevolumeweights");
   if (!values || !mask || !weights) goto done;
-  for (k=first;k<=last;k++) {
-    alo=file->gr2ab[2](file->grvals[2],k-0.5);
-    ahi=file->gr2ab[2](file->grvals[2],k+0.5); alen=fabs(ahi-alo);
-    if (bounded) {
-      gadouble low=whi<wlo ? whi : wlo,high=whi<wlo ? wlo : whi;
-      if (alo<low) alo=low; if (alo>high) alo=high;
-      if (ahi<low) ahi=low; if (ahi>high) ahi=high;
-    }
-    weights[k-first]=sel<=2 ? ahi-alo : sel==3 ? (alen>FUZZ_SCALE ? fabs(ahi-alo)/alen : 0) : 1;
-  }
+  for (k=0;k<nz;k++) weights[k]=range_weight(r,sel,first+k);
   for (y=0;y<ny;y+=ty) for (x=0;x<nx;x+=tx) {
     gaint width=nx-x<tx ? nx-x : tx,height=ny-y<ty ? ny-y : ty;
     tile.dimmin[0]=sum->dimmin[0]+x; tile.dimmax[0]=tile.dimmin[0]+width-1;
@@ -3953,13 +3680,12 @@ static gaint ave_volume(struct gafunc *pfc, struct gastat *pst, struct gafile *f
         for (q=n;q<end;q++) {
           dst=indices[q-n]; pos=(size_t)k*plane+q; value=values[pos];
           ave_accumulate(sel,first+k,weights[k],&sum->grid[dst],&sum->umask[dst],
-                         &cnt->grid[dst],&cnt->umask[dst],value,mask[pos]);
+                         &cnt[dst],value,mask[pos]);
         }
       }
     }
     if (gaqsig()) { rc=1; goto done; }
   }
-  pst->dmin[2]=pst->dmax[2]=file->gr2ab[2](file->grvals[2],last);
   rc=0;
 done:
   if (values) gree(values,"avevolume");
@@ -3979,696 +3705,331 @@ gaint lv, rc;
   return (rc);
 }
 
-static gaint ave_run (struct gafunc *pfc, struct gastat *pst, gaint sel) {
-struct gagrid *pgr1, *pgr2, *pgr;
-struct gafile *pfi;
-struct dt tinc;
-gadouble (*conv) (gadouble *, gadouble);
-gadouble gr1, gr2, *sum, *cnt, *val;
-gadouble alo, ahi, alen, wlo=0, whi=0;
-gadouble d2r, wt, wt1, abs;
-gaint mos, mns, wflag=0;
-gaint i, rc, siz, dim, d, d1, d2, dim2, ilin, incr, bndflg, normerr;
-gaint k, nstep, chunk, ib, ie, ndone, evaluate=0;
-char *ch,*fnam,*sumu,*cntu,*valu;
-struct gavar *direct,*other=NULL;
-struct gagrid readgrid,readother;
-gadouble *steps=NULL, *wts=NULL, *secv=NULL,*stepsb=NULL;
-char *stepsu=NULL, *secu=NULL,*stepsbu=NULL;
-struct gagrid *sect=NULL;
+/* The arguments of ave and its kin. Returns 1 with a message if they are wrong. */
 
-  d2r = M_PI/180;
-  fnam=avenam[sel-1];
+static gaint ave_args (struct gafunc *pfc, struct gastat *pst, const char *fnam, struct range *r) {
+struct dt tinc;
+gadouble *val;
+gaint i,mos,mns;
+char *ch,*arg;
 
   if (station_default(pst,fnam)) return (1);
-
-  /* Check for valid number of args */
   if (pfc->argnum<3 || pfc->argnum>5) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",fnam);
-    gaprnt(0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args \n",fnam);
     gaprnt (0,"                 3 to 5 arguments expected \n");
     return (1);
   }
+  if (range_parse(pfc,1,pst,fnam,0,r)) return (1);
 
-  /* Parse the 1st dimension expression */
-  pfi = pst->pfid;
-  ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &gr1, 1, &wflag);
-  if (ch==NULL || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  1st dimension expression invalid\n",fnam);
-    gaprnt(0,pout);
-    if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
-    }
-    return (1);
-  }
-
-  /* Parse the 2nd dimension expression */
-  ch = dimprs (pfc->argpnt[2], pst, pfi, &dim2, &gr2, 1, &wflag);
-  if (ch==NULL || dim2!=dim || gr2<gr1 || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  2nd dimension expression invalid\n",fnam);
-    gaprnt(0,pout);
-    if (ch!=NULL && dim2!=dim) gaprnt (0,"  start and end points have different dimensions\n");
-    if (ch!=NULL && gr2<gr1)   gaprnt (0,"  end grid point is less than start grid point \n");
-    if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
-    }
-    return (1);
-  }
-
-  /* Check for 4th argument.  Could be a time increment, or it may
-     be option flags.  Time increment only valid for time averaging */
-  bndflg = 0;
-  incr = 1;
-  if (pfc->argnum == 4) {
-    if (*(pfc->argpnt[3]) == '-') {    /* Option flags? */
-      if (*(pfc->argpnt[3]+1) == 'b') bndflg = 1;
-      else {
-        snprintf(pout,1255,"Error from %s: Invalid option flags\n",fnam);
-        gaprnt(0,pout);
-        return(1);
-      }
-    } else {
-      /* Must be time increment */
-      if (dim!=3) {
-        snprintf(pout,1255,"Error from %s: Invalid usage of increment value\n",fnam);
-        gaprnt(0,pout);
-        gaprnt (0,"                Can only be used with time averaging\n");
+  /* Then a time increment, the option -b, or both in this order */
+  for (i=3; i<pfc->argnum; i++) {
+    arg = pfc->argpnt[i];
+    if (*arg=='-' || i>3) {
+      if (strncmp(arg,"-b",2)!=0 || i<pfc->argnum-1) {
+        gaprntf (0,"Error from %s: Invalid option flags\n",fnam);
         return (1);
       }
-      ch = intprs(pfc->argpnt[3],&incr);
-      if (ch==NULL) goto err3;
+      r->bounds = 1;
+      continue;
+    }
+    if (r->dim!=3) {
+      gaprntf (0,"Error from %s: Invalid usage of increment value\n",fnam);
+      gaprnt (0,"                Can only be used with time averaging\n");
+      return (1);
+    }
+    ch = intprs(arg,&(r->incr));
+    if (ch==NULL) goto err;
 
-      /* If a relative date/time was given, the increment is obtained
-         by looking at the default file structure (which assumes
-         knowledge of how date/time conversions are done) */
-      if (*ch!='\0') {
-        ch = rdtprs(pfc->argpnt[3],&tinc);
-        if (ch==NULL) goto err3;
-        mos = tinc.yr*12 + tinc.mo;
-        mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
-        val = pfi->grvals[3];
-        if (mos>0 && *(val+5)>0) {
-          incr = mos / (*(val+5));
-          if (mos!=incr*(*(val+5))) goto err3;
+    /* If a relative date/time was given, the increment is obtained
+       by looking at the default file structure (which assumes
+       knowledge of how date/time conversions are done) */
+    if (*ch!='\0') {
+      if (rdtprs(arg,&tinc)==NULL) goto err;
+      mos = tinc.yr*12 + tinc.mo;
+      mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
+      val = r->pfi->grvals[3];
+      if (mos>0 && *(val+5)>0) {
+        r->incr = mos / (*(val+5));
+        if (mos!=r->incr*(*(val+5))) goto err;
+      }
+      else if (mns>0 && *(val+6)>0) {
+        r->incr = mns / (*(val+6));
+        if (mns!=r->incr*(*(val+6))) goto err;
+      }
+      else goto err;
+    }
+    if (r->incr<1) goto err;
+  }
+  range_ends (r);
+  return (0);
+
+err:
+  gaprntf (0,"Error from %s: Invalid time increment argument\n",fnam);
+  return (1);
+}
+
+/* Averaging a file variable over time reads many times at once where the
+   format supports it (BP5): the reads go out together and are served in
+   parallel, and the times are folded in on the calculation threads, each
+   grid point taking its times in order. Worker processes can do the same for
+   an expression. Anything else goes a time at a time. */
+
+#define AVE_TIMES 256                  /* at once, at the most */
+
+struct ave_batch {
+  gaint size;                          /* times at once, 0 if it cannot be done */
+  struct gavar *var,*other;            /* what is read, and what is added to it, */
+  gaint evaluate;                      /* or the workers evaluate the expression */
+  gadouble *grid,*grid2;               /* one time after the other */
+  char *umask,*umask2;
+};
+
+static void ave_batch_end (struct ave_batch *b) {
+  if (b->grid)   gree(b->grid,"avesteps");
+  if (b->umask)  gree(b->umask,"avestepsu");
+  if (b->grid2)  gree(b->grid2,"avestepsb");
+  if (b->umask2) gree(b->umask2,"avestepsbu");
+  memset (b,0,sizeof(struct ave_batch));
+}
+
+/* See whether the times from d on can be done so. sum is the first grid. */
+
+static void ave_batch_begin (struct ave_batch *b, struct gafunc *pfc, struct gastat *pst,
+                             const struct range *r, gaint d, struct gagrid *sum) {
+struct gafile *pfi=r->pfi;
+gaint siz=sum->isiz*sum->jsiz;
+size_t n;
+
+  memset (b,0,sizeof(struct ave_batch));
+  if (r->dim!=3) return;
+  b->var = ave_plain_var(pfc->argpnt[0],pst,sum);
+  if (b->var==NULL) b->var = ave_sum_vars(pfc->argpnt[0],pst,sum,&(b->other));
+  /* Short means and binary means are faster without extra batch buffers. */
+  if (!pfi->adios2flg && (!pfi->ncflg || (r->last-d)/r->incr<8)) b->var = NULL;
+  if (b->var==NULL) b->other = NULL;
+  b->evaluate = (r->last-r->first)/r->incr+1>=32 && ga_time_can_evaluate(pfc->argpnt[0],pst);
+  if (b->var==NULL && !b->evaluate) return;
+
+  b->size = (gaint)(ga_time_batch_bytes(pfi) / ((gadouble)siz*(sizeof(gadouble)+1)));
+  if (b->other) b->size /= 2;
+  if (b->size>AVE_TIMES) b->size = AVE_TIMES;
+  if (b->size<2) { b->size = 0; return; }
+  n = (size_t)siz*b->size;
+  b->grid = (gadouble *)galloc(sizeof(gadouble)*n,"avesteps");
+  b->umask = (char *)galloc(n,"avestepsu");
+  if (b->other) {
+    b->grid2 = (gadouble *)galloc(sizeof(gadouble)*n,"avestepsb");
+    b->umask2 = (char *)galloc(n,"avestepsbu");
+  }
+  if (!b->grid || !b->umask || (b->other && (!b->grid2 || !b->umask2))) ave_batch_end (b);
+}
+
+/* Fold the times from d on into sum and cnt. Returns how many, 0 if it could not
+   be done after all, or -1 for an error or Ctrl-C. */
+
+static gaint ave_batch_fold (struct ave_batch *b, struct gafunc *pfc, struct gastat *pst,
+                             const struct range *r, gaint d, gaint sel, struct gagrid *sum, gadouble *cnt) {
+struct gafile *pfi=r->pfi;
+struct gagrid read=*sum,read2=*sum;
+gadouble wts[AVE_TIMES];
+gaint siz=sum->isiz*sum->jsiz,n,k,i,ib,ie,incr=r->incr,rc=-1;
+
+  n = (r->last-d)/incr + 1;
+  if (n>(pfi->dnum[3]-d)/incr+1) n = (pfi->dnum[3]-d)/incr+1;
+  if (n>b->size) n = b->size;
+  read.pvar = b->var;
+  read2.pvar = b->other;
+  if (b->other && !pfi->adios2flg && !ga_time_can_read(pfi)) {
+    /* Keep template files open while reading both fields at a time. */
+    rc = 0;
+    for (k=0; k<n && !rc; k++) {
+      size_t at=(size_t)k*siz;
+      rc = gagrdsteps(&read,d+k*incr,1,incr,b->grid+at,b->umask+at);
+      if (!rc) rc = gagrdsteps(&read2,d+k*incr,1,incr,b->grid2+at,b->umask2+at);
+      if (!rc) gaprogahead(k+1,n);
+    }
+  } else if (b->var) {
+    if (b->other) gaprogpart(0,2);
+    rc = gagrdsteps(&read,d,n,incr,b->grid,b->umask);
+    if (b->other) gaprogpart(1,2);
+    if (!rc && b->other) rc = gagrdsteps(&read2,d,n,incr,b->grid2,b->umask2);
+    gaprogpart(0,1);
+  }
+  if (rc<0 && b->evaluate) {
+    b->var = b->other = NULL;          /* the whole expression combines the fields */
+    rc = ga_time_evaluatesteps(pfc->argpnt[0],pst,sum,d,n,incr,b->grid,b->umask);
+  }
+  if (rc>0) return (-1);
+  if (rc<0) { b->size = 0; return (0); }
+
+  /* Each thread takes a block of grid points through the times in
+     order, so every point sums exactly as the time-at-a-time loop
+     does, while memory is read a row at a time. */
+  for (k=0; k<n; k++) wts[k] = range_weight(r,sel,d+k*incr);
+#if USEOPENMP == 1
+#pragma omp parallel for private(k,i,ie) schedule(static) \
+    if(ga_omp_parallelize((gadouble)siz*n>(gadouble)INT_MAX ? INT_MAX : siz*n))
+#endif
+  for (ib=0; ib<siz; ib+=AVE_TILE) {
+    ie = ib+AVE_TILE < siz ? ib+AVE_TILE : siz;
+    for (k=0; k<n; k++) {
+      for (i=ib; i<ie; i++) {
+        size_t pos=(size_t)k*siz+i;
+        gadouble value=b->grid[pos];
+        char valid=b->umask[pos];
+        if (b->other) {
+          valid = valid && b->umask2[pos];
+          if (valid) value += b->grid2[pos];
         }
-        else if (mns>0 && *(val+6)>0) {
-          incr = mns / (*(val+6));
-          if (mns!=incr*(*(val+6))) goto err3;
-        }
-        else goto err3;
+        ave_accumulate(sel, d+k*incr, wts[k], sum->grid+i, sum->umask+i, cnt+i, value, valid);
       }
     }
   }
-  if (pfc->argnum == 5) {
-    if (*(pfc->argpnt[4]) == '-' &&
-        *(pfc->argpnt[4]+1) == 'b') bndflg = 1;
-    else {
-      snprintf(pout,1255,"Error from %s: Invalid option flags\n",fnam);
-      gaprnt(0,pout);
-      return(1);
-    }
-  }
+  return (n);
+}
 
-  rc=spatial_cross_section(pfc,pst,sel,dim);
-  if (rc>=0) return rc;
+/* Fold a grid into sum and cnt. The first is sum itself, and begins them. */
 
-  /* Get the first two grids */
+static void ave_fold (gaint sel, gaint d, gadouble wt, struct gagrid *sum, gadouble *cnt, struct gagrid *one) {
+gaint i,siz=sum->isiz*sum->jsiz,begin=sum==one;
 
-  if (pst->idim==dim) {          /* Fewer varying dims if user */
-    pst->idim = pst->jdim;       /* averaging over varying dim */
-    pst->jdim = -1;
-  }
-  ilin = pfi->linear[dim];
-  if (pst->jdim==dim) pst->jdim = -1;
-  d1 = ceil(gr1-0.001);          /* Ave limits are integers    */
-  d2 = floor(gr2+0.001);
-  if (bndflg) {
-    d1 = floor(gr1+0.5);
-    d2 = ceil(gr2-0.5);
-    if (dim!=3) {
-      conv = pfi->gr2ab[dim];
-      wlo = conv(pfi->grvals[dim],gr1);
-      whi = conv(pfi->grvals[dim],gr2);
-    }
-  }
-
-  if(mfcmn.warnflg > 0) {
-    if (sel == 1) {
-      snprintf(pout,1255,"Averaging.  dim = %i, start = %i, end = %i\n", dim, d1, d2);
-    } else {
-      snprintf(pout,1255,"%sing.  dim = %i, start = %i, end = %i\n", fnam, dim, d1, d2);
-    }
-    gaprnt (2,pout);
-  }
-
-  gaprogtotal((d2-d1)/incr + 1);
-
-  /* Figure out weights for 1st grid */
-  wt1 = 1.0;
-
-  /*-----  time */
-  if (dim==3) {
-    gr2t (pfi->grvals[3],d1,&(pst->tmin));
-    pst->tmax = pst->tmin;
-    if (bndflg) wt1 = ave_tbndwt(gr1,gr2,d1);
-  }
-  /*-----  lon,lat,lev,ens */
-  else {
-    conv = pfi->gr2ab[dim];
-    abs = conv(pfi->grvals[dim],d1);
-    alo = conv(pfi->grvals[dim],d1-0.5);
-    ahi = conv(pfi->grvals[dim],d1+0.5);
-    alen=fabs(ahi-alo);
-    pst->dmin[dim] = abs;
-    pst->dmax[dim] = abs;
-    if (bndflg) {
-      if (whi<wlo) {
-        if (alo > wlo) alo = wlo;
-        if (ahi > wlo) ahi = wlo;
-        if (alo < whi) alo = whi;
-        if (ahi < whi) ahi = whi;
-      } else {
-        if (alo < wlo) alo = wlo;
-        if (ahi < wlo) ahi = wlo;
-        if (alo > whi) alo = whi;
-        if (ahi > whi) ahi = whi;
-      }
-    }
-    /*-----  lat scaling */
-    if (dim==1) {
-      if (alo >  90.0) alo =  90.0;
-      if (ahi >  90.0) ahi =  90.0;
-      if (alo < -90.0) alo = -90.0;
-      if (ahi < -90.0) ahi = -90.0;
-      if (sel==1) {                                                   /* ave */
-	wt1 = fabs(sin(ahi*d2r)-sin(alo*d2r));
-      } else if (sel==2) {                                            /* mean */
-	wt1 = fabs(ahi-alo);
-      } else if (sel==3) {                                            /* sum */
-	if (alen > FUZZ_SCALE) {
-	  wt1=fabs(ahi-alo)/alen;
-	} else {
-	  wt1=0.0;
-	}
-      } else if (sel==4) {                                            /* sumg */
-	wt1=1.0;
-      }
-    }
-    /* -----   lon,lev,ens scaling */
-    else {
-      if(sel<=2) {                                        /* ave, mean */
-	wt1 = ahi - alo;
-      } else if (sel==3) {                                /* sum */
-	if (alen > FUZZ_SCALE) {
-	  wt1=fabs(ahi-alo)/alen;
-	} else {
-	  wt1=0.0;
-	}
-      } else if (sel==4) {                                /* sumg */
-	wt1=1.0;
-      }
-    }
-  }
-
-  /* Read a simple spatial section before its first two output grids. */
-  sect=ave_section(pfc,pst,pfi,dim,d1,d2);
-  if (sect) {
-    pst->result.pgr=ave_section_grid(sect,dim,0);
-    if (!pst->result.pgr) { gagfre(sect); return 1; }
-    pst->type=1; rc=0;
-  } else rc=gaexpr(pfc->argpnt[0],pst);
-  if (rc) return (rc);
-  if (pst->type == 0) {
-    gafree (pst);
-    return(-1);
-  }
-  pgr1 = pst->result.pgr;
-  gaprogstep(1);
-
-  d = d1 + incr;                       /* If only grid, just return */
-  if (d>d2)  {
-    if (sel==7 || sel==8) {
-      siz = pgr1->isiz * pgr1->jsiz;
-      sum  = pgr1->grid;
-      sumu = pgr1->umask;
-      for (i=0; i<siz; i++) {
-        if (*sumu != 0) *sum = d1;
-        sum++; sumu++;
-      }
-    }
-    return (0);
-  }
-
-  /* Figure out weights for 2nd grid */
-  wt = 1.0;
-
-  /*-----    time 22222222222222 */
-  if (dim==3) {
-    gr2t (pfi->grvals[3],d,&(pst->tmin));
-    pst->tmax = pst->tmin;
-    if (bndflg) wt = ave_tbndwt(gr1,gr2,d);
-  }
-  /*----- lon,lat,lev,ens 22222222222 */
-  else {
-    conv = pfi->gr2ab[dim];
-    abs = conv(pfi->grvals[dim],d);
-    alo = conv(pfi->grvals[dim],d-0.5);
-    ahi = conv(pfi->grvals[dim],d+0.5);
-    alen=fabs(ahi-alo);
-    pst->dmin[dim] = abs;
-    pst->dmax[dim] = abs;
-    if (bndflg) {
-      if (whi<wlo) {
-        if (alo > wlo) alo = wlo;
-        if (ahi > wlo) ahi = wlo;
-        if (alo < whi) alo = whi;
-        if (ahi < whi) ahi = whi;
-      } else {
-        if (alo < wlo) alo = wlo;
-        if (ahi < wlo) ahi = wlo;
-        if (alo > whi) alo = whi;
-        if (ahi > whi) ahi = whi;
-      }
-    }
-    /* ---- lat scaling 2222222222222*/
-    if (dim==1) {
-      if (alo >  90.0) alo =  90.0;
-      if (ahi >  90.0) ahi =  90.0;
-      if (alo < -90.0) alo = -90.0;
-      if (ahi < -90.0) ahi = -90.0;
-      if(sel==1) {                                                 /* ave */
-	wt = fabs(sin(ahi*d2r)-sin(alo*d2r));
-      } else if (sel==2) {                                         /* mean */
-	wt = fabs(ahi-alo);
-      } else if (sel==3) {                                         /* sum */
-	if(alen > FUZZ_SCALE) {
-	  wt=fabs(ahi-alo)/alen;
-	} else  {
-	  wt=0.0;
-	}
-      } else if (sel==4) {                                         /* sumg */
-	wt=1.0;
-      }
-    }
-    /* ---- lon,lev,ens  scaling 2222222222222*/
-    else {
-      if(sel<=2) {                                  /* ave, mean */
-	wt = ahi - alo;
-      } else if(sel==3) {                           /* sum */
-	if(alen > FUZZ_SCALE) {
-	  wt=fabs(ahi-alo)/alen;
-	} else {
-	  wt=0.0;
-	}
-      } else if(sel==4) {                           /* sumg */
-	wt=1.0;
-      }
-    }
-  }
-
-  if (sect) {
-    pst->result.pgr=ave_section_grid(sect,dim,d-d1);
-    if (!pst->result.pgr) { gagfre(pgr1); gagfre(sect); return 1; }
-    pst->type=1; rc=0;
-  } else rc=gaexpr(pfc->argpnt[0],pst);    /* Get 2nd grid */
-  if (rc) {
-    gagfre(pgr1);
-    return (rc);
-  }
-  if (pst->type==0) {
-    gafree(pst);
-    gagfre(pgr1);
-    return (-1);
-  }
-  pgr2 = pst->result.pgr;
-  gaprogstep(2);
-  ndone = 2;
-
-
-  /* We will sum into the first grid, and keep the
-     count in the 2nd grid.  Set this up...        */
-
-  siz = pgr1->isiz * pgr1->jsiz;
-  sum  = pgr1->grid;
-  cnt  = pgr2->grid;
-  sumu = pgr1->umask;
-  cntu = pgr2->umask;
 #if USEOPENMP == 1
 #pragma omp parallel for simd schedule(static) if(ga_omp_parallelize(siz))
 #endif
   for (i=0; i<siz; i++) {
-    if (sel>=5 && sel<=8) {
-      if (sumu[i]==0 || cntu[i]==0) {
-        if (cntu[i]!=0) {
-	  sum[i] = cnt[i];
-	  sumu[i] = 1;
-	  cnt[i] = d;
-	}
-        else if (sumu[i]!=0) {
-	  cnt[i] = d1;
-	  cntu[i] = 1;
-	}
-      }
-      else {
-        if (sel==5 || sel==7) {
-          if (cnt[i] < sum[i]) {sum[i] = cnt[i]; cnt[i] = d;}
-          else cnt[i] = d1;
-        }
-        if (sel==6 || sel==8) {
-          if (cnt[i] > sum[i]) {sum[i] = cnt[i]; cnt[i] = d;}
-          else cnt[i] = d1;
-        }
-      }
+    char valid=one->umask[i];
+    if (begin) {
+      sum->umask[i] = 0;
+      cnt[i] = 0.0;
     }
-    else {
-      if (sumu[i]==0) {
-        if (cntu[i]==0) {
-	  cnt[i] = 0.0;
-	  cntu[i] = 1;
-	}
-        else {
-    	  if (sel<=3) {                                          /* ave, mean sum */
-	    sum[i] = cnt[i]*wt;
-	    sumu[i] = 1;
-	    cnt[i] = wt;
-          }
-	  else if (sel==4) {                                   /* sumg */
-	    sum[i] = cnt[i];
-	    sumu[i] = 1;
-          }
-	}
-      }
-      else if (cntu[i]==0) {                           /* 2nd missing: keep the 1st */
-	cnt[i] = wt1;
-	cntu[i] = 1;
-	if (sel<=3) sum[i] = sum[i]*wt1;
-      } else {
-        if (sel<=3) {
-          sum[i] = sum[i]*wt1 + cnt[i]*wt;                       /* ave, mean sum */
-        }
-	else if (sel==4) {
-          sum[i] = sum[i] + cnt[i];
-        }
-        cnt[i] = wt1 + wt;
-	cntu[i] = 1;
-      }
-    }
+    ave_accumulate(sel, d, wt, sum->grid+i, sum->umask+i, cnt+i, one->grid[i], valid);
   }
+}
 
-  /* Now sum the rest of the grids.
+static gaint ave_run (struct gafunc *pfc, struct gastat *pst, gaint sel) {
+struct range r;
+struct ave_batch batch;
+struct gagrid *sum,*sect;
+gadouble *cnt;
+gaint i,n,rc,siz,d,done=1,zero=0;
+char *fnam=avenam[sel-1];
 
-     Averaging a file variable over time reads many times at once where the
-     format supports it (BP5): the reads go out together and are served in
-     parallel, and the times are folded in on the calculation threads, each
-     grid point taking its times in order, as the loop below does. Anything
-     else, or a format without such a reader, goes a time at a time. */
-  d+=incr;
-  rc = 0;
-  if (sect && d<=d2) {
-    rc=ave_fold_section(sect,pgr1,pgr2,pfi,dim,d,d2,sel,bndflg,wlo,whi);
-    if (rc>=0) {
-      pst->dmin[dim]=pst->dmax[dim]=pfi->gr2ab[dim](pfi->grvals[dim],d2);
-      gaprogstep(d2-d1+1); goto average_done;
+  if (ave_args(pfc,pst,fnam,&r)) return (1);
+  rc = spatial_cross_section(pfc,pst,sel,r.dim);
+  if (rc>=0) return (rc);
+
+  if (pst->idim==r.dim) {        /* Fewer varying dims if user */
+    pst->idim = pst->jdim;       /* averaging over varying dim */
+    pst->jdim = -1;
+  }
+  if (pst->jdim==r.dim) pst->jdim = -1;
+
+  if(mfcmn.warnflg > 0) {
+    if (sel == 1) {
+      snprintf(pout,1255,"Averaging.  dim = %i, start = %i, end = %i\n", r.dim, r.first, r.last);
+    } else {
+      snprintf(pout,1255,"%sing.  dim = %i, start = %i, end = %i\n", fnam, r.dim, r.first, r.last);
     }
-    rc=0;
+    gaprnt (2,pout);
   }
-  if (dim==2 && d<=d2 && !sect) {
-    rc=ave_volume(pfc,pst,pfi,pgr1,pgr2,d,d2,sel,bndflg,wlo,whi);
-    if (rc>=0) { gaprogstep(d2-d1+1); goto average_done; }
-    rc=0;
-  }
-  direct = (dim==3) ? ave_plain_var(pfc->argpnt[0],pst,pgr1) : NULL;
-  if (dim==3 && !direct) direct=ave_sum_vars(pfc->argpnt[0],pst,pgr1,&other);
-  evaluate = dim==3 && (d2-d1)/incr+1>=32 &&
-             ga_time_can_evaluate(pfc->argpnt[0],pst);
-  /* Short means and binary means are faster without extra batch buffers. */
-  if (direct && !pfi->adios2flg && (!pfi->ncflg || (d2-d)/incr+1<8)) direct=NULL;
-  if (direct) {
-    readgrid=*pgr1; readgrid.pvar=direct;
-    readother=*pgr1; readother.pvar=other;
-  }
+  gaprogtotal((r.last-r.first)/r.incr + 1);
+
+  /* The first grid. All of a simple spatial section is read at once. */
+  range_at (&r,pst,r.first);
+  sect = ave_section(pfc,pst,r.pfi,r.dim,r.first,r.last);
   if (sect) {
-    secv = (gadouble *)galloc(sizeof(gadouble)*(size_t)siz,"avesecv");
-    secu = (char *)galloc((size_t)siz,"avesecu");
-    if (!secv || !secu) {
-      gagfre(sect);
-      sect = NULL;
+    sum = ave_section_grid(sect,r.dim,0);
+    if (sum==NULL) { gagfre(sect); return (1); }
+  } else {
+    rc = gaexpr(pfc->argpnt[0],pst);
+    if (rc) return (rc);
+    if (pst->type==0) {
+      gafree (pst);
+      return (-1);
+    }
+    sum = pst->result.pgr;
+  }
+  siz = sum->isiz * sum->jsiz;
+  gaprogstep(1);
+
+  d = r.first + r.incr;
+  if (d>r.last)  {                     /* If only grid, just return */
+    for (i=0; i<siz && sel>=7; i++) {
+      if (sum->umask[i]!=0) sum->grid[i] = r.first;
+    }
+    pst->type = 1;
+    pst->result.pgr = sum;
+    return (0);
+  }
+
+  /* Now fold in the others, all at once if that can be done */
+  rc = 1;
+  cnt = (gadouble *)galloc(sizeof(gadouble)*siz,"avecnt");
+  if (cnt!=NULL) {
+    ave_fold (sel,r.first,range_weight(&r,sel,r.first),sum,cnt,sum);
+    rc = -1;
+    if (sect) rc = ave_fold_section(sect,sum,cnt,&r,d,sel);
+    else if (r.dim==2) rc = ave_volume(pfc,pst,&r,sum,cnt,d,sel);
+    if (rc==0) {
+      range_at (&r,pst,r.last);
+      gaprogstep(r.last-r.first+1);
     }
   }
-  chunk = 1;
-  if (direct || evaluate) {
-    chunk = (gaint)(ga_time_batch_bytes(pfi) / ((gadouble)siz*(sizeof(gadouble)+1)));
-    if (other) chunk/=2;
-    if (chunk>256) chunk = 256;
-    if (chunk<2) { direct=NULL;evaluate=0; }
-  }
-  if (direct || evaluate) {
-    steps  = (gadouble *)galloc(sizeof(gadouble)*(size_t)siz*(size_t)chunk,"avesteps");
-    stepsu = (char *)galloc((size_t)siz*(size_t)chunk,"avestepsu");
-    wts    = (gadouble *)galloc(sizeof(gadouble)*(size_t)chunk,"avewts");
-    if (!steps || !stepsu || !wts) { direct=NULL;evaluate=0; }
-    if (other) {
-      stepsb=galloc(sizeof(gadouble)*(size_t)siz*(size_t)chunk,"avestepsb");
-      stepsbu=galloc((size_t)siz*(size_t)chunk,"avestepsbu");
-      if (!stepsb || !stepsbu) { direct=NULL;evaluate=0; }
-    }
-  }
-  for (d=d; d<=d2 && !rc; d+=incr) {
-    /* times outside the file go the usual way, which warns about them */
-    if ((direct || evaluate) && d>=1 && d<=pfi->dnum[3]) {
-      if (gaqsig()) {                  /* Ctrl-C; gaexpr notices it itself */
-        rc = 1;
+  if (rc<0) {
+    rc = 0;
+    ave_batch_begin (&batch,pfc,pst,&r,d,sum);
+    for (; d<=r.last; d+=r.incr) {
+      /* times outside the file go the usual way, which warns about them */
+      if (batch.size && d>=1 && d<=r.pfi->dnum[3]) {
+        n = gaqsig() ? -1 : ave_batch_fold(&batch,pfc,pst,&r,d,sel,sum,cnt);
+        if (n<0) { rc = 1; break; }    /* Ctrl-C; gaexpr notices it itself */
+        if (n>0) {
+          d += (n-1)*r.incr;
+          range_at (&r,pst,d);
+          done += n;
+          gaprogstep(done);
+          continue;
+        }
+      }
+      range_at (&r,pst,d);
+      rc = gaexpr(pfc->argpnt[0],pst);
+      if (rc) break;
+      if (pst->type==0 || pst->result.pgr->isiz*pst->result.pgr->jsiz!=siz) {
+        gafree (pst);
+        rc = -1;
         break;
       }
-      nstep = (d2-d)/incr + 1;
-      if (nstep>(pfi->dnum[3]-d)/incr+1) nstep = (pfi->dnum[3]-d)/incr+1;
-      if (nstep>chunk) nstep = chunk;
-      rc=-1;
-      if (direct) {
-        if (other && !pfi->adios2flg && !ga_time_can_read(pfi)) {
-          /* Keep template files open while reading both fields at a time. */
-          rc=0;
-          for (k=0;k<nstep && !rc;k++) {
-            size_t at=(size_t)k*siz;
-            rc=gagrdsteps(&readgrid,d+k*incr,1,incr,steps+at,stepsu+at);
-            if (!rc) rc=gagrdsteps(&readother,d+k*incr,1,incr,stepsb+at,stepsbu+at);
-            if (!rc) gaprogahead(k+1,nstep);
-          }
-        } else {
-          if (other) gaprogpart(0,2);
-          rc=gagrdsteps(&readgrid,d,nstep,incr,steps,stepsu);
-          if (other) gaprogpart(1,2);
-          if (!rc && other) rc=gagrdsteps(&readother,d,nstep,incr,stepsb,stepsbu);
-          gaprogpart(0,1);
-        }
-      }
-      if (rc<0 && evaluate) {
-        direct=NULL;other=NULL; /* whole expression already combines fields */
-        rc=ga_time_evaluatesteps(pfc->argpnt[0],pst,pgr1,d,nstep,incr,steps,stepsu);
-      }
-      if (rc==0) {
-        for (k=0; k<nstep; k++) {
-          wts[k] = bndflg ? ave_tbndwt(gr1,gr2,d+k*incr) : 1.0;
-        }
-        sum  = pgr1->grid;
-        sumu = pgr1->umask;
-        cnt  = pgr2->grid;
-        cntu = pgr2->umask;
-        /* Each thread takes a block of grid points through the times in
-           order, so every point sums exactly as the time-at-a-time loop
-           does, while memory is read a row at a time. */
-#if USEOPENMP == 1
-#pragma omp parallel for private(k,i,ie) schedule(static) \
-    if(ga_omp_parallelize((gadouble)siz*nstep>(gadouble)INT_MAX ? INT_MAX : siz*nstep))
-#endif
-        for (ib=0; ib<siz; ib+=AVE_TILE) {
-          ie = ib+AVE_TILE < siz ? ib+AVE_TILE : siz;
-          for (k=0; k<nstep; k++) {
-            for (i=ib; i<ie; i++) {
-              size_t pos=(size_t)k*siz+i;
-              gadouble value=steps[pos];
-              char valid=stepsu[pos];
-              if (other) {
-                valid=valid && stepsbu[pos];
-                if (valid) value+=stepsb[pos];
-              }
-              ave_accumulate(sel, d+k*incr, wts[k], &sum[i], &sumu[i], &cnt[i], &cntu[i],
-                             value,valid);
-            }
-          }
-        }
-        d += (nstep-1)*incr;
-        gr2t (pfi->grvals[3],d,&(pst->tmin));
-        pst->tmax = pst->tmin;
-        ndone += nstep;
-        gaprogstep(ndone);
-        continue;
-      }
-      if (rc>0) break;
-      rc = 0;
-      direct=NULL;evaluate=0; /* unsupported batch: ordinary evaluator */
+      ave_fold (sel,d,range_weight(&r,sel,d),sum,cnt,pst->result.pgr);
+      gagfre(pst->result.pgr);
+      gaprogstep(++done);
     }
-    /* Get weight for this grid */
-    wt = 1.0;
-
-    /*---- time 3333333*/
-    if (dim==3) {
-      gr2t (pfi->grvals[3],d,&(pst->tmin));
-      pst->tmax = pst->tmin;
-      if (bndflg) wt = ave_tbndwt(gr1,gr2,d);
-    }
-    /*---- lat,lon,lev,ens 3333333*/
-    else {
-      conv = pfi->gr2ab[dim];
-      abs = conv(pfi->grvals[dim],d);
-      alo = conv(pfi->grvals[dim],d-0.5);
-      ahi = conv(pfi->grvals[dim],d+0.5);
-      alen=fabs(ahi-alo);
-      pst->dmin[dim] = abs;
-      pst->dmax[dim] = abs;
-      if (bndflg) {
-	if (whi<wlo) {
-	  if (alo > wlo) alo = wlo;
-	  if (ahi > wlo) ahi = wlo;
-	  if (alo < whi) alo = whi;
-	  if (ahi < whi) ahi = whi;
-	} else {
-	  if (alo < wlo) alo = wlo;
-	  if (ahi < wlo) ahi = wlo;
-	  if (alo > whi) alo = whi;
-	  if (ahi > whi) ahi = whi;
-	}
-      }
-      /*---- lat 3333333*/
-      if (dim==1) {
-	if (alo >  90.0) alo =  90.0;
-	if (ahi >  90.0) ahi =  90.0;
-	if (alo < -90.0) alo = -90.0;
-	if (ahi < -90.0) ahi = -90.0;
-	if(sel==1) {                                                  /* ave */
-	  wt = fabs(sin(ahi*d2r)-sin(alo*d2r));
-	} else if (sel==2) {                                          /* mean */
-	  wt = fabs(ahi-alo);
-	} else if (sel==3) {                                          /* sum */
-	  if(alen > FUZZ_SCALE) {
-	    wt=fabs(ahi-alo)/alen;
-	  } else  {
-	    wt=0.0;
-	  }
-	} else if (sel==4) {                                          /* sumg */
-	  wt=1.0;
-	}
-      }
-      /*---- lon,lev,ens 3333333*/
-      else {
-	if(sel<=2) {                        /* ave, mean */
-	  wt = ahi - alo;
-	} else if(sel==3) {                 /* sum */
-	  if(alen > FUZZ_SCALE) {
-	    wt=fabs(ahi-alo)/alen;
-	  } else {
-	    wt=0.0;
-	  }
-	} else if(sel==4) {                 /* sumg */
-	  wt=1.0;
-	}
-      }
-    }
-
-    pgr = NULL;
-    if (sect) {                        /* read already, with the others */
-      ave_section_at(sect,dim,d-d1,siz,secv,secu);
-      val = secv;
-      valu = secu;
-      if (gaqsig()) rc = 1;            /* Ctrl-C, as gaexpr would notice */
-    }
-    else {
-      rc = gaexpr(pfc->argpnt[0],pst);
-      if (!rc && pst->type==0) rc = -1;
-      if (!rc) {
-        pgr = pst->result.pgr;
-        val = pgr->grid;
-        valu = pgr->umask;
-      }
-    }
-    if (!rc) {
-      cnt = pgr2->grid;
-      sum = pgr1->grid;
-      cntu = pgr2->umask;
-      sumu = pgr1->umask;
-#if USEOPENMP == 1
-#pragma omp parallel for simd schedule(static) if(ga_omp_parallelize(siz))
-#endif
-      for (i=0; i<siz; i++) {
-        ave_accumulate(sel, d, wt, &sum[i], &sumu[i], &cnt[i], &cntu[i], val[i], valu[i]);
-      }
-      if (pgr) gagfre(pgr);
-      gaprogstep(++ndone);
-    }
+    ave_batch_end (&batch);
   }
 
-average_done:
-  if (steps)  gree(steps,"avesteps");
-  if (stepsu) gree(stepsu,"avestepsu");
-  if (stepsb) gree(stepsb,"avestepsb");
-  if (stepsbu) gree(stepsbu,"avestepsbu");
-  if (wts)    gree(wts,"avewts");
-  if (sect)   gagfre(sect);
-  if (secv)   gree(secv,"avesecv");
-  if (secu)   gree(secu,"avesecu");
+  if (!rc) {                           /* Normalize if needed */
+#if USEOPENMP == 1
+#pragma omp parallel for simd schedule(static) reduction(max:zero) if(ga_omp_parallelize(siz))
+#endif
+    for (i=0; i<siz; i++) {
+      if (sum->umask[i]==0) continue;
+      if (sel>=7) sum->grid[i] = cnt[i];
+      else if (sel<=2) {
+        if (cnt[i]==0.0) zero = 1;
+        else sum->grid[i] = sum->grid[i] / cnt[i];
+      }
+    }
+    if (zero) rc = 1;
+  }
+  if (cnt) gree(cnt,"avecnt");
+  if (sect) gagfre(sect);
   if (rc) {
-    if (rc==-1) gafree (pst);
-    gagfre(pgr1);
-    gagfre(pgr2);
-    snprintf(pout,1255,"Error from %s:  Error getting grids \n",fnam);
-    gaprnt(0,pout);
+    gagfre(sum);
+    gaprntf (0,zero ? "Error from %s:  The weights are zero\n" : "Error from %s:  Error getting grids \n",fnam);
     return (rc);
-  } else {
-    cnt = pgr2->grid;         /* Normalize if needed */
-    sum = pgr1->grid;
-    cntu = pgr2->umask;
-    sumu = pgr1->umask;
-    if (sel==1 || sel==2 || sel==7 || sel==8) {
-      normerr = 0;
-#if USEOPENMP == 1
-#pragma omp parallel for simd schedule(static) reduction(max:normerr) if(ga_omp_parallelize(siz))
-#endif
-      for (i=0; i<siz; i++) {
-        if (sumu[i]!=0) {
-          if (sel < 3 && cnt[i]==0.0) {
-            normerr = 100;
-          }
-          else if (sel > 6 && cntu[i]==0) {
-            normerr = 101;
-          }
-          else if (sel==1 || sel==2) {
-	    sum[i] = sum[i] / cnt[i];
-          } else {
-            sum[i] = cnt[i];
-          }
-        }
-      }
-      if (normerr) {
-        snprintf(pout,1255,"Error from %s:  Internal logic check %i\n",fnam,normerr);
-        gaprnt(0,pout);
-        return (1);
-      }
-    }
   }
-
-  gagfre(pgr2);
-
   pst->type = 1;
-  pst->result.pgr = pgr1;
-
+  pst->result.pgr = sum;
   return (0);
-
-err3:
-  snprintf(pout,1255,"Error from %s: Invalid time increment argument\n",fnam);
-  gaprnt(0,pout);
-  return (1);
 }
 
 
@@ -4705,10 +4066,11 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
   struct gastat sample=*pst;
   struct gafunc call=*pfc;
   struct gagrid box,*grid;
+  struct range r;
   gadouble *values=NULL,bounds[4],gr;
   char *mask=NULL,alias[17];
   size_t plane,size=(size_t)shape->isiz*shape->jsiz,n,at;
-  gaint d,i,k,z,count,chunk,dim,wflag=0,bounded=0,rc=-1,started=0;
+  gaint d,i,k,z,count,chunk,rc=-1,started=0;
   if (last<=first || first<1 || last>file->dnum[2] || shape->idim>1 || shape->jdim>=0 ||
       file->type!=1 || file->ppflag || file->idxflg || file->climo ||
       !spatial_bulk_worthwhile(file,0,shape->idim>=0 ? 2 : 1) ||
@@ -4729,23 +4091,18 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
   if (family==0) {
     if (pfc->argnum<3 || pfc->argnum>4 ||
         (pfc->argnum==4 && strcmp(pfc->argpnt[3],"-b"))) return -1;
-    bounded=pfc->argnum==4;
-    for (i=0;i<2;i++) {
-      if (!dimprs(pfc->argpnt[i+1],pst,file,&dim,&gr,1,&wflag) || dim>1 || wflag==2) return -1;
-      if (!i) d=dim; else if (dim!=d) return -1;
-      if (plan.fixed_axes&(1<<dim)) return -1;
-      if (!isfinite(gr) || fabs(gr)>INT_MAX/2) return -1;
-      if (!i) box.dimmin[d]=bounded ? floor(gr+0.5) : ceil(gr-0.001);
-      else box.dimmax[d]=bounded ? ceil(gr-0.5) : floor(gr+0.001);
-    }
+    if (range_parse(pfc,1,pst,NULL,0,&r) || r.dim>1 || (plan.fixed_axes&(1<<r.dim)) ||
+        !(fabs(r.gr1)<INT_MAX/2) || !(fabs(r.gr2)<INT_MAX/2)) return -1;
+    r.bounds=pfc->argnum==4;
+    range_ends(&r);
+    box.dimmin[r.dim]=r.first; box.dimmax[r.dim]=r.last;
   } else {
-    if (pfc->argnum!=5 || shape->idim>=0) return -1;
-    for (i=0;i<4;i++) {
-      if (!dimprs(pfc->argpnt[i+1],pst,file,&dim,bounds+i,1,&wflag) || dim!=i/2) return -1;
-      if (!wflag && (family!=1 || sel!=4)) bounds[i]+=(i%2 ? 0.5 : -0.5);
-      if (!isfinite(bounds[i]) || fabs(bounds[i])>INT_MAX/2) return -1;
-      if (i%2) box.dimmax[dim]=(gaint)ceil(bounds[i]-0.0001);
-      else box.dimmin[dim]=(gaint)floor(bounds[i]+0.0001);
+    if (pfc->argnum!=5 || shape->idim>=0 ||
+        box_parse(pfc,1,pst,family==1 && sel==4 ? 0.0 : 0.5,bounds)) return -1;
+    for (i=0;i<4;i++) if (!(fabs(bounds[i])<INT_MAX/2)) return -1;
+    for (d=0;d<2;d++) {
+      box.dimmin[d]=(gaint)floor(bounds[2*d]+0.0001);
+      box.dimmax[d]=(gaint)ceil(bounds[2*d+1]-0.0001);
     }
   }
   for (d=0;d<2;d++) {
@@ -4769,7 +4126,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
     if (!getdfn(alias,pst) && !strstr(pfc->argpnt[0],alias)) break;
   }
   if (i==1000) goto done;
-  memset(&node,0,sizeof(node)); strcpy(node.abbrv,alias); node.pfi=&view;
+  memset(&node,0,sizeof(node)); node.abbrv=alias; node.pfi=&view;
   node.pforw=pst->pdf1; sample.pdf1=&node; call.argpnt[0]=alias;
   for (z=first;z<=last;z+=count) {
     count=last-z+1<chunk ? last-z+1 : chunk;
@@ -4813,8 +4170,7 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   struct spatial_plan plan;
   struct gagrid *shape=NULL,*result=NULL;
   gadouble gr;
-  gaint first,last,r,rc=-1;
-  size_t n;
+  gaint first,last,rc=-1;
   if (dim>1 || (pst->idim!=2 && pst->jdim!=2) || pst->idim>2 || pst->jdim>2 ||
       !spatial_bulk_worthwhile(file,0,pst->idim>=0 && pst->jdim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
@@ -4833,26 +4189,13 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   shape=sample.result.pgr;
   if (sample.type!=1 || shape->jdim>=0 || shape->idim>1) { gafree(&sample); return 1; }
   if (shape->isiz>INT_MAX/(last-first+1)) { rc=-1; goto done; }
-  n=(size_t)shape->isiz*(last-first+1);
-  result=galloc(sizeof(*result),"spatialresult"); if (!result) { rc=1; goto done; }
-  *result=*shape; result->alocf=0; result->grid=NULL; result->umask=NULL;
-  if (result->idim<0) result->idim=0; /* free allocated buffers on errors too */
-  result->grid=galloc(n*sizeof(*result->grid),"spatialresultvalues");
-  result->umask=galloc(n,"spatialresultmask");
-  if (!result->grid || !result->umask) { rc=1; goto done; }
+  result=gaglike(shape); if (!result) { rc=1; goto done; }
+  gagalong(result,shape->idim>=0,file,2);
+  if (shape->idim<0) result->isiz=last-first+1; else result->jsiz=last-first+1;
+  result->dimmin[2]=first; result->dimmax[2]=last;
+  if (gagroom(result)) { rc=1; goto done; }
   rc=spatial_series(pfc,pst,0,sel,first,last,shape,result->grid,result->umask,shape->undef);
   if (rc) goto done;
-  r=shape->idim;
-  if (r<0) {
-    result->idim=2; result->jdim=-1; result->isiz=last-first+1; result->jsiz=1;
-    result->igrab=file->gr2ab[2]; result->iabgr=file->ab2gr[2];
-    result->ivals=file->grvals[2]; result->iavals=file->abvals[2]; result->ilinr=file->linear[2];
-  } else {
-    result->jdim=2; result->jsiz=last-first+1;
-    result->jgrab=file->gr2ab[2]; result->jabgr=file->ab2gr[2];
-    result->jvals=file->grvals[2]; result->javals=file->abvals[2]; result->jlinr=file->linear[2];
-  }
-  result->dimmin[2]=first; result->dimmax[2]=last;
   pst->type=1; pst->result.pgr=result; result=NULL; rc=0;
 done:
   if (shape) gagfre(shape); if (result) gagfre(result);
@@ -4911,14 +4254,8 @@ gaint gadefseries(char *expression, struct gastat *pst, gaint z1, gaint z2,
   }
   if (!var || (!file->adios2flg && file->ncflg) || strcmp(name,"aave") || call.argnum!=5 ||
       shape->idim>=0 || file->ppflag || file->idxflg) return -1;
-  for (i=0;i<4;i++) {
-    if (!dimprs(call.argpnt[i+1],pst,file,&dim,bounds+i,1,&wflag) || dim!=i/2) return -1;
-    if (!wflag) bounds[i]+=(i%2 ? 0.5 : -0.5);
-  }
-  for (i=0;i<2;i++) {
-    sample.dmin[i]=file->gr2ab[i](file->grvals[i],bounds[2*i]);
-    sample.dmax[i]=file->gr2ab[i](file->grvals[i],bounds[2*i+1]);
-  }
+  if (box_parse(&call,1,pst,0.5,bounds)) return -1;
+  box_limits(&sample,bounds);
   sample.idim=0; sample.jdim=1;
   if (gaexpr("lon",&sample)) return 1;
   if (sample.type!=1) { gafree(&sample); return -1; }
@@ -5004,7 +4341,7 @@ gaint gadeftimeseries(char *expression, struct gastat *pst, gaint first, gaint l
   char name[9],*mask=NULL;
   gadouble bounds[4],*values=NULL,*xw=NULL,*yw=NULL;
   size_t size,n;
-  gaint i,dim,wflag=0,rc=-1,chunk,t,count,k,j;
+  gaint i,rc=-1,chunk,t,count,k,j;
   if (last<=first || shape->idim>=0 || !reduction_call(expression,name,&call) ||
       strcmp(name,"aave") || call.argnum!=5) return -1;
   if (reduction_defined(call.argpnt[0],pst))
@@ -5015,14 +4352,8 @@ gaint gadeftimeseries(char *expression, struct gastat *pst, gaint first, gaint l
      amortize the producer workspace and keep several workers busy. */
   if (!file->adios2flg && file->ncflg &&
       (last-first+1<8 || ga_omp_get_threads()<4)) return -1;
-  for (i=0;i<4;i++) {
-    if (!dimprs(call.argpnt[i+1],pst,file,&dim,bounds+i,1,&wflag) || dim!=i/2) return -1;
-    if (!wflag) bounds[i]+=(i%2 ? 0.5 : -0.5);
-  }
-  for (i=0;i<2;i++) {
-    sample.dmin[i]=file->gr2ab[i](file->grvals[i],bounds[2*i]);
-    sample.dmax[i]=file->gr2ab[i](file->grvals[i],bounds[2*i+1]);
-  }
+  if (box_parse(&call,1,pst,0.5,bounds)) return -1;
+  box_limits(&sample,bounds);
   sample.idim=0; sample.jdim=1;
   if (gaexpr("lon",&sample)) return 1;
   if (sample.type!=1) { gafree(&sample); return -1; }
@@ -5157,8 +4488,7 @@ char *ch,*sumu,*valu;
   d2 = floor(gr2+0.001);
 
   if(mfcmn.warnflg > 0) {
-    snprintf(pout,1255,"Integrating.  dim = %i, start = %i, end = %i\n", dim, d1, d2);
-    gaprnt (2,pout);
+    gaprntf (2,"Integrating.  dim = %i, start = %i, end = %i\n", dim, d1, d2);
   }
   gaprogtotal(d2-d1+1);
 
@@ -5980,32 +5310,13 @@ gaint ffqvsat(struct gafunc *pfc, struct gastat *pst) {
    other expressions use the normal evaluator once per requested Z level. */
 static struct gafile *zslice_field(char *expr, struct gastat *pst,
                                   struct gavar **var, gaint *height) {
-  struct gafile *file = pst->pfid;
-  char name[17], *ch = expr;
-  gaint n=0, number, i;
+  struct gafile *file;
+  const char *name = plain_name(expr,pst,&file);
   *var = NULL; *height = 0;
-  while (*ch==' ') ch++;
-  if (*ch<'a' || *ch>'z') return NULL;
-  while ((*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_') {
-    if (n>=16) return NULL;
-    name[n++] = *ch++;
-  }
-  name[n] = '\0';
-  if (*ch=='.') {
-    ch = intprs(ch+1,&number);
-    if (!ch || number<1) return NULL;
-    file = pst->pfi1;
-    for (i=1; i<number && file; i++) file = file->pforw;
-  } else if (getdfn(name,pst)!=NULL) return NULL;
-  while (*ch==' ') ch++;
-  if (*ch || !file || file->type!=1) return NULL;
-  if (!strcmp(name,"lev")) { *height = 1; return file; }
-  for (i=0; i<file->vnum; i++)
-    if (cmpwrd(name,file->pvar1[i].abbrv)) {
-      *var = file->pvar1+i;
-      return file;
-    }
-  return NULL;
+  if (name==NULL) return NULL;
+  if (!strcmp(name,"lev")) *height = 1;
+  else *var = gavarnamed(file,name);
+  return *height || *var ? file : NULL;
 }
 
 /* Select one (1-based) Z index per horizontal point. Invalid indices remain
@@ -6588,389 +5899,137 @@ erret:
   return (rc);
 }
 
-static gaint fftlp_run (struct gafunc *, struct gastat *);
+/* The grid in which tloop and eloop collect: the first result, which has one
+   dimension or none, and as its last one time or ensemble members. */
 
-/* tloop, with its progress shown while it runs */
+static struct gagrid *loop_result (struct gagrid *pgr, struct gafile *pfi, gaint dim, gaint first, gaint last) {
+struct gagrid *res;
+gaint i;
+
+  res = gaglike(pgr);
+  if (res==NULL) return (NULL);
+  res->pfile = NULL;
+  res->pvar = NULL;
+  res->exprsn = NULL;
+  for (i=0; i<5; i++) {
+    if (i!=res->idim) res->dimmin[i] = res->dimmax[i] = 0;
+  }
+  res->dimmin[dim] = first;
+  res->dimmax[dim] = last;
+  if (last>first) {
+    gagalong (res,res->idim>-1,pfi,dim);
+    if (res->jdim>-1) res->jsiz = 1+last-first;
+    else res->isiz = 1+last-first;
+  }
+  if (gagroom(res)) {
+    gagfre (res);
+    return (NULL);
+  }
+  return (res);
+}
+
+/* tloop and eloop: the expression for one time, or ensemble member, after
+   the other.  Many functions do not work while such a dimension varies. */
+
+static gaint loop_over (struct gafunc *pfc, struct gastat *pst, gaint dim) {
+struct gafile *pfi=pst->pfid;
+struct gagrid *pgr, *res=NULL;
+gaint i, n, at, first, last, rc=1;
+gadouble gr1, gr2;
+char *name;
+
+  name = (dim==3) ? "TLOOP" : "ELOOP";
+  if (pfc->argnum != 1) {
+    gaprntf (0,"Error from %s:  Too many or too few args \n",name);
+    gaprnt (0,"                   1 argument expected \n");
+    return (1);
+  }
+
+  /* Nothing to do if that dimension does not vary */
+  if (pst->idim!=dim && pst->jdim!=dim) return (gaexpr(pfc->argpnt[0],pst));
+
+  /* From where to where, in terms of grid space */
+  if (dim==3) {
+    gr1 = t2gr(pfi->abvals[3], &pst->tmin);
+    gr2 = t2gr(pfi->abvals[3], &pst->tmax);
+  } else {
+    gr1 = pst->dmin[4];
+    gr2 = pst->dmax[4];
+  }
+  first = (gaint)ceil(gr1-0.001);
+  last = (gaint)floor(gr2+0.001);
+  if (last<first) last = first;
+  gaprogtotal(last-first+1);
+
+  if (pst->idim==dim) {
+    pst->idim = pst->jdim;
+    pst->jdim = -1;
+  }
+  if (pst->jdim==dim) pst->jdim = -1;
+
+  for (at=first; at<=last; at++) {
+    if (dim==3) {
+      gr2t(pfi->grvals[3], (gadouble)at, &pst->tmin);
+      pst->tmax = pst->tmin;
+    } else {
+      pst->dmin[4] = at;
+      pst->dmax[4] = at;
+    }
+    i = gaexpr(pfc->argpnt[0],pst);
+    if (i) {
+      if (res==NULL) rc = i;
+      goto err;
+    }
+    if (pst->type==0) {     /* station data */
+      gafree (pst);
+      if (res==NULL) rc = -1;
+      goto err;
+    }
+    pgr = pst->result.pgr;
+    if (res==NULL) {
+      if (pgr->jdim!=-1 || pgr->idim==dim) {
+        gaprntf (0,"Error from %s: Internal logic check 36\n",name);
+        gagfre (pgr);
+        goto err;
+      }
+      res = loop_result(pgr,pfi,dim,first,last);
+      if (res==NULL) {
+        gagfre (pgr);
+        goto err;
+      }
+    }
+    n = pgr->isiz;
+    for (i=0; i<n; i++) {
+      res->umask[(size_t)(at-first)*n+i] = (pgr->umask[i]!=0);
+      if (pgr->umask[i]!=0) res->grid[(size_t)(at-first)*n+i] = pgr->grid[i];
+    }
+    gagfre (pgr);
+    gaprogstep(at-first+1);
+  }
+  pst->result.pgr = res;
+  return (0);
+
+err:
+  gagfre (res);
+  return (rc);
+}
+
+/* tloop and eloop, with their progress shown while they run */
+
 gaint fftlp (struct gafunc *pfc, struct gastat *pst) {
 gaint lv, rc;
   lv = gaprogbeg("tloop", 0);
-  rc = fftlp_run(pfc, pst);
+  rc = loop_over(pfc, pst, 3);
   gaprogend(lv);
   return (rc);
 }
 
-static gaint fftlp_run (struct gafunc *pfc, struct gastat *pst) {
-struct gafile *pfi;
-struct gagrid *pgr, *res;
-gaint size, rc, t1, t2, tfirst, i, cont;
-gadouble gr1, gr2,*in, *out;
-char *inu, *outu;
-size_t sz;
-
-  /* Check for valid number of args       */
-
-  if (pfc->argnum != 1 ) {
-    gaprnt (0,"Error from TLOOP:  Too many or too few args \n");
-    gaprnt (0,"                   1 argument expected \n");
-    return (1);
-  }
-
-  /* If t is non-varying, treat this as a no-op.  */
-
-  if (pst->idim!=3 && pst->jdim!=3) {
-    rc = gaexpr(pfc->argpnt[0],pst);
-    return (rc);
-  }
-
-  /* Get start and end times in terms of grid space */
-
-  pfi = pst->pfid;
-  gr1 = t2gr(pfi->abvals[3], &pst->tmin);
-  gr2 = t2gr(pfi->abvals[3], &pst->tmax);
-  gr1 = ceil(gr1-0.001);
-  gr2 = floor(gr2+0.001);
-  t1 = (gaint)gr1;
-  t2 = (gaint)gr2;
-  if (t2<t1) t2 = t1;
-  tfirst = t1;
-  gaprogtotal(t2-t1+1);
-
-  /* Get 1st grid. */
-
-  gr2t(pfi->grvals[3], gr1, &pst->tmin);
-  if (pst->idim==3) {
-    pst->idim = pst->jdim;
-    pst->jdim = -1;
-  }
-  if (pst->jdim==3) pst->jdim = -1;
-  rc = gaexpr(pfc->argpnt[0],pst);
-  if (rc) return (rc);
-  if (pst->type==0) {
-    gafree (pst);
-    return (-1);
-  }
-  pgr = pst->result.pgr;
-
-  /* Check validity of 1st grid.  It should be a 1-D or a 0-D grid,
-     and it should not have a time-varying dimension.  */
-
-  if (pgr->jdim!=-1 || pgr->idim==3) {
-    gaprnt (0,"Error from TLOOP: Internal logic check 36\n");
-    goto err1;
-  }
-
-  /* Create output grid */
-
-  size = sizeof(struct gagrid);
-  sz = size;
-  res = (struct gagrid *)galloc(sz,"tloopres");
-  if (res==NULL) {
-    gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-    goto err1;
-  }
-  memset (res,0,sz);
-  size = 1+t2-t1;
-  size = size * pgr->isiz;
-  if (size>1) {
-    sz = size*sizeof(gadouble);
-    res->grid = (gadouble *)galloc(sz,"tloopgr");
-    if (res->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-      gree(res,"f423");
-      goto err1;
-    }
-    sz = size*sizeof(char);
-    res->umask = (char *)galloc(sz,"tloopgru");
-    if (res->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-      gree(res->grid,"f424");
-      gree(res,"f425");
-      goto err1;
-    }
-  } else {
-    res->grid = &(res->rmin);
-    res->umask = &(res->umin);
-  }
-
-  res->alocf = 0;
-  res->pfile = NULL;
-  res->undef = pgr->undef;
-  res->pvar  = NULL;
-  res->exprsn = NULL;
-  for (i=0;i<5;i++) {
-    res->dimmin[i] = 0;
-    res->dimmax[i] = 0;
-  }
-  res->dimmin[3] = t1;
-  res->dimmax[3] = t2;
-  res->jwrld = 0;
-  if (pgr->isiz>1) {
-    res->dimmin[pgr->idim] = pgr->dimmin[pgr->idim];
-    res->dimmax[pgr->idim] = pgr->dimmax[pgr->idim];
-    res->idim = pgr->idim;
-    res->iwrld = pgr->iwrld;
-    res->isiz = pgr->isiz;
-    res->igrab = pgr->igrab;
-    res->iabgr = pgr->iabgr;
-    res->ilinr = pgr->ilinr;
-    res->ivals = pgr->ivals;
-    res->iavals = pgr->iavals;
-    if (t1==t2) {
-      res->jdim = -1;
-      res->jsiz = 1;
-    } else {
-      res->jdim = 3;
-      res->jsiz = 1+t2-t1;
-      res->jvals = pfi->grvals[3];
-      res->javals = pfi->abvals[3];
-      res->jgrab = NULL;
-      res->jlinr = 1;
-    }
-  } else {
-    res->jdim = -1;
-    res->jsiz = 1;
-    if (t1==t2) {
-      res->idim = -1;
-      res->isiz = 1;
-    } else {
-      res->idim = 3;
-      res->isiz = 1+t2-t1;
-      res->ivals = pfi->grvals[3];
-      res->iavals = pfi->abvals[3];
-      res->igrab = NULL;
-      res->ilinr = 1;
-    }
-  }
-
-  /* Loop and fill output grid.  */
-
-  cont = 1;
-  out = res->grid;
-  outu = res->umask;
-  while (cont) {
-    in = pgr->grid;
-    inu = pgr->umask;
-    for (i=0; i<pgr->isiz; i++) {
-      if (*inu==0) {
-	*outu=0;
-      }
-      else {
-	*out = *in;
-	*outu = 1;
-      }
-      in++; inu++; out++; outu++;
-    }
-    gagfre(pgr);
-    gaprogstep(t1-tfirst+1);
-    t1++;
-    if (t1<=t2) {
-      gr2t(pfi->abvals[3], (gadouble)t1, &pst->tmin);
-      pst->tmax = pst->tmin;
-      rc = gaexpr(pfc->argpnt[0],pst);
-      if (rc) goto err2;
-      pgr = pst->result.pgr;
-    } else cont = 0;
-  }
-  pst->result.pgr = res;
-  return (0);
-
-err1:
-  gagfre (pgr);
-  return (1);
-
-err2:
-  gagfre(res);
-  return(1);
-}
-
-static gaint ffelp_run (struct gafunc *, struct gastat *);
-
-/* eloop, with its progress shown while it runs */
 gaint ffelp (struct gafunc *pfc, struct gastat *pst) {
 gaint lv, rc;
   lv = gaprogbeg("eloop", 0);
-  rc = ffelp_run(pfc, pst);
+  rc = loop_over(pfc, pst, 4);
   gaprogend(lv);
   return (rc);
-}
-
-static gaint ffelp_run (struct gafunc *pfc, struct gastat *pst) {
-struct gafile *pfi;
-struct gagrid *pgr, *res;
-gaint size, rc, e1, e2, efirst, i, cont;
-gadouble gr1, gr2,*in, *out;
-char *inu, *outu;
-size_t sz;
-
-  /* Check for valid number of args       */
-  if (pfc->argnum != 1 ) {
-    gaprnt (0,"Error from ELOOP:  Too many or too few args \n");
-    gaprnt (0,"                   1 argument expected \n");
-    return (1);
-  }
-
-  /* If e is non-varying, treat this as a no-op.  */
-  if (pst->idim!=4 && pst->jdim!=4) {
-    rc = gaexpr(pfc->argpnt[0],pst);
-    return (rc);
-  }
-
-  /* Get start and end E indices */
-  pfi = pst->pfid;
-  gr1 = pst->dmin[4];
-  gr2 = pst->dmax[4];
-  gr1 = ceil(gr1-0.001);
-  gr2 = floor(gr2+0.001);
-  e1 = (gaint)gr1;
-  e2 = (gaint)gr2;
-  if (e2<e1) e2 = e1;
-  efirst = e1;
-  gaprogtotal(e2-e1+1);
-
-  /* Get 1st grid. */
-  pst->dmin[4] = e1;
-  if (pst->idim==4) {
-    pst->idim = pst->jdim;
-    pst->jdim = -1;
-  }
-  if (pst->jdim==4) pst->jdim = -1;
-  rc = gaexpr(pfc->argpnt[0],pst);
-  if (rc) return (rc);
-  if (pst->type==0) {
-    gafree (pst);
-    return (-1);
-  }
-  pgr = pst->result.pgr;
-
-  /* Check validity of 1st grid.  It should be a 1-D or a 0-D grid,
-     and it should not have a ensemble-varying dimension.  */
-  if (pgr->jdim!=-1 || pgr->idim==4) {
-    gaprnt (0,"Error from ELOOP: Internal logic check 36\n");
-    goto err1;
-  }
-
-  /* Create output grid */
-  size = sizeof(struct gagrid);
-  sz = size;
-  res = (struct gagrid *)galloc(sz,"eloopres");
-  if (res==NULL) {
-    gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-    goto err1;
-  }
-  memset (res,0,sz);
-  size = 1+e2-e1;
-  size = size * pgr->isiz;
-  if (size>1) {
-    sz = size*sizeof(gadouble);
-    res->grid = (gadouble *)galloc(sz,"eloopgr");
-    if (res->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-      gree(res,"f423e");
-      goto err1;
-    }
-    sz = size*sizeof(char);
-    res->umask = (char *)galloc(sz,"eloopgru");
-    if (res->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-      gree(res->grid,"f424e");
-      gree(res,"f425e");
-      goto err1;
-    }
-  } else {
-    res->grid = &(res->rmin);
-    res->umask = &(res->umin);
-  }
-
-  res->alocf = 0;
-  res->pfile = NULL;
-  res->undef = pgr->undef;
-  res->pvar  = NULL;
-  res->exprsn = NULL;
-  for (i=0;i<5;i++) {
-    res->dimmin[i] = 0;
-    res->dimmax[i] = 0;
-  }
-  res->dimmin[4] = e1;
-  res->dimmax[4] = e2;
-  res->jwrld = 0;
-  if (pgr->isiz>1) {
-    res->dimmin[pgr->idim] = pgr->dimmin[pgr->idim];
-    res->dimmax[pgr->idim] = pgr->dimmax[pgr->idim];
-    res->idim = pgr->idim;
-    res->iwrld = pgr->iwrld;
-    res->isiz = pgr->isiz;
-    res->igrab = pgr->igrab;
-    res->iabgr = pgr->iabgr;
-    res->ilinr = pgr->ilinr;
-    res->ivals = pgr->ivals;
-    res->iavals = pgr->iavals;
-    if (e1==e2) {
-      res->jdim = -1;
-      res->jsiz = 1;
-    } else {
-      res->jdim = 4;
-      res->jsiz = 1+e2-e1;
-      res->jvals = pfi->grvals[4];
-      res->javals = pfi->abvals[4];
-      res->jgrab = pfi->gr2ab[4];
-      res->jabgr = pfi->ab2gr[4];
-      res->jlinr = 1;
-    }
-  } else {
-    res->jdim = -1;
-    res->jsiz = 1;
-    if (e1==e2) {
-      res->idim = -1;
-      res->isiz = 1;
-    } else {
-      res->idim = 4;
-      res->isiz = 1+e2-e1;
-      res->ivals = pfi->grvals[4];
-      res->iavals = pfi->abvals[4];
-      res->igrab = pfi->gr2ab[4];
-      res->iabgr = pfi->ab2gr[4];
-      res->ilinr = 1;
-    }
-  }
-
-  /* Loop and fill output grid.  */
-  cont = 1;
-  out = res->grid;
-  outu = res->umask;
-  while (cont) {
-    in = pgr->grid;
-    inu = pgr->umask;
-    for (i=0; i<pgr->isiz; i++) {
-      if (*inu==0) {
-	*outu=0;
-      }
-      else {
-	*out = *in;
-	*outu = 1;
-      }
-      in++; inu++; out++; outu++;
-    }
-    gagfre(pgr);
-    gaprogstep(e1-efirst+1);
-    e1++;
-    if (e1<=e2) {
-      pst->dmin[4] = e1;
-      pst->dmax[4] = pst->dmin[4];
-      rc = gaexpr(pfc->argpnt[0],pst);
-      if (rc) goto err2;
-      pgr = pst->result.pgr;
-    } else cont = 0;
-  }
-  pst->result.pgr = res;
-  return (0);
-
-err1:
-  gagfre (pgr);
-  return (1);
-
-err2:
-  gagfre(res);
-  return(1);
 }
 
 /* Reuse a native input for the common maskout(f,(f>cut)-0.5) form.
@@ -7519,11 +6578,11 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   struct gastn *stn;
   struct garpt *rpt;
   struct gagrid *pgr=NULL;
-  gadouble *levs, lev, vlo, vhi, uu=0, *gr=NULL;
-  gadouble *iv=NULL,*jv=NULL,diff,lld,lhd,llo,lhi,xdiff;
+  gadouble *levs=NULL, lev, vlo, vhi, uu, *gr;
+  gadouble *iv,*jv,diff,lld,lhd,llo,lhi,xdiff;
   gaint i,j,cnt,lcnt=0,scnt,flag,clnm,dim,lflg,ucnt;
   gaint noundef,rev=0;
-  char *gru=NULL;
+  char *gru;
   size_t sz;
 
   lflg = 1;
@@ -7556,8 +6615,7 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   clct0 = *(pst->pclct+clnm);
   clct = clct0;
   if (clct==NULL) {
-     snprintf(pout,1255,"Error from COLL2GR:  Collection %i empty\n",clnm);
-     gaprnt (0,pout);
+     gaprntf (0,"Error from COLL2GR:  Collection %i empty\n",clnm);
      return (1);
   }
 
@@ -7645,24 +6703,24 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     }
   }
 
-  /* Allocate and fill the interpolated grid */
-  sz = sizeof(gadouble)*lcnt*scnt;
-  gr = (gadouble *)galloc(sz,"col2grgr");
-  if (gr==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for collection grid \n");
-    goto err;
-  }
-  sz = sizeof(char)*lcnt*scnt;
-  gru = (char *)galloc(sz,"col2grgru");
-  if (gru==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for collection umask \n");
-    goto err;
-  }
+  /* The interpolated grid: a column for each sounding, a row for each level */
+  pgr = gagnew();
+  if (pgr==NULL) goto err;
+  pgr->undef = clct0->stn->undef;
+  pgr->idim  = 0;  /* arbitrary */
+  pgr->jdim  = dim;
+  pgr->isiz = scnt;
+  pgr->jsiz = lcnt;
+  pgr->iwrld = 1;
+  pgr->dimmin[0] = 1; pgr->dimmax[0] = scnt;
+  pgr->dimmin[2] = 1; pgr->dimmax[2] = lcnt;
+  if (gagroom(pgr)) goto err;
+  gr = pgr->grid;
+  gru = pgr->umask;
   clct = clct0;
   i = 0;
   while (clct) {
     stn = clct->stn;
-    if (i==0) uu = stn->undef;
     for (j=0; j<lcnt; j++) {
       lev = *(levs+j);
       rpt = stn->rpt;
@@ -7726,58 +6784,31 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     i++;
   }
 
-  /* Now create the grid structure for our new grid and
-     chain it in all the right places */
-
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"col2grpgr");
-  if (pgr==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for gagrid structure\n");
+  /* Its scaling, which belongs to it */
+  pgr->alocf = 1;
+  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*(scnt+5),"col2griv");
+  pgr->jvals = (gadouble *)galloc(sizeof(gadouble)*(lcnt+5),"col2grjv");
+  if (pgr->ivals==NULL || pgr->jvals==NULL) {
+    gaprnt (0,"Error from COLL2GR: failled to allocate memory for scaling \n");
     goto err;
   }
-
-  pgr->grid = gr;
-  pgr->umask = gru;
-  pgr->undef = uu;
-  pgr->isiz = scnt;
-  pgr->jsiz = lcnt;
-  pgr->idim  = 0;  /* arbitrary */
-  pgr->jdim  = dim;
-  pgr->iwrld = 1; pgr->jwrld = 0;
-  pgr->dimmin[0] = 1; pgr->dimmax[0] = scnt;
-  pgr->dimmin[2] = 1; pgr->dimmax[2] = lcnt;
-  pgr->exprsn = NULL;
-  pgr->ilinr = 0;
-  pgr->jlinr = 0;
-  sz = sizeof(gadouble)*(scnt+2);
-  iv = (gadouble *)galloc(sz,"col2griv");
-  if (iv==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for scnt \n");
-    goto err;
-  }
-  sz = sizeof(gadouble)*(lcnt+2);
-  jv = (gadouble *)galloc(sz,"col2grjv");
-  if (jv==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for lcnt \n");
-    goto err;
-  }
+  iv = pgr->ivals;
+  jv = pgr->jvals;
   *iv = (gadouble)scnt;
   *jv = (gadouble)lcnt;
   xdiff = pst->dmax[0] - pst->dmin[0];
   xdiff = xdiff / ( (gadouble)(scnt-1) );
   for (i=1; i<=scnt; i++) *(iv+i) = pst->dmin[0] + (gadouble)(i-1) * xdiff;
   for (i=0; i<lcnt; i++) *(jv+i+1) = *(levs+i);
-  *(jv+lcnt+1) = -999.9;
-  *(iv+scnt+1) = -999.9;
-  pgr->ivals = iv;
-  pgr->jvals = jv;
+  for (i=1; i<5; i++) *(jv+lcnt+i) = *(iv+scnt+i) = -999.9;
+  pgr->ilinr = 0;
+  pgr->jlinr = 0;
   pgr->iavals = pgr->ivals;
   pgr->javals = pgr->jvals;
   pgr->igrab = gr2lev;
   pgr->jgrab = gr2lev;
   pgr->iabgr = lev2gr;
   pgr->jabgr = lev2gr;
-  pgr->alocf = 1;
 
   pst->type = 1;
   pst->result.pgr = pgr;
@@ -7786,14 +6817,8 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
 
  err:
   if (levs) gree(levs,"f429");
-  if (gr) gree(gr,"f430");
-  if (gru) gree(gru,"f431");
-  if (pgr) gagfre(pgr);
-  if (iv) gree(iv,"f432");
-  if (jv) gree(jv,"f433");
+  gagfre(pgr);
   return (1);
-
-
 }
 
 /* A station report as OACRES uses it.  The reports are in the order of the
@@ -8531,9 +7556,8 @@ size_t sz;
   gr2t (pfi->grvals[3],d2,&tend);
   gat2ch (&tstrt,5,chs,20);
   gat2ch (&tend,5,che,20);
-  snprintf(pout,1255,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %i\n",
+  gaprntf (2,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %i\n",
 	   dim, chs, che, mos, mns);
-  gaprnt (2,pout);
 
   rc = 0;
   fflg = 1;
@@ -8668,8 +7692,7 @@ err:
   gasfre(stnr);
   return(1);
 err3:
-  snprintf(pout,1255,"Error from STNAVE: Invalid time increment argument\n");
-  gaprnt(0,pout);
+  gaprntf (0,"Error from STNAVE: Invalid time increment argument\n");
   return (1);
 }
 
@@ -8906,15 +7929,13 @@ size_t sz;
 
   /* Check for X, Y varying environment */
   if (pst->idim!=0 || pst->jdim!=1) {
-    snprintf(pout,1255,"Error from %s:  X, Y varying environment required\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  X, Y varying environment required\n",fnam);
     return(1);
   }
 
   /* Check for valid number of args */
   if (pfc->argnum<3 || pfc->argnum>4) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args \n",fnam);
     gaprnt (0,"                    3 or 4 arguments expected \n");
     return (1);
   }
@@ -8923,11 +7944,9 @@ size_t sz;
   pfi = pst->pfid;
   ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &gr1, 1, &wflag);
   if (ch==NULL || dim!=3 || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  1st dimension expression invalid\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  1st dimension expression invalid\n",fnam);
     if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
     }
     return (1);
   }
@@ -8935,11 +7954,9 @@ size_t sz;
   /* Now parse the 2nd dimension expression. */
   ch = dimprs (pfc->argpnt[2], pst, pfi, &dim2, &gr2, 1, &wflag);
   if (ch==NULL || dim2!=dim || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  2nd dimension expression invalid\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  2nd dimension expression invalid\n",fnam);
     if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
     }
     return (1);
   }
@@ -9039,8 +8056,7 @@ size_t sz;
   return(0);
 
 err:
-  snprintf(pout,1255,"Error from %s:  Unable to evaluate expression\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Unable to evaluate expression\n",fnam);
   gafree(pst);
   gasfre(stnr);
   return(1);
@@ -9576,13 +8592,10 @@ size_t sz;
     analytical comparisons.  */
 
 gaint ffs2g1d (struct gafunc *pfc, struct gastat *pst) {
-gaint i,rc,size,idim,jdim;
+gaint i,rc;
 struct gagrid *pgr;
 struct gastn *stn;
 struct garpt *rpt;
-gadouble *val,*tvals;
-char *valundef;
-size_t sz;
 
   if (pfc->argnum!=1) {
     gaprnt (0,"Error from S2G1D: Too many or too few args \n");
@@ -9600,6 +8613,7 @@ size_t sz;
 
   if (pst->type==1) {
     gaprnt (0,"Error from S2G1D: Station data argument expected\n");
+    gafree(pst);
     return (1);
   }
 
@@ -9607,88 +8621,41 @@ size_t sz;
 
   if (stn->idim != 3 || stn->jdim != -1) {
     gaprnt (0,"Error from S2G1D: Logic Error 4; contact developer\n");
+    gafree(pst);
     return (1);
   }
 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"s2g1dpgr");
+  /* Fill in gagrid variables. The scaling of the time belongs to the grid. */
 
-  if (pgr==NULL) {
-    gaprnt (0,"Memory Allocation Error:  Grid Request Block\n");
-    return (1);
-  }
-
-  /* Fill in gagrid variables */
-
-  pgr->pfile = NULL;
+  pgr = gagnew();
+  if (pgr==NULL) goto err;
   pgr->undef = stn->undef;
+  pgr->idim = 3;
   pgr->isiz = 1 + stn->tmax - stn->tmin;
-  pgr->jsiz = 1;
-  idim = stn->idim; jdim = stn->jdim;
-  pgr->exprsn = NULL;
-  pgr->alocf = 1;
-  pgr->pvar  = NULL;
-  pgr->idim  = idim;
-  pgr->jdim  = jdim;
-  pgr->iwrld = 0;  pgr->jwrld = 0;
   for (i=0;i<3;i++) {
     pgr->dimmin[i] = 1;
     pgr->dimmax[i] = 1;
   }
   pgr->dimmin[3] = stn->tmin;
   pgr->dimmax[3] = stn->tmax;
-  pgr->ilinr = 1;
-  pgr->jlinr = 0;
-
-  sz = sizeof(gadouble)*8;
-  tvals = (gadouble *)galloc(sz,"s2g1dtvals");
-  if (tvals == NULL) {
+  if (gagroom(pgr)) goto err;
+  pgr->alocf = 1;
+  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*8,"s2g1dtvals");
+  if (pgr->ivals==NULL) {
     gaprnt (0,"Memory Allocation Error: Dimension array\n");
-    gree(pgr,"f459");
-    return (1);
+    goto err;
   }
+  for (i=0; i<8; i++) *(pgr->ivals+i) = *(stn->tvals+i);
+  pgr->iavals = pgr->ivals;
 
-  for (i=0; i<8; i++) {
-    *(tvals+i) = *(stn->tvals+i);
-  }
-  pgr->ivals = tvals;
-  pgr->iavals = tvals;
-  pgr->jvals = NULL;
-  /* this is for the grid */
-  sz = sizeof(gadouble)*pgr->isiz;
-  pgr->grid = (gadouble *)galloc(sz,"s2g1dgr");
-  if (pgr->grid == NULL) {
-    gaprnt (0,"Memory Allocation Error: Data array\n");
-    gree(pgr,"f460");
-    return (1);
-  }
-  /* this is for the undef mask */
-  sz = sizeof(char)*pgr->isiz;
-  pgr->umask = (char *)galloc(sz,"s2g2dgru");
-  if (pgr->umask == NULL) {
-    gaprnt (0,"Memory Allocation Error: Undef mask array\n");
-    gree(pgr,"f461");
-    return (1);
-  }
-
-  /* pre-fill the grid with undef values */
-  valundef = pgr->umask;
-  size = pgr->isiz;
-  for (i=0; i<size; i++) {
-    *valundef = 0;
-    valundef++;
-  }
-  /* now populate the grid with station values */
-  valundef = pgr->umask;
-  val = pgr->grid;
-  rpt = stn->rpt;
-  while (rpt!=NULL) {
+  /* All is missing but for the times with a report */
+  memset (pgr->umask,0,pgr->isiz);
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) {
     if (rpt->umask != 0) {
       i = (gaint)(rpt->tim) - stn->tmin;
-      *(val+i) = rpt->val;
-      *(valundef+i) = 1;
+      *(pgr->grid+i) = rpt->val;
+      *(pgr->umask+i) = 1;
     }
-    rpt=rpt->rpt;
   }
 
   gafree(pst);
@@ -9697,6 +8664,11 @@ size_t sz;
   pst->result.pgr = pgr;
 
   return (0);
+
+err:
+  gagfre(pgr);
+  gafree(pst);
+  return (1);
 }
 
 gaint ffudpi (struct gafunc *pfc, struct gastat *pst2, struct gaupb *upb) {
@@ -9715,15 +8687,13 @@ gaint (*pfunc)(struct gafunc *, struct gastat *, struct gaudpinfo *);
   if (upb->pfunc == NULL) {
     handle = dlopen(upb->fname,RTLD_LAZY);
     if (handle==NULL) {
-      snprintf (pout,1255,"Error: dlopen failed to get a handle on %s \n",upb->fname);
-      gaprnt (0,pout);
+      gaprntf (0,"Error: dlopen failed to get a handle on %s \n",upb->fname);
       return (1);
     }
     dlerror();
     pfunc = dlsym(handle,upb->alias);
     if ((error=dlerror()) != NULL) {
-      snprintf (pout,1255,"Error: dlsym failed to load %s \n%s \n",upb->alias,error);
-      gaprnt (0,pout);
+      gaprntf (0,"Error: dlsym failed to load %s \n%s \n",upb->alias,error);
       return (1);
     }
     /* save the function pointer */

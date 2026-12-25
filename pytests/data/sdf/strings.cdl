@@ -1,0 +1,23 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Attributes of the type string, and years in seconds.
+netcdf strings {
+dimensions:
+  time = 3 ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  double time(time) ;
+    string time:units = "seconds since 2020-01-01" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(time, lat, lon) ;
+    string v:long_name = "Air temperature" ;
+  string :title = "A title of several words" ;
+data:
+  time = 0, 31622400, 63158400 ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 10, 11, 12, 13,  20, 21, 22, 23,  30, 31, 32, 33 ;
+}

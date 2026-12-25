@@ -142,12 +142,12 @@ assert not groups(limited),'low-memory execution incorrectly started workers'
 compare(parse(limited),reference)
 print('Time expression reduction memory caps passed: bounded workers and serial fallback',flush=True)
 
-# A 256-time batch followed by two times must reuse a four-worker pool.
-text=run(ctls[0],setup+'d sum(f*g,t=1,t=260)\nd mean(f*g,t=1,t=260)',4)
+# After the first time, a 256-time batch followed by two times must reuse a four-worker pool.
+text=run(ctls[0],setup+'d sum(f*g,t=1,t=259)\nd mean(f*g,t=1,t=259)',4)
 g=groups(text);assert [int(n) for n,_ in g]==[4,2,4,2],g
 assert g[0][1]==g[2][1] and g[1][1]==g[3][1]
 assert set(g[1][1].split(','))<=set(g[0][1].split(','))
-compare(parse(text),parse(run(ctls[0],setup+'d sum(f*g,t=1,t=260)\nd mean(f*g,t=1,t=260)',1,True)))
+compare(parse(text),parse(run(ctls[0],setup+'d sum(f*g,t=1,t=259)\nd mean(f*g,t=1,t=259)',1,True)))
 
 # DEFINE must also retain all Z planes when only its input times vary.
 command='set x 1 16\nset y 1 16\nset z 1 4\nset t 1\ndefine answer=sum(f*g,t=1,t=320)\n'+\

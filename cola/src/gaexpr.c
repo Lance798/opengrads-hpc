@@ -17,7 +17,6 @@
 #include "grads.h"
 #include "gaomp.h"
 
-static char pout[1256];     /* Build error msgs here */
 static gaint pass=0;  /* Internal pass number */
 
 /* Debugging routine to print the current stack */
@@ -126,7 +125,7 @@ gaint size,level=-1,done=0;
         pos++;
       }
 
-      else if (*pos>='0' && *pos<='9') {  /* Handle numeric value   */
+      else if (*pos>='0' && *pos<='9' && !ganamestart(pos,pst)) {  /* Handle numeric value   */
         if ((ptr=getdbl(pos,&val))==NULL) {
           cont=0; err=1;
           i = 1 + pos - expr;
@@ -146,7 +145,7 @@ gaint size,level=-1,done=0;
         }
       }
 
-      else if (*pos>='a' && *pos<='z') {  /* Handle variable        */
+      else if (ganamestart(pos,pst)) {    /* Handle variable        */
         if ((ptr=varprs(pos, pst))==NULL) {
           cont=0; err=1;
         } else {
@@ -285,8 +284,7 @@ gaint size,level=-1,done=0;
   if (err) {
     if (pass==1) {
       i = 1 + pos - expr;
-      snprintf(pout,1255,"  Error ocurred at column %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"  Error ocurred at column %i\n",i);
     }
 
 /*  release any memory still hung off the stack  */
@@ -670,19 +668,16 @@ gadouble tiny=divtiny;
   err1:
     gaprnt (0,"Operation error:  Incompatable grids \n");
     gaprnt (1,"   Varying dimensions are different\n");
-    snprintf(pout,1255,"  1st grid dims = %i %i   2nd = %i %i \n",
+    gaprntf (2,"  1st grid dims = %i %i   2nd = %i %i \n",
             pgr1->idim, pgr2->idim, pgr1->jdim, pgr2->jdim);
-    gaprnt (2,pout);
     return (NULL);
 
   err2:
     gaprnt (0,"Operation error:  Incompatable grids \n");
-    snprintf(pout,1255,"  Dimension = %i\n",i);
-    gaprnt (2, pout);
-    snprintf(pout,1255,"  1st grid range = %i %i   2nd = %i %i \n",
+    gaprntf (2,"  Dimension = %i\n",i);
+    gaprntf (2,"  1st grid range = %i %i   2nd = %i %i \n",
             pgr1->dimmin[i],pgr1->dimmax[i],
             pgr2->dimmin[i],pgr2->dimmax[i]);
-    gaprnt (2,pout);
     return (NULL);
 }
 
@@ -867,35 +862,12 @@ gaint i;
 
 struct gagrid *gagrvl (gadouble val) {
 struct gagrid *pgr;
-gaint i;
-size_t sz;
 
-  /* Allocate memory */ 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"pgr1");
-  if (pgr==NULL) {
-    gaprnt (0,"Unable to allocate memory for grid structure \n");
-    return (NULL);
-  }
-  /* Fill in gagrid variables */
-  pgr->pfile = NULL;
-  pgr->undef = -9.99e8;
-  pgr->pvar  = NULL;
-  pgr->idim  = -1;
-  pgr->jdim  = -1;
-  pgr->alocf = 0;
-  for (i=0;i<5;i++) {
-    pgr->dimmin[i]=0;
-    pgr->dimmax[i]=0;
-  }
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
   pgr->rmin = val;
   pgr->rmax = val;
-  pgr->grid = &pgr->rmin;
   pgr->umin = 1;
-  pgr->umask = &pgr->umin;
-  pgr->isiz = 1;
-  pgr->jsiz = 1;
-  pgr->exprsn = NULL;
   return (pgr);
 }
 
@@ -907,28 +879,24 @@ size_t sz;
 char *varprs (char *ch, struct gastat *pst) {
 struct gagrid *pgr,*pgr2=NULL;
 struct gafile *pfi;
-struct gavar  *pvar, *pvar2, vfake;
+struct gavar  *pvar, *pvar2;
+static struct gavar vfake[3];              /* lon, lat, and lev */
 gadouble (*conv) (gadouble *, gadouble);
 gadouble dmin[5],dmax[5],d1,d2;
 gadouble *cvals,*r,*r2;
 gafloat wrot;
-gaint i,fnum,ii,jj,rc,dotflg,idim,jdim,dim,sbu;
+gaint i,fnum,ii,jj,rc,dotflg,dim,sbu;
 gaint id[5],toff=0;
 gaint size,j,dotest,defined;
-char *ru, *r2u, name[20], vnam[32], *pos;
-size_t sz;
+char *ru, *r2u, *pos;
+const char *name, *vnam;
 
-  /* Get the variable or function name.  It must start with a
-     letter, and consist of letters or numbers or underscore.  */
-  i=0;
-  while ( (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9' ) || (*ch == '_') ) {
-    name[i] = *ch;
-    vnam[i] = *ch;
-    ch++; i++;
-    if (i>16) break;
-  }
-  name[i] = '\0';
-  vnam[i] = '\0';  /* Save 'i' for next loop */
+  /* Get the variable or function name.  vnam is that together with the
+     file number, for messages.  */
+
+  pos = ch;
+  name = ganamehere(&ch);
+  vnam = name;
 
   /* Check for the data set number in the variable name.  If there,
      then this has to be a variable name.                            */
@@ -937,20 +905,12 @@ size_t sz;
   dotflg=0;
   if (*ch == '.') {
     dotflg=1;
-    ch++;
-    pos = intprs(ch,&fnum);
-    if (pos==NULL || fnum<1) {
-      snprintf(pout,1255,"Syntax error: Bad file number for variable %s \n",name);
-      gaprnt (0,pout);
+    ch = intprs(ch+1,&fnum);
+    if (ch==NULL || fnum<1) {
+      gaprntf (0,"Syntax error: Bad file number for variable %s \n",name);
       return (NULL);
     }
-    vnam[i] = '.';
-    i++;
-    while (ch<pos) {
-      if (i<(gaint)sizeof(vnam)-1) vnam[i++] = *ch;
-      ch++;
-    }
-    vnam[i] = '\0';
+    vnam = gakeep(pos,ch-pos);
   }
 
   /* Check for a predefined data object. */
@@ -976,8 +936,7 @@ size_t sz;
       for (i=1; i<fnum && pfi!=NULL; i++) pfi = pfi->pforw;
       if (pfi==NULL) {
         gaprnt (0,"Data Request Error:  File number out of range \n");
-        snprintf(pout,1255,"  Variable = %s \n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"  Variable = %s \n",vnam);
         return (NULL);
       }
     }
@@ -986,18 +945,17 @@ size_t sz;
     if ( cmpwrd(name,"lat") ||
          cmpwrd(name,"lon") ||
          cmpwrd(name,"lev") ) {
-      pvar = &vfake;
-      vfake.levels = -999;
-      vfake.vecpair = -999;
-      if (cmpwrd(name,"lon")) {vfake.offset = 0; snprintf(vfake.abbrv,5,"lon");}
-      if (cmpwrd(name,"lat")) {vfake.offset = 1; snprintf(vfake.abbrv,5,"lat");}
-      if (cmpwrd(name,"lev")) {vfake.offset = 2; snprintf(vfake.abbrv,5,"lev");}
+      i = cmpwrd(name,"lon") ? 0 : (cmpwrd(name,"lat") ? 1 : 2);
+      pvar = vfake+i;
+      pvar->levels = -999;
+      pvar->vecpair = -999;
+      pvar->offset = i;
+      pvar->abbrv = pvar->varnm = name;
+      pvar->longnm = "";
       if (pfi->type==2 || pfi->type==3) {
-        snprintf(pout,1255,"Data Request Error:  Predefined variable %s\n", vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"Data Request Error:  Predefined variable %s\n", vnam);
         gaprnt (0,"   is only defined for grid type files\n");
-        snprintf(pout,1255,"   File %i is a station file\n",fnum);
-        gaprnt (0,pout);
+        gaprntf (0,"   File %i is a station file\n",fnum);
         return (NULL);
       }
     } 
@@ -1005,13 +963,11 @@ size_t sz;
       /* See if this is a variable name.  
 	 If not, give an error message (if a file number was specified) 
 	 or check for a function call via rtnprs.   */
-      pvar = pfi->pvar1;
-      for (i=0; (i<pfi->vnum)&&(!cmpwrd(name,pvar->abbrv)); i++) pvar++;
-      if (i>=pfi->vnum) {
+      pvar = gavarnamed(pfi,name);
+      if (pvar==NULL) {
         if (dotflg) {
           gaprnt (0,"Data Request Error:  Invalid variable name \n");
-          snprintf(pout,1255,"  Variable '%s' not found in file %i\n",vnam,fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"  Variable '%s' not found in file %i\n",vnam,fnum);
           return (NULL);
         } else {
           ch = rtnprs(ch,name,pst);              /* Handle function call */
@@ -1057,16 +1013,13 @@ size_t sz;
       dmin[i] = floor(dmin[i]+0.0001);
       dmax[i] = ceil(dmax[i]-0.0001);
       if (dmin[i]<-1e9 || dmax[i]>1e9) {      /* they become ints */
-        snprintf(pout,1255,"Data Request Error:  The range of dimension %i has %g grid points, too many for a grid\n",i,dmax[i]-dmin[i]+1);
-        gaprnt (0,pout);
+        gaprntf (0,"Data Request Error:  The range of dimension %i has %g grid points, too many for a grid\n",i,dmax[i]-dmin[i]+1);
         return (NULL);
       }
       if (dmax[i]<=dmin[i]) {
         gaprnt (0,"Data Request Error: Invalid grid coordinates\n");
-        snprintf(pout,1255,"  Varying dimension %i decreases: %g to %g\n",i,dmin[i],dmax[i]);
-        gaprnt (0,pout);
-        snprintf(pout,1255,"  Error ocurred getting variable '%s'\n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"  Varying dimension %i decreases: %g to %g\n",i,dmin[i],dmax[i]);
+        gaprntf (0,"  Error ocurred getting variable '%s'\n",vnam);
         return (NULL);
       }
     }
@@ -1079,23 +1032,20 @@ size_t sz;
     while (*ch!=')') {
       pos = dimprs(ch, pst, pfi, &dim, &d1, 1, &rc);
       if (pos==NULL) {
-        snprintf(pout,1255,"  Variable name = %s\n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"  Variable name = %s\n",vnam);
         return (NULL);
       }
       if (id[dim]) {
         gaprnt (0,"Syntax Error: Invalid dimension expression\n");
         gaprnt (0,"  Same dimension specified multiple times ");
-        snprintf(pout,1255,"for variable = %s\n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"for variable = %s\n",vnam);
         return (NULL);
       }
       id[dim] = 1;
       if ( dim==pst->idim || dim==pst->jdim) {
         gaprnt (0,"Data Request Error: Invalid dimension expression\n");
         gaprnt (0,"  Attempt to set or modify varying dimension\n");
-        snprintf(pout,1255,"  Variable = %s, Dimension = %i \n",vnam,dim);
-        gaprnt (0,pout);
+        gaprntf (0,"  Variable = %s, Dimension = %i \n",vnam,dim);
         return (NULL);
       }
       dmin[dim] = d1;
@@ -1153,8 +1103,7 @@ size_t sz;
       gaprnt (0,"Data Request Error: Invalid grid coordinates\n");
       gaprnt (0,"  World coordinates convert to non-integer");
       gaprnt (0,"  grid coordinates\n");
-      snprintf(pout,1255,"    Variable = %s  Dimension = %i \n",vnam,i);
-      gaprnt (0,pout);
+      gaprntf (0,"    Variable = %s  Dimension = %i \n",vnam,i);
       return (NULL);
     }
   }
@@ -1162,26 +1111,14 @@ size_t sz;
      set to the first character past it.  We now need to set up
      the grid requestor block and get the grid.  */
 
-  pgr = NULL; 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"gpgr");
-  if (pgr==NULL) {
-    gaprnt (0,"Memory Allocation Error:  Grid Request Block\n");
-    return (NULL);
-  }
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
 
   /* Fill in gagrid variables */
 
-  idim = pst->idim; 
-  jdim = pst->jdim;
-  pgr->alocf = 0;
   pgr->pfile = pfi;
   pgr->undef = pfi->undef;
   pgr->pvar  = pvar;
-  pgr->idim  = idim;
-  pgr->jdim  = jdim;
-  pgr->iwrld = 0;  
-  pgr->jwrld = 0;
   pgr->toff  = toff;
   for (i=0;i<5;i++) {
     if (dmin[i]<0.0) {
@@ -1197,53 +1134,27 @@ size_t sz;
       pgr->dimmax[i] = (gaint)(dmax[i]+0.1);
     }
   }
-  pgr->exprsn = NULL;
-  pgr->ilinr = 1;
-  pgr->jlinr = 1;
-  if (idim>-1 && idim!=3) {  
-    pgr->igrab = pfi->gr2ab[idim];
-    pgr->iabgr = pfi->ab2gr[idim];
-  }
-  if (jdim>-1 && jdim!=3) {
-    pgr->jgrab = pfi->gr2ab[jdim];
-    pgr->jabgr = pfi->ab2gr[jdim];
-  }
-  if (idim>-1 && jdim<=4) {    /* qqqqq xxxxx fix this later ? */
-    pgr->ivals  = pfi->grvals[idim];
-    pgr->iavals = pfi->abvals[idim];
-    pgr->ilinr  = pfi->linear[idim];
-  }
-  if (jdim>-1 && jdim<=4) {    /* qqqqq xxxxx fix this later ? */
-    pgr->jvals  = pfi->grvals[jdim];
-    pgr->javals = pfi->abvals[jdim];
-    pgr->jlinr  = pfi->linear[jdim];
-  }
-  pgr->grid = NULL;
-  pgr->umask = NULL;
+  if (pst->idim>-1) gagalong (pgr,0,pfi,pst->idim);
+  if (pst->jdim>-1) gagalong (pgr,1,pfi,pst->jdim);
 
   if (pfi && pvar && pfi->ppflag && pfi->ppwrot && pvar->vecpair>0) {
-    pgr2 = NULL; 
-    sz = sizeof(struct gagrid);
-    pgr2 = (struct gagrid *)galloc(sz,"gpgr2");
+    pgr2 = gaglike(pgr);
     if (pgr2==NULL) {
-      gaprnt (0,"Memory allocation error: Data I/O \n");
       gagfre(pgr);
       return (NULL);
     }
-    *pgr2 = *pgr;
   }
 
   /* Get grid */
   rc = gaggrd (pgr);
   if (rc>0) {
-    snprintf(pout,1255,"Data Request Error:  Error for variable '%s'\n", vnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Data Request Error:  Error for variable '%s'\n", vnam);
     gagfre(pgr);
+    gagfre(pgr2);
     return (NULL);
   }
   if (rc<0) {
-    snprintf(pout,1255,"  Warning issued for variable = %s\n",vnam);
-    gaprnt (2,pout);
+    gaprntf (2,"  Warning issued for variable = %s\n",vnam);
   }
 
   /* Special test for auto-interpolated data, when the
@@ -1271,8 +1182,7 @@ size_t sz;
       pgr2->pvar = pvar2;
       rc = gaggrd (pgr2);
       if (rc>0) {
-        snprintf(pout,1255,"Data Request Error:  Error for variable '%s'\n", vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"Data Request Error:  Error for variable '%s'\n", vnam);
         gagfre(pgr);
         gagfre(pgr2);
         return (NULL);
@@ -1445,19 +1355,18 @@ struct dt dtim1,dtim2;
 
 /* Check for defined data object. If found, make copy and return descriptor. */
 
-struct gafile *getdfn (char *name, struct gastat *pst) {
+struct gafile *getdfn (const char *name, struct gastat *pst) {
 struct gadefn *pdf;
 
   /* See if the name is a defined grid */
-  pdf = pst->pdf1;
-  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  pdf = gadefnamed(pst->pdf1,name);
   if (pdf==NULL) return (NULL);
   return (pdf->pfi);
 }
 
 /* Handle a station data request variable.                      */
 
-char *stnvar (char *ch, char *vnam, struct gafile *pfi,
+char *stnvar (char *ch, const char *vnam, struct gafile *pfi,
               struct gavar *pvar, struct gastat *pst) {
 struct gastn *stn;
 gadouble dmin[5],dmax[5],d,radius;
@@ -1509,23 +1418,20 @@ size_t sz;
         pos = dimprs(ch, pst, pfi, &dim, &d, 0, &rc);
       }
       if (pos==NULL) {
-        snprintf(pout,1255,"  Variable name = %s\n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"  Variable name = %s\n",vnam);
         return (NULL);
       }
       if (id[dim]>1) {
         gaprnt (0,"Syntax Error: Invalid dimension expression\n");
         gaprnt (0,"  Same dimension specified more than twice ");
-        snprintf(pout,1255,"for variable = %s\n",vnam);
-        gaprnt (0,pout);
+        gaprntf (0,"for variable = %s\n",vnam);
         return (NULL);
       }
       if ( dim==pst->idim || dim==pst->jdim ||
            ( dim>3 && (pst->idim==0 || pst->idim==1 || pst->jdim==1))) {
         gaprnt (0,"Data Request Error: Invalid dimension expression\n");
         gaprnt (0,"  Attempt to set or modify varying dimension\n");
-        snprintf(pout,1255,"  Variable = %s, Dimension = %i \n",vnam,dim);
-        gaprnt (0,pout);
+        gaprntf (0,"  Variable = %s, Dimension = %i \n",vnam,dim);
         return (NULL);
       }
       if (dim==10) {
@@ -1548,10 +1454,8 @@ size_t sz;
   for (i=0; i<4; i++) {
     if ((i!=2 && dmin[i]>dmax[i]) || (i==2 && dmax[i]>dmin[i])) {
       gaprnt (0,"Data Request Error: Invalid grid coordinates\n");
-      snprintf(pout,1255,"  Varying dimension %i decreases: %g to %g \n",i,dmin[i],dmax[i]);
-      gaprnt (0,pout);
-      snprintf(pout,1255,"  Error ocurred getting variable '%s'\n",vnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  Varying dimension %i decreases: %g to %g \n",i,dmin[i],dmax[i]);
+      gaprntf (0,"  Error ocurred getting variable '%s'\n",vnam);
       return (NULL);
     }
   }
@@ -1598,8 +1502,7 @@ size_t sz;
   rc = gagstn (stn);
 
   if (rc) {
-    snprintf(pout,1255,"Data Request Error:  Variable is '%s'\n",vnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Data Request Error:  Variable is '%s'\n",vnam);
     gree(stn,"f171");
     return (NULL);
   }

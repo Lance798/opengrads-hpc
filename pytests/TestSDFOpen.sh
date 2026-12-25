@@ -495,6 +495,86 @@ GRADS_COMMANDS
   fi
 done
 
+# More than a hundred dimensions, one whose name has more than 128 letters, and a variable that has them all.
+python3 - "$test_root/dimensions.nc" <<'PY'
+import struct
+import sys
+
+def text(s):
+    s = s.encode()
+    return struct.pack('>i', len(s))+s.ljust((len(s)+3)//4*4, b'\0')
+
+dimensions = [('d%03d' % n, 1) for n in range(150)]+[('pressure_'+'of_the_level_'*15, 2), ('time', 2), ('lat', 3), ('lon', 4)]
+z, t, y, x = range(150, 154)
+variables = [('lon', [x], 'degrees_east', [0, 10, 20, 30]), ('lat', [y], 'degrees_north', [0, 10, 20]),
+             (dimensions[z][0], [z], 'hPa', [1000, 850]), ('time', [t], 'hours since 2020-01-01 00:00', [0, 6]),
+             ('v', [t, z, y, x], 'm', range(48)), ('all', range(154), 'm', range(48))]
+# names: more than fifteen letters, a digit in front, signs that mean something else in an expression, and another script
+variables += [(name, [t, y, x], str(n), [100*n+k for k in range(24)]) for n, name in enumerate((
+    'Mass_Mixing_Ratio_of_Cloud', 'Mass_Mixing_Ratio_of_Rain', '2m_temperature', 'T-surface', '水氣'), 1)]
+def header(begin):
+    out = b'CDF\1'+struct.pack('>3i', 0, 10, len(dimensions))+b''.join(text(name)+struct.pack('>i', size) for name, size in dimensions)
+    out += struct.pack('>4i', 0, 0, 11, len(variables))
+    for name, shape, units, values in variables:
+        out += text(name)+struct.pack('>%di' % (len(shape)+1), len(shape), *shape)+struct.pack('>2i', 12, 1)+text('units')
+        out += struct.pack('>i', 2)+text(units)+struct.pack('>3i', 5, 4*len(values), begin)
+        begin += 4*len(values)
+    return out
+with open(sys.argv[1], 'wb') as out:
+    out.write(header(len(header(0))))
+    for variable in variables:
+        out.write(struct.pack('>%df' % len(variable[3]), *variable[3]))
+PY
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+sdfopen $test_root/dimensions.nc
+q file
+q attr
+q dims
+set gxout print
+set prnopts %g 4 1
+set lev 850
+set t 2
+d v
+quit
+GRADS_COMMANDS
+)"
+check_text 'Xsize = 4  Ysize = 3  Zsize = 2  Tsize = 2  Esize = 1'
+check_text '36 37 38 39'
+check_text '44 45 46 47'
+check_text 'v String units m'
+
+# The names are asked for as they are in the file, in capitals or not. With 15 letters, as names were cut before,
+# the first one that begins with them is found.
+names=(mass_mixing_ratio_of_cloud Mass_Mixing_Ratio_of_Rain 2m_temperature t_surface 水氣 mass_mixing_rat)
+commands="sdfopen $test_root/dimensions.nc
+q ctlinfo"
+again="open $test_root/names.ctl"
+for name in "${names[@]}"; do
+  commands+=$'\n'"d $name"$'\n'"d ave($name,x=1,x=2)*2e0"
+  again+=$'\n'"d $name"$'\n'"d ave($name,x=1,x=2)*2e0"
+done
+for round in 1 2; do
+  output="$(printf 'set gxout print\nset prnopts %%g 4 1\n%s\nset y 1\n%s\nq file\nquit\n' "${commands%%$'\n'*}" "${commands#*$'\n'}" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1)"
+  for value in 100 200 300 400 500; do
+    check_text "$value $((value+1)) $((value+2)) $((value+3))"
+    check_text "$((2*value+1))"
+  done
+  if [[ "$(grep -c '^100 101 102 103' <<< "$output")" -ne 2 ]]; then
+    printf 'SDF regression test: a name of 15 letters does not find its variable.\n%s\n' "$output" >&2
+    exit 1
+  fi
+  check_text '     mass_mixing_ratio_of_rain  0  t,y,x  Mass_Mixing_Ratio_of_Rain'
+  check_text '     t_surface  0  t,y,x  T-surface'
+  # what q ctlinfo gives is a descriptor with the same names
+  if [[ "$round" -eq 1 ]]; then
+    sed -n '/^dset /,/^endvars/p' <<< "$output" > "$test_root/names.ctl"
+    commands="$again"
+  fi
+done
+
 # Scripts take the number of the file from the second line of the result, so
 # that remarks about its axes come after the lines that all files have.
 printf 'dset %s\n' "$sdf_fixtures/uneven_times.nc" > "$test_root/uneven.xdf"

@@ -22,18 +22,40 @@ jobs:
     with:
       skip-artifact-upload: true
 
+  # The program built so that it stops at the first read or write outside of its
+  # memory, and most of the suites with it. Here only: a release does not depend
+  # on it, because what it tests is the source and not the archive.
+  memory-checks:
+    name: memory checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake libtool make cmake gawk pkgconf \
+            libcairo2-dev libx11-dev libxext-dev libxmu-dev libgeotiff-dev libtiff-dev \
+            libhdf5-dev libjpeg-dev libnetcdf-dev libreadline-dev libudunits2-dev zlib1g-dev
+
+      - name: Build ADIOS2
+        run: ./release/build-dependencies.sh "$RUNNER_TEMP/libraries"
+
+      - name: Build with memory checks and run the suites
+        run: OPENGRADS_ADIOS2_ROOT="$RUNNER_TEMP/libraries/adios2" ./pytests/memory-checks.sh "$RUNNER_TEMP/checked"
+
   ci-passed:
     # Use this stable check name in the main branch's required status checks.
     name: CI passed
     if: ${{ always() }}
-    needs: [build-and-test]
+    needs: [build-and-test, memory-checks]
     runs-on: ubuntu-22.04
     steps:
       - name: Require all builds and tests to pass
         env:
           BUILD_RESULT: ${{ needs.build-and-test.result }}
+          MEMORY_RESULT: ${{ needs.memory-checks.result }}
         run: |
-          if [[ "$BUILD_RESULT" != success ]]; then
-            printf 'Build and test result: %s\n' "$BUILD_RESULT" >&2
-            exit 1
-          fi
+          printf 'Build and test: %s\nMemory checks: %s\n' "$BUILD_RESULT" "$MEMORY_RESULT"
+          [[ "$BUILD_RESULT" == success && "$MEMORY_RESULT" == success ]]

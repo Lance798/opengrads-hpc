@@ -1239,7 +1239,7 @@ void malloc_err(gaint i) {
   printf("Malloc error # %d \n",i);
   exit(69);
 }
-void gaprnt (gaint i, char *ch) {
+void gaprnt (gaint i, const char *ch) {
   printf ("%s",ch);
 }
 

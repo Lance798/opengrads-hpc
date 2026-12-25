@@ -1,0 +1,22 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Times written as dates, with the increment in an attribute.
+netcdf times_as_dates {
+dimensions:
+  time = UNLIMITED ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  double time(time) ;
+    time:units = "yyyymmddhhmmss" ;
+    time:delta_t = "0000-00-01 00:00:00" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(time, lat, lon) ;
+data:
+  time = 19891230120000., 19891231120000., 19900101120000. ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 10, 11, 12, 13,  20, 21, 22, 23,  30, 31, 32, 33 ;
+}

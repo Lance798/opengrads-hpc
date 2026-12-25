@@ -412,7 +412,7 @@ gaint rc;
   return (0);
 }
 
-void gaprnt (gaint i, char *ch) {
+void gaprnt (gaint i, const char *ch) {
   printf ("%s",ch);
 }
 

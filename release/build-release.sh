@@ -36,20 +36,8 @@ unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH SUPPLIBS \
 export PATH="$deps_root/bin:$PATH"
 export CPPFLAGS="-I$deps_root/include"
 export LDFLAGS="-L$deps_root/lib -Wl,-rpath,$deps_root/lib"
-# RHEL-family packages put the UDUNITS headers in a subdirectory, unlike
-# Debian which installs them straight into /usr/include.
-if [[ -r /usr/include/udunits2/udunits.h ]]; then
-  export CPPFLAGS="$CPPFLAGS -I/usr/include/udunits2"
-fi
-# Debian hides HDF5 under a serial/parallel multiarch subdirectory, so the
-# configure probe misses it and dtype hdf5_grid is silently unavailable.
-if [[ ! -r /usr/include/hdf5.h && -r /usr/include/hdf5/serial/hdf5.h ]]; then
-  export CPPFLAGS="$CPPFLAGS -I/usr/include/hdf5/serial"
-  hdf5_libdir="/usr/lib/$(uname -m)-linux-gnu/hdf5/serial"
-  if [[ -d "$hdf5_libdir" ]]; then
-    export LDFLAGS="${LDFLAGS:+$LDFLAGS }-L$hdf5_libdir -Wl,-rpath,$hdf5_libdir"
-  fi
-fi
+# shellcheck source=system-libraries.sh
+source "$repo_root/release/system-libraries.sh"
 export PKG_CONFIG_PATH="$deps_root/lib/pkgconfig:$deps_root/share/pkgconfig"
 export LD_LIBRARY_PATH="$adios2_root/lib:$adios2_root/lib64:$deps_root/lib:$deps_root/lib64"
 
@@ -96,6 +84,13 @@ OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
   "$repo_root/pytests/TestSaturation.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestDefineNames.sh"
 OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDimensions.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSetCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestQueryCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestCommands.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDrawCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDescriptor.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSelfDescribing.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestBuildOptions.sh"
 
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeLoader.sh"
 if grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h"; then
@@ -122,6 +117,7 @@ OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestAxisScale.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestExtremeValues.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestScriptLanguage.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestFunctionResults.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestOriginal.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPlotDetails.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPictureCommands.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestInterrupt.sh"

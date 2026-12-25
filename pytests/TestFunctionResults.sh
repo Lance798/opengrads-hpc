@@ -151,6 +151,34 @@ class Functions(unittest.TestCase):
                        *[f+'(h,t=1,'+last+',1dy)' for f in ('ave', 'mean', 'sum', 'min', 'max')])
             self.same([value for result in got for value in result], want)
 
+    def test_increment_with_bounds(self):
+        """An increment and -b together: the increment counted for nothing, whatever it was. One of zero never ended."""
+        u = [field('u', t, 0, 2, 3) for t in range(5)]
+        setup = OPEN+['set x 4', 'set y 3', 'set z 1', 'set t 1']
+        got = show(setup, *['%s(u,t=1,t=5,2,-b)' % f for f in ('ave', 'mean', 'sum', 'sumg', 'max', 'minloc')],
+                   'ave(u,t=1,t=5,12hr,-b)', 'ave(u,t=1.25,t=4.5,2,-b)')
+        half = u[0]/2+u[2]+u[4]/2
+        self.same([value for result in got for value in result],
+                  [half/2, half/2, half, u[0]+u[2]+u[4], max(u[0::2]), min((u[t], t+1) for t in (0, 2, 4))[1], half/2,
+                   (0.25*u[0]+u[2])/1.25])
+        for wrong, message in (('ave(u,t=1,t=5,zz,-b)', 'Invalid time increment'), ('ave(u,t=1,t=5,0)', 'Invalid time increment'),
+                               ('ave(u,x=1,x=5,2,-b)', 'Invalid usage of increment'), ('ave(u,t=1,t=5,-b,2)', 'Invalid option flags'),
+                               ('ave(u,t=1,t=5,2,zz)', 'Invalid option flags')):
+            self.assertIn(message, show(setup, wrong)[0], wrong)
+
+    def test_extremes_of_what_lacks_a_dimension(self):
+        """amaxlocy and its relatives of a zonal mean and the like: X and Y were mixed up."""
+        zonal = [sum(field('u', 0, 0, y, x) for x in range(NX))/NX for y in range(NY)]
+        along = [field('u', 0, 0, 3, x) for x in range(NX)]
+        got = show(OPEN+['set x 1', 'set y 1', 'set z 1', 'set t 1'],
+                   *['%s(mean(u,x=1,x=%d),x=3,x=6,y=2,y=6)' % (f, NX) for f in ('amax', 'amaxlocx', 'amaxlocy', 'amin', 'aminlocy')],
+                   *['%s(ave(u,y=4,y=4),x=3,x=9,y=2,y=6)' % f for f in ('amaxlocx', 'amaxlocy', 'aminlocx')],
+                   'amaxlocx(5,x=3,x=6,y=2,y=6)', 'amaxlocy(5,x=3,x=6,y=2,y=6)')
+        part, row = zonal[1:6], along[2:9]
+        self.same([value for result in got for value in result],
+                  [max(part), 3, 2+part.index(max(part)), min(part), 2+part.index(min(part)),
+                   3+row.index(max(row)), 2, 3+row.index(min(row)), 3, 2])
+
     def test_extremes_in_a_box(self):
         """x= and y= name the box itself, as lon= and lat= do."""
         box = [(field('u', 0, 0, y, x), x+1, y+1) for y in range(2, 5) for x in range(4, 8)]
@@ -330,6 +358,40 @@ class Functions(unittest.TestCase):
         self.assertEqual(re.findall(r'^Time = (\S+) to \S+ +(\w+) to', text, re.M),
                          [(day.strftime('00Z%d%b%Y').upper(), day.strftime('%a')) for day in days])
 
+    def test_box_averages_at_the_edge(self):
+        """lterp(...,aave) and (...,amean): boxes that lie beside what is displayed of the source have no value."""
+        def one_degree(variable, t, z, y, x):
+            return f4(x+0.1*y*y)
+        write_grid('ones', {'x': (60, 'linear 100 1'), 'y': (40, 'linear 0 1'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan2020 6hr')}, [('o', 0)], one_degree)
+        write_grid('tens', {'x': (36, 'linear 0 10'), 'y': (19, 'linear -90 10'), 'z': (1, 'levels 1000'),
+                            't': (1, 'linear 00z01jan2020 6hr')}, [('w', 0)], lambda variable, t, z, y, x: 0)
+
+        def length(low, high, sines):
+            if high <= low:
+                return 0
+            return math.sin(math.radians(high))-math.sin(math.radians(low)) if sines else high-low
+
+        def average(west, south, lons, lats, sines, percent):
+            total = area = 0
+            for lat in lats:
+                for lon in lons:
+                    part = (length(max(lat-0.5, south-5), min(lat+0.5, south+5), sines) *
+                            length(max(lon-0.5, west-5), min(lon+0.5, west+5), False))
+                    area += part
+                    total += part*one_degree('o', 0, 0, lat, lon-100)
+            whole = length(south-5, south+5, sines)*10
+            return total/area if area > percent/100.0*whole else None
+
+        for lons, lats, west, south in (((111, 121), (1, 21), (110, 120, 130), (0, 10, 20, 30)),
+                                        ((119, 131), (6, 14), (110, 120, 130, 140), (0, 10, 20)),
+                                        ((110, 130), (10, 30), (110, 120, 130), (10, 20, 30))):
+            setup = ['open ones.ctl', 'open tens.ctl', 'set lon %d %d' % lons, 'set lat %d %d' % lats]
+            got = show(setup, 'lterp(o.1,w.2,aave)', 'lterp(o.1,w.2,amean)', 'lterp(o.1,w.2,amean,20)')
+            for result, sines, percent in zip(got, (True, False, False), (50, 50, 20)):
+                self.same(result, [average(x, y, range(lons[0], lons[1]+1), range(lats[0], lats[1]+1), sines, percent)
+                                   for y in south for x in west])
+
     def test_cubic_interpolation(self):
         """lterp(...,bessel) has a cubic term, so a cubic field comes back at the points in between."""
         write_grid('fine', {'x': (45, 'linear 0 7.5'), 'y': (NY, 'linear -90 30'), 'z': (1, 'levels 1000'),
@@ -419,6 +481,52 @@ class Functions(unittest.TestCase):
             self.assertEqual(len(places), 2, text)
             self.assertEqual(places[0], places[1], text)
             self.assertIn(name+'  Val = 7', text)
+
+    def test_axes_of_an_exchanged_plot(self):
+        """Time by height has its time along X, and set xyrev on exchanges any axes: queries went by the ones before."""
+        for setup, x, y in ((['set x 4', 'set y 2', 'set z 1 4', 'set t 1 5'], ('T', '12z01jan2020', 3), ('Z', '700', 3)),
+                            (['set x 1 12', 'set y 2', 'set z 1 4', 'set t 2', 'set xyrev on'], ('Z', '700', 3), ('X', '90', 4)),
+                            (['set x 1 12', 'set y 2', 'set z 1 4', 'set t 2'], ('X', '90', 4), ('Z', '700', 3))):
+            for kind in 'contour', 'shaded', 'grfill':
+                text = grads('\n'.join(OPEN+setup+['set gxout '+kind, 'd u', 'q w2gr %s %s' % (x[1], y[1]), 'q w2xy %s %s' % (x[1], y[1]),
+                                                   'q gr2xy %d %d' % (x[2], y[2]), 'q gr2w %d %d' % (x[2], y[2])]))
+                self.assertIn('%sdim = %d  %sdim = %d\n' % (x[0], x[2], y[0], y[2]), text)
+                places = re.findall(r'^X = .*Y = .*$', text, re.M)
+                self.assertEqual(places[:1], places[1:], text)
+                self.assertIn({'T': 'Time = 12:00Z01JAN2020', 'Z': 'Lev = 700', 'X': 'Lon = 90'}[x[0]], text)
+
+    def test_axes_when_the_data_are_gone(self):
+        """The plot stays, and so do its coordinates: they were read from memory that had been given back."""
+        write_stations('gone', [[('s%d' % k, 20+k, 120+k, 100*k+t) for k in range(3)] for t in range(6)])
+        section = ['set x 4', 'set y 1 7', 'set z 1 4', 'set t 2']
+        for name, setup, gone in (
+                ('undefine', OPEN+section+['a=u*2', 'd a'], ['undefine a']), ('define', OPEN+section+['a=u*2', 'd a'], ['a=u*3']),
+                ('close', OPEN+section+['d u'], ['close 1']),
+                ('undo', OPEN+section+['a=u*2', 'd a', 'undefine a'], ['d v', 'undo']),
+                ('series', ['open gone.ctl', 'set x 1', 'set y 1', 'set t 1 6', 'd v(stid=s1)'], []),
+                ('grid', ['open gone.ctl', 'set x 1', 'set y 1', 'set t 1 6', 'd s2g1d(v(stid=s1))'], [])):
+            with self.subTest(name=name):
+                asked = ['q gr2w 3 2', 'q gr2xy 3 2', 'q w2gr %s' % ('12z01jan2020 2' if 'gone.ctl' in setup[0] else '0 850')]
+                text = grads('\n'.join(setup+asked+gone+asked))
+                got = re.findall(r'^((?:X|Lat|Time|[TY]dim) = .*)$', text, re.M)
+                self.assertEqual(len(got), 6, text)
+                self.assertEqual(got[:3], got[3:], text)
+                self.assertIn('Time = 12:00Z01JAN2020  Val = 2' if 'gone.ctl' in setup[0] else 'Lev = 850', got[0])
+
+    def test_names_of_members(self):
+        """The names of ensemble members have any length, and an expression, which is in small letters, finds them."""
+        names = ['Member_With_A_Long_Name_01', 'Member_With_A_Long_Name_02', 'r1i1p1f1']
+        for number, name in enumerate(names, 1):
+            (ROOT/('member_%s.dat' % name)).write_bytes(struct.pack('<2f', 100*number, 100*number+1))
+        text = 'dset ^member_%%e.dat\noptions template little_endian\nundef -999\nxdef 2 linear 0 1\nydef 1 linear 0 1\n' \
+               'zdef 1 levels 1000\ntdef 1 linear 00z01jan2020 1hr\nedef 3%s\nvars 1\nu 0 99 u\nendvars\n'
+        for given in (' names '+' '.join(names), '\n'+'\n'.join(name+' 1 00z01jan2020' for name in names)+'\nendedef'):
+            (ROOT/'member.ctl').write_text(text % given)
+            got = grads('open member.ctl\nset gxout print\nset prnopts %%g 2 1\n%s\nset e 1\nd u(ens=%s)-u(ens=%s)\nq ens' % (
+                '\n'.join('set ens %s\nd u' % name for name in names), names[1], names[2]))
+            self.assertEqual(re.findall(r'^(-?\d+) (-?\d+) $', got, re.M), [('100', '101'), ('200', '201'), ('300', '301'), ('-100', '-100')], got)
+            for name in names:
+                self.assertIn('named '+name+' has 1', got)
 
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'

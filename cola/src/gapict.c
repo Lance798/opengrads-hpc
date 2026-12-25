@@ -92,7 +92,7 @@ struct picent {
   gaint how;                    /* PIC_SET: the kind of option, OPT_... */
   gaint value;                  /* and what to compare it with */
   gaint len;                    /* OPT_FLAG: the bytes of the flag, value is where */
-  char key[64];                 /* option (with number), or name defined */
+  const char *key;              /* option (with number), or name defined; from gakeep */
   gaint ended;                  /* PIC_DEFINE, PIC_COLL: the PIC_DROP (undefine, free) after it */
   gaint nrun;                   /* the bytes of struct gacmn it changed */
   struct picrun *run;
@@ -105,7 +105,6 @@ struct picent {
 
 struct piclist { struct picent **e; gaint n,max; };
 
-static char pout[1256];                /* messages */
 extern struct gamfcmn mfcmn;            /* the calendar */
 static struct piclist all;             /* everything kept, in order */
 static struct piclist live;            /* settings in effect, and displays that left
@@ -195,19 +194,45 @@ const char *p=list;
   return (0);
 }
 
-/* What a command defines: name = expression, or define name = expression */
+/* Word number n of a command, in small letters and as long as it is: a name */
 
-static gaint picdefines (const char *cmd, char *name, size_t size) {
-char w[16];
-size_t n;
+static const char *picname (const char *cmd, gaint n) {
+char *low;
+const char *name;
+size_t len,i;
+  cmd += strspn(cmd," \r\n");
+  while (n-->0) {
+    cmd += strcspn(cmd," \r\n");
+    cmd += strspn(cmd," \r\n");
+  }
+  len = strcspn(cmd," \r\n");
+  low = (char *)malloc(len+1);
+  if (low==NULL) return ("");
+  for (i=0; i<len; i++) low[i] = (char)tolower((unsigned char)cmd[i]);
+  name = gakeep(low,len);
+  free(low);
+  return (name);
+}
+
+/* The name that a command defines, as in name = expression or define name =
+   expression, or NULL */
+
+static const char *picdefines (const char *cmd) {
+char w[16],*low;
+const char *name=NULL;
+size_t n,i;
   picword(cmd,0,w,sizeof(w));
   if (!strcmp(w,"define")) { cmd += 6; while (*cmd==' ') cmd++; }
-  if (!isalpha((unsigned char)*cmd)) return (0);
-  for (n=0; isalnum((unsigned char)cmd[n]) || cmd[n]=='_'; n++)
-    if (n<size-1) name[n] = (char)tolower((unsigned char)cmd[n]);
-  name[n<size-1 ? n : size-1] = '\0';
-  while (cmd[n]==' ') n++;
-  return (cmd[n]=='=');
+  if (!ganameletter(tolower((unsigned char)*cmd))) return (NULL);
+  for (n=0; ganamechar(tolower((unsigned char)cmd[n])); n++) ;
+  for (i=n; cmd[i]==' '; i++) ;
+  if (cmd[i]!='=') return (NULL);
+  low = (char *)malloc(n+1);
+  if (low==NULL) return (NULL);
+  for (i=0; i<n; i++) low[i] = (char)tolower((unsigned char)cmd[i]);
+  name = gakeep(low,n);
+  free(low);
+  return (name);
 }
 
 static char *piccopy (const char *s, size_t len) {
@@ -374,23 +399,17 @@ gaint i,j,k;
    collection when it uses one */
 
 static void picnames (const char *text, void (*fn) (struct picent *, void *), void *arg) {
-char name[40];
-const char *s=text;
+const char *s=text,*name;
 size_t len;
 gaint i,seen=0;
 
   while (*s) {
-    if (!isalpha((unsigned char)*s)) {
-      if (isdigit((unsigned char)*s)) while (isalnum((unsigned char)*s) || *s=='_') s++;
-      else s++;
-      continue;
-    }
-    for (len=0; isalnum((unsigned char)s[len]) || s[len]=='_'; len++)
-      if (len<sizeof(name)-1) name[len] = (char)tolower((unsigned char)s[len]);
-    name[len<sizeof(name)-1 ? len : sizeof(name)-1] = '\0';
-    s += len;
-    for (i=0; i<defs.n; i++) if (!strcmp(defs.e[i]->key,name)) fn(defs.e[i],arg);
-    if (!strcmp(name,"coll2gr")) seen = 1;
+    if (!ganamechar(tolower((unsigned char)*s))) { s++; continue; }
+    for (name=s; ganamechar(tolower((unsigned char)*s)); s++) ;
+    len = s-name;
+    for (i=0; i<defs.n; i++)
+      if (strlen(defs.e[i]->key)==len && !strncasecmp(defs.e[i]->key,name,len)) fn(defs.e[i],arg);
+    if (len==7 && !strncasecmp(name,"coll2gr",7)) seen = 1;
   }
   if (seen) for (i=0; i<colls.n; i++) fn(colls.e[i],arg);
 }
@@ -515,14 +534,6 @@ gaint i;
   return (-1);
 }
 
-/* How many numbers a scaling array has: see cpscal */
-
-static gaint picscal (const gadouble *vals, gaint linear, gaint dim) {
-  if (vals==NULL || dim<0) return (0);
-  if (dim==3) return (8);
-  return (linear==1 ? 3 : (gaint)(*vals+0.5)+5);
-}
-
 struct pictext { char *s; size_t n,max; gaint bad; };
 
 static void picput (struct pictext *t, const char *s) {
@@ -585,7 +596,7 @@ gaint i,n;
     if (pfi && i==n) pickeyfile(t,pfi,n);
   }
   for (p=expr; *p; p+=len) {                       /* variables that are defined */
-    for (len=0; isalnum((unsigned char)p[len]) || p[len]=='_'; len++) ;
+    len = ganamend(p)-p;
     if (len==0) { len = 1; continue; }
     if (len==7 && !strncmp(p,"coll2gr",7)) t->bad = 1;
     for (pdf=pst->pdf1; pdf; pdf=pdf->pforw) {
@@ -690,7 +701,7 @@ gaint i;
   if (!picaxis(vals[1],vals[0],pgr->idim,pcm) || !picaxis(vals[3],vals[2],pgr->jdim,pcm)) return (0);
   for (i=0; i<4; i++) {
     if (g.conv[i]<0) return (0);
-    g.scal[i] = i<2 ? picscal(vals[i],pgr->ilinr,pgr->idim) : picscal(vals[i],pgr->jlinr,pgr->jdim);
+    g.scal[i] = i<2 ? gascnum(vals[i],pgr->ilinr,pgr->idim) : gascnum(vals[i],pgr->jlinr,pgr->jdim);
   }
   if (pgr->idim>=0) g.size = (size_t)pgr->isiz*(size_t)pgr->jsiz;
   if (g.size && (pgr->grid==NULL || pgr->umask==NULL)) return (0);
@@ -851,8 +862,8 @@ static const char zeros[8]={0};
       v->size *= (size_t)pfi->dnum[i];
       v->conv[i][0] = picconv(i==3 ? NULL : pfi->gr2ab[i]);
       v->conv[i][1] = picconv(i==3 ? NULL : pfi->ab2gr[i]);
-      v->scal[i][0] = picscal(pfi->grvals[i],pfi->linear[i],i);
-      v->scal[i][1] = picscal(pfi->abvals[i],pfi->linear[i],i);
+      v->scal[i][0] = gascnum(pfi->grvals[i],pfi->linear[i],i);
+      v->scal[i][1] = gascnum(pfi->abvals[i],pfi->linear[i],i);
       len += sizeof(gadouble)*(v->scal[i][0]+v->scal[i][1]);
       if (v->conv[i][0]<0 || v->conv[i][1]<0) v->size = 0;
     }
@@ -971,12 +982,12 @@ gaint i,j,n;
 /* A command starts. Returns 1 to refuse it: a trial must only draw. */
 
 gaint gapicbegin (const char *com, struct gacmn *pcm) {
-char w[3][24],name[40];
+char w[3][24];
 size_t len;
 gaint i;
 
   if (replaying) {
-    if (picdefines(com,name,sizeof(name))) return (0);
+    if (picdefines(com)) return (0);
     for (i=0; i<3; i++) picword(com,i,w[i],sizeof(w[i]));
     if (picisin(w[0],"q query")) return (picisin(w[1],"pos dialog commands"));
     if (!strcmp(w[0],"set"))
@@ -1048,6 +1059,7 @@ struct picent *e = (struct picent *)calloc(1,sizeof(struct picent));
   if (e==NULL) return (NULL);
   e->cmd = pend;
   pend = NULL;
+  e->key = "";
   e->kind = kind;
   e->num = ++picnum;
   e->call = cur;
@@ -1109,7 +1121,7 @@ gaint i;
   if (e==NULL || picchanges(e,pcm,-1,0) || picadd(&live,e)) { picstop(); return; }
   e->how = how;
   e->gen = gxhplace(&words);
-  snprintf(e->key,sizeof(e->key),"%s",key);
+  e->key = gakeep(key,strlen(key));
   for (i=0; i<live.n; i++) if (live.e[i]->how==OPT_BACK) {
     e->deps = (struct picset *)malloc(sizeof(struct picset));
     if (e->deps) { e->deps->refs = 1; e->deps->n = 1; e->deps->num[0] = live.e[i]->num; }
@@ -1125,7 +1137,7 @@ gaint i;
 
 static void picsetting (struct gacmn *pcm) {
 struct picent *e;
-char w[4][24];
+char w[4][24],key[64];
 char *text;
 gaint i,how=OPT_PLAIN,off=0,len=0,changed;
 
@@ -1145,7 +1157,7 @@ gaint i,how=OPT_PLAIN,off=0,len=0,changed;
   if (!strcmp(w[1],"defval")) {                    /* changes a variable */
     e = picnew(PIC_DEFINE);
     if (e==NULL || picadd(&defs,e)) picstop();
-    else snprintf(e->key,sizeof(e->key),"%s",w[2]);
+    else e->key = picname(e->cmd,2);
     return;
   }
   for (i=0; opts[i].name; i++)
@@ -1161,16 +1173,17 @@ gaint i,how=OPT_PLAIN,off=0,len=0,changed;
   e->how = how;
   e->value = off;
   e->len = len;
-  snprintf(e->key,sizeof(e->key),"%s",w[1]);
+  snprintf(key,sizeof(key),"%s",w[1]);
   if (how==OPT_FONT && *w[3]) {                    /* not which font to use: a file for one */
     e->how = OPT_NUMBER;
-    snprintf(e->key,sizeof(e->key),"font %s",w[2]);
+    snprintf(key,sizeof(key),"font %s",w[2]);
   }
   else if (how==OPT_FONT) e->value = gxqdf();
-  else if (how==OPT_NUMBER) snprintf(e->key,sizeof(e->key),"%s %s",w[1],w[2]);
+  else if (how==OPT_NUMBER) snprintf(key,sizeof(key),"%s %s",w[1],w[2]);
   else if (how==OPT_HERSHEY) e->value = gxdbqhersh();
-  else if (how==OPT_BACK) { e->value = gxdbkq(); snprintf(e->key,sizeof(e->key),"background"); }
+  else if (how==OPT_BACK) { e->value = gxdbkq(); snprintf(key,sizeof(key),"background"); }
   else if (how==OPT_MAPS) e->value = picmaps(pcm);
+  e->key = gakeep(key,strlen(key));
   picsetfree(curset);
   curset = NULL;
   if (!stale) stale = 1;
@@ -1266,7 +1279,8 @@ static gaint picwrites (void) {
 void gapicend (gaint rc, struct gacmn *pcm) {
 struct picent *e;
 struct picset *needs;
-char w1[24],w2[24],name[40];
+char w1[24],w2[24];
+const char *name;
 gaint i,j,k,gen,drew,past;
 gadouble words;
 
@@ -1283,7 +1297,7 @@ gadouble words;
   if (!stale && memcmp(&before,pcm,sizeof(before))) stale = 1;
   drew = gxhdrawn(&gen);
 
-  if (picdefines(pend,name,sizeof(name))) {        /* also x = ts, though x is a command */
+  if ((name=picdefines(pend))!=NULL) {             /* also x = ts, though x is a command */
     if (rc==0) {
       needs = picneeds(pend);
       e = picnew(PIC_DEFINE);
@@ -1291,7 +1305,7 @@ gadouble words;
       e->deps = needs;
       e->data[0] = calcs[0];
       calcs[0] = NULL;
-      snprintf(e->key,sizeof(e->key),"%s",name);
+      e->key = name;
       for (i=defs.n-1; i>=0; i--) if (!strcmp(defs.e[i]->key,name)) picdrop(&defs,i);
       if (picadd(&defs,e)) { picstop(); return; }
     }
@@ -1366,23 +1380,23 @@ gadouble words;
       if (rc && gen!=pendgen) picclear(pcm,OPT_CLEAR,"canvas","clear norset");  /* it had begun an animation */
     }
   }
-  else if (!strcmp(w1,"undefine")) { if (rc==0) picgone(&defs,w2); }
+  else if (!strcmp(w1,"undefine")) { if (rc==0) picgone(&defs,picname(pend,1)); }
   else if (!strcmp(w1,"modify")) {
     if (rc==0) {
+      name = picname(pend,1);
       e = picnew(PIC_DEFINE);
       if (e==NULL || picadd(&defs,e)) { picstop(); return; }
-      snprintf(e->key,sizeof(e->key),"%s",w2);
+      e->key = name;
     }
   }
   else if (picisin(w1,"coll collect")) {
-    picword(pend,2,name,sizeof(name));
-    if (rc==0 && !strcmp(name,"free")) picgone(&colls,w2);
+    if (rc==0 && !strcmp(picname(pend,2),"free")) picgone(&colls,w2);
     else if (rc==0) {
       needs = picneeds(pend);
       e = picnew(PIC_COLL);
       if (e==NULL || picadd(&colls,e)) { picsetfree(needs); picstop(); return; }
       e->deps = needs;
-      snprintf(e->key,sizeof(e->key),"%s",w2);
+      e->key = gakeep(w2,strlen(w2));
     }
   }
   else if (drew) picdrawn(PIC_DRAW,gen,pcm);       /* draw, and commands of plug-ins */
@@ -1556,7 +1570,7 @@ gaint i;
     vals[i] = g->scal[i] ? (gadouble *)*from : NULL;
     *from += sizeof(gadouble)*g->scal[i];
   }
-  pgr = (struct gagrid *)galloc(sizeof(struct gagrid),"picgrid");
+  pgr = gagnew();
   if (pgr==NULL) return (NULL);
   *pgr = g->grid;
   pgr->pfile = NULL;
@@ -1566,14 +1580,11 @@ gaint i;
   pgr->igrab = convs[g->conv[0]]; pgr->iabgr = convs[g->conv[1]];
   pgr->jgrab = convs[g->conv[2]]; pgr->jabgr = convs[g->conv[3]];
   pgr->ivals = vals[0]; pgr->iavals = vals[1]; pgr->jvals = vals[2]; pgr->javals = vals[3];
-  if (g->size==0) {
-    pgr->grid = &(pgr->rmin);
-    pgr->umask = &(pgr->umin);
-    return (pgr);
+  if (gagroom(pgr)) {
+    gagfre(pgr);
+    return (NULL);
   }
-  pgr->grid = (gadouble *)galloc(sizeof(gadouble)*g->size,"picgridd");
-  pgr->umask = (char *)galloc(g->size,"picgridu");
-  if (pgr->grid==NULL || pgr->umask==NULL) return (NULL);
+  if (pgr->idim<0) return (pgr);                   /* its value came with the grid */
   memcpy(pgr->grid,*from,sizeof(gadouble)*g->size);
   *from += sizeof(gadouble)*g->size;
   memcpy(pgr->umask,*from,g->size);
@@ -2499,8 +2510,7 @@ gaint i;
     s = fgets(head,sizeof(head),f);
     fclose(f);
     if (s==NULL || strncmp(head,PICHEAD,strlen(PICHEAD))) {
-      snprintf(pout,1255,"GXPRINT error: %.1000s exists, and gxprint did not write it; give another name\n",name);
-      gaprnt(0,pout);
+      gaprntf (0,"GXPRINT error: %.1000s exists, and gxprint did not write it; give another name\n",name);
       return (1);
     }
   }
@@ -2526,8 +2536,7 @@ gaint i;
     gaprnt(0,"GXPRINT error: output error\n");
     return (1);
   }
-  snprintf(pout,1255,"Created GS file %.1000s\n",name);
-  gaprnt(2,pout);
+  gaprntf (2,"Created GS file %.1000s\n",name);
   if (*msg) gaprnt(1,msg);
   return (0);
 }

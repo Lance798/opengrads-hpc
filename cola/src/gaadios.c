@@ -177,9 +177,8 @@ static adios2_engine *gaadios_engine (adios2_io *io, const char *path, gaint not
 
   if (!gaadios_read_index(path,&info)) {
     if (info.steps==0 || info.cut) {
-      snprintf(pout,1255,info.cut ? "BP5 Open Error: the index of %.1100s is cut short\n" :
+      gaprntf (0,info.cut ? "BP5 Open Error: the index of %.1100s is cut short\n" :
                                     "BP5 Open Error: %.1100s has no time steps yet\n",path);
-      gaprnt(0,pout);
       return NULL;
     }
     if (info.doubtful) {
@@ -197,7 +196,8 @@ static adios2_engine *gaadios_engine (adios2_io *io, const char *path, gaint not
 
 struct gaadios_meta_var {
   const char *name;
-  char alias[16];
+  const char *alias;     /* its name in GrADS */
+  const char *was;       /* the one up to version 1.0.18 */
   adios2_type type;
   size_t rank;
   size_t shape[GA_ADIOS_MAX_DIMS];
@@ -485,7 +485,9 @@ static void gaadios_set_undefined (struct gafile *pfi, size_t count,
   }
 }
 
-static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
+/* The name that a variable had up to version 1.0.18, with 15 letters at most.
+   It still finds the variable. */
+static void gaadios_old_alias(struct gaadios_meta_var *vars, size_t current) {
   const char *source, *slash;
   char base[16], candidate[16], tail[16];
   size_t i, j, limit, length;
@@ -508,7 +510,7 @@ static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
   while (1) {
     collision = 0;
     for (i=0;i<current;i++) {
-      if (vars[i].included && !strcmp(candidate,vars[i].alias)) {
+      if (vars[i].included && !strcmp(candidate,vars[i].was)) {
         collision = 1;
         break;
       }
@@ -529,7 +531,38 @@ static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
     memcpy(candidate+limit,tail,length);
     candidate[limit+length] = '\0';
   }
-  snprintf(vars[current].alias,sizeof(vars[current].alias),"%s",candidate);
+  vars[current].was = gakeep(candidate,strlen(candidate));
+}
+
+/* A name for a variable: what follows the last slash, in small letters, and
+   not the same as that of another one */
+static gaint gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
+  const char *source, *slash;
+  char *base;
+  size_t i, j, length;
+  gaint suffix;
+
+  source = vars[current].name;
+  slash = strrchr(source,'/');
+  if (slash && slash[1]) source = slash+1;
+  base = (char *)galloc(strlen(source)+24,"bpalias");
+  if (!base) return 1;
+  j = 0;
+  if (!isalpha((unsigned char)source[0])) base[j++] = 'v';
+  for (i=0;source[i];i++) {
+    if (isalnum((unsigned char)source[i]) || source[i]=='_')
+      base[j++] = (char)tolower((unsigned char)source[i]);
+  }
+  length = j;
+  base[length] = '\0';
+  for (suffix=2; ; suffix++) {
+    for (i=0;i<current;i++) if (vars[i].included && !strcmp(base,vars[i].alias)) break;
+    if (i==current) break;
+    snprintf(base+length,12,"_%d",suffix);
+  }
+  vars[current].alias = gakeep(base,strlen(base));
+  gree(base,"bpalias");
+  return 0;
 }
 
 /*
@@ -1179,11 +1212,9 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
                   (ysize>1 && vars[i].shape[0]==ysize) +
                   (xsize>1 && vars[i].shape[0]==xsize);
         if (matches>1) {
-          snprintf(pout,1255,
-                   "BPOPEN warning: skipping '%.200s'; its length %lu fits more than one "
+          gaprntf (1,"BPOPEN warning: skipping '%.200s'; its length %lu fits more than one "
                    "axis, so it needs a descriptor\n",
                    vars[i].name,(unsigned long)vars[i].shape[0]);
-          gaprnt(1,pout);
           continue;
         }
         if (matches==0) continue;
@@ -1201,13 +1232,15 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     if (vars[i].included) {
       if (!gaadios_usable_name(vars[i].name)) {
         vars[i].included = 0;
-        snprintf(pout,1255,
-                 "BPOPEN warning: skipping '%.200s'; its name cannot be written in a descriptor\n",
+        gaprntf (1,"BPOPEN warning: skipping '%.200s'; its name cannot be written in a descriptor\n",
                  vars[i].name);
-        gaprnt(1,pout);
         continue;
       }
-      gaadios_make_alias(vars,i);
+      gaadios_old_alias(vars,i);
+      if (gaadios_make_alias(vars,i)) {
+        gaprnt(0,"BPOPEN error: Unable to allocate memory for a name\n");
+        goto cleanup;
+      }
       gaadios_make_description(io,&vars[i]);
       if (vars[i].steps>steps) steps = vars[i].steps;
       included++;
@@ -1287,39 +1320,37 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   rc = gaopen(temporary,pcm);
   if (!rc) {
     struct gafile *opened;
+    size_t n;
     opened = pcm->pfi1;
     while (opened && opened->pforw) opened = opened->pforw;
     if (opened) {
       snprintf(opened->dnam,sizeof(opened->dnam),"BP5 metadata: %.4081s",pathname);
       opened->sdfopener=3;
+      for (i=n=0;i<name_count;i++) {
+        if (vars[i].included && n<(size_t)opened->vnum) opened->pvar1[n++].was = vars[i].was;
+      }
     }
-    snprintf(pout,1255,
-             "BP5 dataset opened without a descriptor: %lu fields, %lux%lux%lu, %lu steps\n",
+    gaprntf (2,"BP5 dataset opened without a descriptor: %lu fields, %lux%lux%lu, %lu steps\n",
              (unsigned long)included,(unsigned long)xsize,(unsigned long)ysize,
              (unsigned long)zsize,(unsigned long)steps);
-    gaprnt(2,pout);
     if (xmetres>0.0 || ymetres>0.0) {
-      snprintf(pout,1255,
-               "%s %s Cartesian; mapped to degrees on GrADS's %.0f km sphere, "
+      gaprntf (2,"%s %s Cartesian; mapped to degrees on GrADS's %.0f km sphere, "
                "centred on 0, as a descriptor for a Cartesian model writes them\n",
                xmetres>0.0 && ymetres>0.0 ? "X and Y" : (xmetres>0.0 ? "X" : "Y"),
                xmetres>0.0 && ymetres>0.0 ? "are" : "is",
                GA_ADIOS_EARTH_RADIUS/1000.0);
-      gaprnt(2,pout);
     }
     gaprnt(havetime ? 2 : 1,timenote);
     if (oned) {
-      snprintf(pout,1255,"1-D fields, the same along the axes they lack: %s%s\n",
+      gaprntf (2,"1-D fields, the same along the axes they lack: %s%s\n",
                onednames,oned>8 ? ", ..." : "");
-      gaprnt(2,pout);
     }
   }
   goto cleanup;
 
 metadata_error:
-  snprintf(pout,1255,"BPOPEN error: unable to read ADIOS2 metadata from %.1100s\n",
+  gaprntf (0,"BPOPEN error: unable to read ADIOS2 metadata from %.1100s\n",
            pathname);
-  gaprnt(0,pout);
 
 cleanup:
   if (descriptor) fclose(descriptor);
@@ -1359,65 +1390,52 @@ static gaint gaadios_validate_variable (struct gafile *pfi,
   name = gaadios_varname(pvar);
   variable = adios2_inquire_variable(state->io,name);
   if (variable==NULL) {
-    snprintf(pout,1255,"BP5 Open Error: Variable '%s' was not found in %.1100s\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' was not found in %.1100s\n",
              name,pfi->name);
-    gaprnt(0,pout);
     return 1;
   }
 
   if (adios2_variable_type(&type,variable)!=adios2_error_none ||
       !gaadios_numeric_type(type)) {
-    snprintf(pout,1255,
-             "BP5 Open Error: Variable '%s' is not a supported real numeric type\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' is not a supported real numeric type\n",
              name);
-    gaprnt(0,pout);
     return 1;
   }
   rank = gaadios_rank(pvar);
   if (adios2_variable_shapeid(&shapeid,variable)!=adios2_error_none ||
       (shapeid!=adios2_shapeid_global_array &&
        shapeid!=adios2_shapeid_global_value)) {
-    snprintf(pout,1255,
-             "BP5 Open Error: Variable '%s' must be a global array or global value\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' must be a global array or global value\n",
              name);
-    gaprnt(0,pout);
     return 1;
   }
   if (shapeid==adios2_shapeid_global_value) {
     /* one number per step: the descriptor describes it as "t" */
     if (rank!=1 || pvar->units[0]!=-103) {
-      snprintf(pout,1255,
-               "BP5 Open Error: '%s' is a global value, one number per step; "
+      gaprntf (0,"BP5 Open Error: '%s' is a global value, one number per step; "
                "its dimension list must be t\n",name);
-      gaprnt(0,pout);
       return 1;
     }
     if (pfi->dnum[4]>1) {
-      snprintf(pout,1255,
-               "BP5 Open Error: Variable '%s' must include e when EDEF is greater than one\n",
+      gaprntf (0,"BP5 Open Error: Variable '%s' must include e when EDEF is greater than one\n",
                name);
-      gaprnt(0,pout);
       return 1;
     }
     goto attributes;
   }
   if (adios2_variable_ndims(&ndims,variable)!=adios2_error_none ||
       ndims>GA_ADIOS_MAX_DIMS) {
-    snprintf(pout,1255,"BP5 Open Error: Unable to determine dimensions for '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 Open Error: Unable to determine dimensions for '%s'\n",name);
     return 1;
   }
 
   if (ndims!=(size_t)rank) {
-    snprintf(pout,1255,
-             "BP5 Open Error: Variable '%s' rank is %lu, descriptor specifies %d dimensions\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' rank is %lu, descriptor specifies %d dimensions\n",
              name,(unsigned long)ndims,rank);
-    gaprnt(0,pout);
     return 1;
   }
   if (adios2_variable_shape(shape,variable)!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 Open Error: Unable to read shape for '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 Open Error: Unable to read shape for '%s'\n",name);
     return 1;
   }
 
@@ -1429,26 +1447,20 @@ static gaint gaadios_validate_variable (struct gafile *pfi,
     if (pvar->units[i]==-103) has_t++;
     if (pvar->units[i]==-104) has_e++;
     if (pvar->units[i]<0 && pvar->units[i]>-100) {
-      snprintf(pout,1255,
-               "BP5 Open Error: Variable '%s' has invalid negative index %d\n",
+      gaprntf (0,"BP5 Open Error: Variable '%s' has invalid negative index %d\n",
                name,(gaint)pvar->units[i]);
-      gaprnt(0,pout);
       return 1;
     }
     expected = gaadios_expected_size(pfi,pvar,pvar->units[i]);
     if (expected>=0 && shape[i]!=(size_t)expected &&
         !(pvar->units[i]==-103 && shape[i]<(size_t)expected)) {
-      snprintf(pout,1255,
-               "BP5 Open Error: Variable '%s' dimension %d has size %lu, expected %d\n",
+      gaprntf (0,"BP5 Open Error: Variable '%s' dimension %d has size %lu, expected %d\n",
                name,i+1,(unsigned long)shape[i],expected);
-      gaprnt(0,pout);
       return 1;
     }
     if (pvar->units[i]>=0 && (size_t)pvar->units[i]>=shape[i]) {
-      snprintf(pout,1255,
-               "BP5 Open Error: Fixed index %d is outside dimension %d of '%s'\n",
+      gaprntf (0,"BP5 Open Error: Fixed index %d is outside dimension %d of '%s'\n",
                (gaint)pvar->units[i],i+1,name);
-      gaprnt(0,pout);
       return 1;
     }
   }
@@ -1456,25 +1468,19 @@ static gaint gaadios_validate_variable (struct gafile *pfi,
   /* A field may lack x or y, such as a reference profile; it is then the
      same everywhere along the axis it lacks. */
   if (has_x>1 || has_y>1 || has_z>1 || has_t>1 || has_e>1) {
-    snprintf(pout,1255,
-             "BP5 Open Error: Variable '%s' repeats an x, y, z, t, or e dimension\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' repeats an x, y, z, t, or e dimension\n",
              name);
-    gaprnt(0,pout);
     return 1;
   }
   if (has_e==0 && pfi->dnum[4]>1) {
-    snprintf(pout,1255,
-             "BP5 Open Error: Variable '%s' must include e when EDEF is greater than one\n",
+    gaprntf (0,"BP5 Open Error: Variable '%s' must include e when EDEF is greater than one\n",
              name);
-    gaprnt(0,pout);
     return 1;
   }
   if (has_t==0) {
     if (adios2_variable_steps(&steps,variable)!=adios2_error_none) {
-      snprintf(pout,1255,
-               "BP5 Open Error: Unable to determine ADIOS2 steps for '%s'\n",
+      gaprntf (0,"BP5 Open Error: Unable to determine ADIOS2 steps for '%s'\n",
                name);
-      gaprnt(0,pout);
       return 1;
     }
   }
@@ -1572,8 +1578,7 @@ static gaint gaadios_start (struct gafile *pfi, struct gaadios_state *state, gai
   }
   state->engine = gaadios_engine(state->io,pfi->name,note);
   if (state->engine==NULL) {
-    snprintf(pout,1255,"BP5 Open Error: Unable to open %.1100s\n",pfi->name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 Open Error: Unable to open %.1100s\n",pfi->name);
     return 1;
   }
   return 0;
@@ -1671,30 +1676,26 @@ gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
   name = gaadios_varname(pvar);
   variable = adios2_inquire_variable(state->io,name);
   if (variable==NULL) {
-    snprintf(pout,1255,"BP5 I/O Error: Variable '%s' is unavailable\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Variable '%s' is unavailable\n",name);
     return 1;
   }
   rank = gaadios_rank(pvar);
   if (adios2_variable_shapeid(&shapeid,variable)!=adios2_error_none ||
       adios2_variable_ndims(&ndims,variable)!=adios2_error_none ||
       adios2_variable_type(&type,variable)!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
     return 1;
   }
   /* a global value is one number per step, described by the list "t" */
   scalar = (shapeid==adios2_shapeid_global_value);
   if (scalar ? ndims!=0 : ndims!=(size_t)rank) {
-    snprintf(pout,1255,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
     return 1;
   }
 
   time_status = gaadios_time_available(pfi,pvar,variable,t);
   if (time_status<0) {
-    snprintf(pout,1255,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
     return 1;
   }
   if (time_status==0) {
@@ -1735,8 +1736,7 @@ gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
                                            time_status==2 ? 0 : (size_t)(t-1),1);
   }
   if (error!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 I/O Error: Invalid selection for variable '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Invalid selection for variable '%s'\n",name);
     return 1;
   }
 
@@ -1748,8 +1748,7 @@ gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,
   }
   error = gaadios_get(state,variable,native,adios2_mode_sync);
   if (error!=adios2_error_none) {
-    snprintf(pout,1255,"BP5 I/O Error: Read failed for variable '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Read failed for variable '%s'\n",name);
     gree(native,"adios2row");
     return 1;
   }
@@ -1833,8 +1832,7 @@ static gaint gaadios_plan_grid(struct gafile *pfi, struct gavar *pvar,
       adios2_variable_type(&plan->type,plan->variable)!=adios2_error_none ||
       (shapeid==adios2_shapeid_global_value ? plan->ndims!=0 :
                                               plan->ndims!=(size_t)rank)) {
-    snprintf(pout,1255,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Metadata changed for variable '%s'\n",name);
     return 1;
   }
   plan->scalar = (shapeid==adios2_shapeid_global_value);
@@ -2299,9 +2297,8 @@ gaint gaadios_read_zslice(struct gafile *pfi, struct gavar *pvar,
   }
   adios2_free_blockinfo(info);
   if (getenv("GA_ZSLICE_TRACE")) {
-    snprintf(pout,1255,"ZSLICE I/O: BP5 blocks=%lu, selected points=%lu, native values=%lu\n",
+    gaprntf (2,"ZSLICE I/O: BP5 blocks=%lu, selected points=%lu, native values=%lu\n",
              (unsigned long)reads,(unsigned long)selected,(unsigned long)total);
-    gaprnt(2,pout);
   }
   if (rc) gaprnt(0,"BP5 I/O Error: ZSLICE indexed block read failed\n");
   return rc;
@@ -2439,8 +2436,7 @@ gaint gaadios_read_zint(struct gafile *pfi, struct gavar *pvar,
   }
   adios2_free_blockinfo(info);
   if (getenv("GA_ZINT_TRACE")) {
-    snprintf(pout,1255,"ZINT I/O: BP5 blocks=%lu, native values=%lu\n",(unsigned long)reads,(unsigned long)total);
-    gaprnt(2,pout);
+    gaprntf (2,"ZINT I/O: BP5 blocks=%lu, native values=%lu\n",(unsigned long)reads,(unsigned long)total);
   }
   if (rc) gaprnt(0,"BP5 I/O Error: ZINT block read failed\n");
   return rc;
@@ -2569,8 +2565,7 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
   t = pgrid->dimmin[3];
   time_status = gaadios_time_available(pfi,pvar,plan.variable,t);
   if (time_status<0) {
-    snprintf(pout,1255,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
-    gaprnt(0,pout);
+    gaprntf (0,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
     return 1;
   }
   if (time_status==0) {
@@ -2591,8 +2586,7 @@ gaint gaadios_read_grid (struct gafile *pfi, struct gavar *pvar,
   rc = gaadios_fetch(pfi,&plan,t,1,1,&time_status,type_size,native);
   if (rc) {
     if (rc==1) {
-      snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
-      gaprnt(0,pout);
+      gaprntf (0,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
     }
     gree(native,"adios2grid");
     return 1;
@@ -2640,16 +2634,14 @@ gaint gaadios_read_steps (struct gafile *pfi, struct gavar *pvar,
     status[k] = (t<1 || t>pfi->dnum[3]) ? 0 :
                 gaadios_time_available(pfi,pvar,plan.variable,t);
     if (status[k]<0) {
-      snprintf(pout,1255,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
-      gaprnt(0,pout);
+      gaprntf (0,"BP5 I/O Error: Unable to query time metadata for '%s'\n",name);
       rc = 1;
     }
   }
   if (!rc) {
     rc = gaadios_fetch(pfi,&plan,t0,n,incr,status,type_size,native);
     if (rc==1) {
-      snprintf(pout,1255,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
-      gaprnt(0,pout);
+      gaprntf (0,"BP5 I/O Error: Grid read failed for variable '%s'\n",name);
     }
   }
   if (rc) {

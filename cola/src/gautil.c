@@ -9,6 +9,7 @@
 #include <limits.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
 #include <signal.h>
 #include <unistd.h>
 #include <pwd.h>
@@ -34,8 +35,6 @@
 #include "gx.h"
 
 struct gamfcmn mfcmn;
-
-static char pout[1256];   /* Build Error msgs here */
 
 /* A complete positive decimal integer, with checked accumulation. */
 gaint gaposint (const char *str, gaint *value) {
@@ -86,7 +85,7 @@ gaint gadimsize (struct gafile *first, struct gafile *dfile,
   return 0;
 }
 
-char *gatxtl(char *str, gaint color);
+const char *gatxtl(const char *str, gaint color);
 char *gatxtlp(char *str);
 
 /* Set while GrADS waits for a command line, so that Ctrl-C starts a fresh
@@ -290,7 +289,10 @@ gadouble val,*moincr,*mnincr,rdiff;
   }
 }
 
-/* Convert from a t grid coordinate to an absolute time.           */
+/* Convert from a t grid coordinate to an absolute time.  No time is farther
+   away than a whole number of minutes, or months, can tell.       */
+
+#define FARTHEST (INT_MAX-100.0)
 
 void gr2t (gadouble *vals, gadouble gr, struct dt *dtim) {
 struct dt stim;
@@ -315,7 +317,7 @@ gadouble v;
 
   /* Do conversion if increment is in minutes.                       */
   if (*mnincr>0.1) {
-    v = *mnincr * (gr-1.0);
+    v = fmax(fmin(*mnincr * (gr-1.0),FARTHEST),-FARTHEST);
     if (v>0.0) v = v + 0.5;   /* round */
     else v = v - 0.5;
     dtim->mn = (gaint)v;
@@ -332,7 +334,7 @@ gadouble v;
      JMA There is a bug here, and some precision decisions that need attention */
 
   } else {
-    v = *moincr * (gr-1.0);
+    v = fmax(fmin(*moincr * (gr-1.0),FARTHEST),-FARTHEST);
     if (v<0.0) dtim->mo = (gaint)(v-0.9999); /* round (sort of)       */
     else dtim->mo = (gaint)(v+0.0001);
     v = v - (gadouble)dtim->mo;                /* Get fractional month  */
@@ -364,7 +366,8 @@ gadouble v;
    if time2 is earlier than time1, the result is negative.           */
 
 gaint timdif (struct dt *dtim1, struct dt *dtim2, gaint flag) {
-gaint min1,min2,mon1,mon2,yr;
+int64_t min1,min2;
+gaint mon1,mon2,yr;
 struct dt *temp;
 gaint swap,mo1,mo2;
 
@@ -409,8 +412,9 @@ gaint swap,mo1,mo2;
     } else {
       min2 = min2+mnacum[mo2]+(dtim2->dy*1440L)+(dtim2->hr*60L)+dtim2->mn;
     }
-    if (swap) return (min1-min2);
-    else return (min2-min1);
+    min2 -= min1;
+    if (min2>INT_MAX) min2 = INT_MAX;   /* they are more than 4000 years apart */
+    return ((gaint)(swap ? -min2 : min2));
   }
 }
 
@@ -449,6 +453,19 @@ gaint i,y;
 static char *mons[12] = {"jan","feb","mar","apr","may","jun",
 			 "jul","aug","sep","oct","nov","dec"};
 
+/* A number in a date, a time, or an increment of time.  Returns NULL, after a
+   message, if it is too big. */
+
+static char *dtnum (char *ch, gaint *val, const char *what) {
+char *end=intprs(ch,val);
+  if (end==NULL || *val>999999) {
+    gaprntf (0,"Syntax Error:  Invalid Date/Time %s.\n",what);
+    gaprntf (0,"  %.*s -- too large\n",(gaint)strspn(ch,"0123456789"),ch);
+    return (NULL);
+  }
+  return (end);
+}
+
 /* Parse an absolute date/time value.  Format is:
 
    12:00z 1jan 1989 (jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec)
@@ -470,23 +487,21 @@ char monam[5];
 
   if (*ch>='0' && *ch<='9') {
   flag = 0;
-    ch = intprs (ch,&val);
+    if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
     if (*ch == ':' || tolower(*ch) == 'z') {
       if (val>23) {
         gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-        snprintf(pout,1255,"  Hour = %i -- greater than 23\n",val);
-        gaprnt (0,pout);
+        gaprntf (0,"  Hour = %i -- greater than 23\n",val);
         return (NULL);
       }
       dtim->hr = val;
       if (*ch == ':') {
         ch++;
         if (*ch>='0' && *ch<='9') {
-          ch = intprs (ch,&val);
+          if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
           if (val>59) {
             gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-            snprintf(pout,1255,"  Minute = %i -- greater than 59\n",val);
-            gaprnt (0,pout);
+            gaprntf (0,"  Minute = %i -- greater than 59\n",val);
             return (NULL);
           }
           if (tolower(*ch)!='z') {
@@ -496,8 +511,8 @@ char monam[5];
           }
           dtim->mn = val;
           ch++;
-          if (*ch>='0' && *ch<='9') ch = intprs (ch,&val);
-          else val = def->dy;
+          if (*ch<'0' || *ch>'9') val = def->dy;
+          else if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
         } else {
           gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
           gaprnt (0,"  Missing minute value \n");
@@ -505,17 +520,15 @@ char monam[5];
         }
       } else {
         ch++;
-        if (*ch>='0' && *ch<='9') ch = intprs (ch,&val);
-        else val = def->dy;
+        if (*ch<'0' || *ch>'9') val = def->dy;
+        else if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
       }
     } else flag = 2;
     dtim->dy = val;
   } else flag = 1;
 
-  monam[0] = tolower(*ch);
-  monam[1] = tolower(*(ch+1));
-  monam[2] = tolower(*(ch+2));
-  monam[3] = '\0';
+  for (i=0; i<3 && *(ch+i); i++) monam[i] = tolower((unsigned char)*(ch+i));
+  monam[i] = '\0';
 
   i = 0;
   while (i<12 && !cmpwrd(monam,mons[i]) ) i++;
@@ -540,12 +553,8 @@ char monam[5];
     /* parse year */
     if (*ch>='0' && *ch<='9') {
       /* use fullyear only if year 1 = 0001*/
-      if(*(ch+2)>='0' && *(ch+2)<='9') {
-	mfcmn.fullyear=1;   /* 4-digit year */
-      } else {
-	mfcmn.fullyear=0;   /* 2-digit year */
-      }
-      ch = intprs (ch,&val);
+      mfcmn.fullyear = (strspn(ch,"0123456789")>2);
+      if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
     } else {
       val = def->yr;
     }
@@ -558,12 +567,12 @@ char monam[5];
     dtim->yr = val;
   }
 
+  if (dtim->mo<1 || dtim->mo>12) return (ch);   /* what the caller gave for it, to see that it is missing */
   i = mosiz[dtim->mo];
   if (dtim->mo==2 && qleap(dtim->yr)) i = 29;
   if (dtim->dy > i) {
     gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-    snprintf(pout,1255,"  Day = %i -- greater than %i \n",dtim->dy,i);
-    gaprnt (0,pout);
+    gaprntf (0,"  Day = %i -- greater than %i \n",dtim->dy,i);
     return (NULL);
   }
   return (ch);
@@ -596,7 +605,7 @@ char id[3];
 
   while (*ch>='0' && *ch<='9') {
     flag = 0;
-    ch = intprs(ch,&val);
+    if ((ch=dtnum(ch,&val,"offset"))==NULL) return (NULL);
     id[0] = *ch; id[1] = *(ch+1); id[2] = '\0';
     if (cmpwrd("yr",id)) dtim->yr = val;
     else if (cmpwrd("mo",id)) dtim->mo = val;
@@ -605,8 +614,7 @@ char id[3];
     else if (cmpwrd("mn",id)) dtim->mn = val;
     else {
       gaprnt (0,"Syntax Error:  Invalid Date/Time offset.\n");
-      snprintf(pout,1255,"  Expecting yr/mo/dy/hr/mn, found %s\n",id);
-      gaprnt (0,pout);
+      gaprntf (0,"  Expecting yr/mo/dy/hr/mn, found %s\n",id);
       return (NULL);
     }
     ch+=2;
@@ -624,7 +632,7 @@ char id[3];
    blank-delimited words in the two strings match.  CR and NULL also
    serve as delimiters.                                               */
 
-gaint cmpwrd (char *ch1, char *ch2) {
+gaint cmpwrd (const char *ch1, const char *ch2) {
 
   while (*ch1==' '||*ch1=='\t') ch1++;  /* Advance past leading blanks.     */
   while (*ch2==' '||*ch2=='\t') ch2++;
@@ -732,14 +740,9 @@ gadouble gr;
 }
 
 /* Convert from ensemble number to ensemble name */
-char *e2ens (struct gafile *pfi, gadouble e) {
-
-  char *name;
-  if ((gaint)(e-0.99) < pfi->dnum[4]) {
-    name = pfi->ens1[(gaint)(e-0.99)].name;
-    return name;
-  }
-  else return NULL;
+const char *e2ens (struct gafile *pfi, gadouble e) {
+  if ((gaint)(e-0.99) < pfi->dnum[4]) return (pfi->ens1[(gaint)(e-0.99)].name);
+  return (NULL);
 }
 
 
@@ -817,6 +820,93 @@ char * getdbl(char *ch, gadouble *val) {
     *val = res;
     return pos;
   }
+}
+
+/* The arguments of a command.  Go to the next one: returns 0 if there is none. */
+
+gaint argnext (struct gaargs *a) {
+char *ch=nxtwrd(a->at);
+  if (ch==NULL) return (0);
+  a->at = ch;
+  return (1);
+}
+
+/* Is the argument this word? */
+
+gaint argis (const struct gaargs *a, const char *word) {
+  return (cmpwrd(a->at,word));
+}
+
+/* Is it a number?  If not, v stays as it is. */
+
+gaint argisint (const struct gaargs *a, gaint *v) {
+gaint i;
+  if (intprs(a->at,&i)==NULL) return (0);
+  *v = i;
+  return (1);
+}
+
+gaint argisdbl (const struct gaargs *a, gadouble *v) {
+gadouble d;
+  if (getdbl(a->at,&d)==NULL) return (0);
+  *v = d;
+  return (1);
+}
+
+/* Is there a next argument, and is it a number? */
+
+gaint argint (struct gaargs *a, gaint *v) {
+  return (argnext(a) && argisint(a,v));
+}
+
+gaint argdbl (struct gaargs *a, gadouble *v) {
+  return (argnext(a) && argisdbl(a,v));
+}
+
+/* Which of these words is it?  They stand for 0, 1, 2, and so on, or for the
+   number behind a =, from which it goes on.  Returns 0 if it is none of them. */
+
+gaint argoneof (const struct gaargs *a, const char *words, gaint *value) {
+size_t len,given=strcspn(a->at,ARGEND);
+gaint n=0;
+  while (*words) {
+    len = strcspn(words," =");
+    if (words[len]=='=') n = atoi(words+len+1);
+    if (len==given && !strncmp(words,a->at,len)) {
+      *value = n;
+      return (1);
+    }
+    n++;
+    words += strcspn(words," ");
+    words += strspn(words," ");
+  }
+  return (0);
+}
+
+/* The command from this argument on, as it was given */
+
+char *argsaid (const struct gaargs *a) {
+  return (a->com+(a->at-a->cmd));
+}
+
+/* A copy of the argument as it was given, or with a line end for its end of all
+   that follows, and room for more letters behind it.  Returns NULL, after a
+   message, if there is no memory. */
+
+char *argtext (const struct gaargs *a, const char *end, size_t more) {
+size_t len=strcspn(argsaid(a),end);
+char *copy=(char *)galloc(len+more+1,"argtext");
+  if (copy==NULL) {
+    gaprnt (0,"Memory allocation Error\n");
+    return (NULL);
+  }
+  memcpy (copy,argsaid(a),len);
+  copy[len] = '\0';
+  return (copy);
+}
+
+char *argword (const struct gaargs *a) {
+  return (argtext(a,ARGEND,0));
 }
 
 /* Converts strings to double */
@@ -898,13 +988,13 @@ char op;
 char *dimprs (char *ch, struct gastat *pst, struct gafile *pfi,
               gaint *dim, gadouble *d, gaint type, gaint *wflag) {
 struct dt dtim;
-struct gaens *ens;
 gadouble (*conv) (gadouble *, gadouble);
 gadouble *cvals,v;
 /* gadouble g1,g2; */
-gaint i,op,len,enum1;
+gaint i,op,enum1;
 char *pos;
-char name[15],ename[20];
+char name[15];
+const char *ename=NULL;
   
   /* parse the dimension name */
   i = 0;
@@ -915,8 +1005,7 @@ char name[15],ename[20];
   name[i] = '\0';
   if (i>4) {
     gaprnt (0,"Syntax Error:  Invalid dimension expression \n");
-    snprintf(pout,1255,"  Expecting x/y/z/t/offt/e/lon/lat/lev/time/ens, found %s\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  Expecting x/y/z/t/offt/e/lon/lat/lev/time/ens, found %s\n",name);
     return (NULL);
   }
 
@@ -928,8 +1017,7 @@ char name[15],ename[20];
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
     if (*ch=='\0' || *ch=='\n') gaprnt (0,"  Expecting +/-/= operator, found the end; is a ) missing?\n");
     else {
-      snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
-      gaprnt (0,pout);
+      gaprntf (0,"  Expecting +/-/= operator, found %c\n",*ch);
     }
     return (NULL);
   }
@@ -952,14 +1040,8 @@ char name[15],ename[20];
   /* dimension is ENS */
   else if (cmpwrd("ens",name)) {
     /* parse the ensemble name */
-    pos = ch;
-    len=0;
-    while (len<16 && *pos!=')' ) {
-      ename[len] = *pos;
-      len++; 
-      pos++;
-    }
-    ename[len] = '\0';
+    for (pos=ch; *pos!=')' && *pos!=',' && *pos!='\0' && *pos!='\n'; pos++);
+    ename = gakeep(ch,pos-ch);
   }
   /* all other dimensions */
   else {
@@ -986,8 +1068,7 @@ char name[15],ename[20];
   else if (type==0 && cmpwrd("r",name)) *dim = 10;
   else {
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-    snprintf(pout,1255,"  Expecting x/y/z/t/offt/e/lat/lon/lev/time/ens, found %s\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  Expecting x/y/z/t/offt/e/lat/lon/lev/time/ens, found %s\n",name);
     return (NULL);
   }
 
@@ -1009,8 +1090,7 @@ char name[15],ename[20];
       if (*dim==pst->idim || *dim==pst->jdim) {
 	gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
 	gaprnt (0,"  Cannot use an offset value with a varying dimension\n");
-	snprintf(pout,1255,"  Varying dimension = %i \n",*dim);
-	gaprnt (0,pout);
+	gaprntf (0,"  Varying dimension = %i \n",*dim);
 	return (NULL);
       }
       /* get current dimension value in grid coordinates from gastat structure */
@@ -1049,8 +1129,7 @@ char name[15],ename[20];
       if (*dim==pst->idim || *dim==pst->jdim) {
         gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
         gaprnt (0,"  Cannot use an offset value with a varying dimension\n");
-        snprintf(pout,1255,"  Varying dimension = %i \n",*dim);
-        gaprnt (0,pout);
+        gaprntf (0,"  Varying dimension = %i \n",*dim);
         return (NULL);
       }
       /* check to make sure dimension isn't E */
@@ -1071,18 +1150,10 @@ char name[15],ename[20];
     }
 
     if (*dim == 4) {
-      /* loop over ensembles, looking for matching name */
-      ens = pfi->ens1;
-      i=0;
-      enum1=-1;
-      while (i<pfi->dnum[*dim]) {
-	if (strcmp(ename,ens->name) == 0) enum1=i;  /* grid coordinate of matching name */
-	i++; ens++;
-      }
+      enum1 = gaensnamed(pfi,ename);
       if (enum1<0) {
 	gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-	snprintf(pout,1255,"  Ensemble name \"%s\" not found\n",ename);
-	gaprnt (0,pout);
+	gaprntf (0,"  Ensemble name \"%s\" not found\n",ename);
 	return (NULL);
       }
       /* straight override of ensemble grid coordinate */
@@ -1167,16 +1238,200 @@ char *ch;
 /* Copies a word of a specified length, or when \0 or \n or \r or ' ' is
    encountered.  The word is terminated with '\0'. ch2 is src, ch1 is dest */
 
-void getwrd (char *ch1, char *ch2, gaint len) {
-char *ch;
+void getwrd (char *ch1, const char *ch2, gaint len) {
 
-  ch = ch1;
   while (len>0 && *ch2!='\n' && *ch2!='\0' && *ch2!='\r' && *ch2!=' ' ) {
     *ch1 = *ch2;
     len--;
     ch1++;  ch2++;
   }
   *ch1 = '\0';
+}
+
+/* A message, written as printf does, of any length.  gaprnt is where it goes. */
+
+void gaprntf (gaint level, const char *format, ...) {
+char most[1256], *text=most;
+va_list args;
+gaint len;
+
+  va_start (args,format);
+  len = vsnprintf(most,sizeof(most),format,args);
+  va_end (args);
+  if (len >= (gaint)sizeof(most)) {
+    text = (char *)malloc((size_t)len+1);
+    if (text==NULL) text = most;
+    else {
+      va_start (args,format);
+      vsnprintf (text,(size_t)len+1,format,args);
+      va_end (args);
+    }
+  }
+  gaprnt (level,text);
+  if (text!=most) free (text);
+}
+
+/* Names of variables, of what is defined, and of ensemble members have any
+   length.  They are kept once for all by gakeep, so that nobody has to give one
+   back, and what holds a name can be copied and thrown away as it is.  */
+
+/* Can this letter be in the name of a variable?  Those of other scripts have
+   bytes from 0x80 on (UTF-8). */
+
+gaint ganamechar (char ch) {
+  return (ganameletter(ch) || (ch>='0' && ch<='9') || ch=='_');
+}
+
+/* Can it be the first letter of what is defined? */
+
+gaint ganameletter (char ch) {
+  return ((ch>='a' && ch<='z') || (unsigned char)ch>=0x80);
+}
+
+/* Between vars and endvars, does a line begin with the name of a variable?
+   Those that begin with another sign than a letter or a digit are comments. */
+
+gaint gavarline (const char *rec) {
+  return (isalnum((unsigned char)*rec) || (unsigned char)*rec>=0x80);
+}
+
+/* What follows the name that begins here */
+
+char *ganamend (const char *ch) {
+  while (ganamechar(*ch)) ch++;
+  return ((char *)ch);
+}
+
+/* One copy of a text, that stays for good.  The same text gives the same copy. */
+
+const char *gakeep (const char *text, size_t len) {
+static struct gakept {
+  struct gakept *next;
+  size_t len;
+  char text[1];
+} *kept[1024];
+struct gakept **slot, *one;
+unsigned long hash=5381;
+size_t i;
+
+  for (i=0; i<len; i++) hash = hash*33 + (unsigned char)text[i];
+  slot = &kept[hash%1024];
+  for (one=*slot; one; one=one->next) {
+    if (one->len==len && !memcmp(one->text,text,len)) return (one->text);
+  }
+  one = (struct gakept *)malloc(sizeof(struct gakept)+len);
+  if (one==NULL) {
+    gaprnt (0,"Memory Allocation Error:  name \n");
+    return ("");
+  }
+  one->len = len;
+  memcpy (one->text,text,len);
+  one->text[len] = '\0';
+  one->next = *slot;
+  *slot = one;
+  return (one->text);
+}
+
+/* The same for the word that begins here */
+
+const char *gakeepword (const char *ch) {
+size_t len=0;
+  while (ch[len]!=' ' && ch[len]!='\t' && ch[len]!='\0' && ch[len]!='\n' && ch[len]!='\r') len++;
+  return (gakeep(ch,len));
+}
+
+/* Give a variable its name: in small letters, and with an underscore for what
+   can't be in a name, so that it can be asked for.  Up to version 1.0.18 only
+   the first 15 letters were kept; what was written for that still finds it. */
+
+void gavarname (struct gavar *pvar, const char *name, size_t len) {
+char *low;
+size_t i;
+
+  pvar->abbrv = "";
+  pvar->was = NULL;
+  low = (char *)galloc(len+1,"varname");
+  if (low==NULL) {
+    gaprnt (0,"Memory Allocation Error:  name of a variable \n");
+    return;
+  }
+  memcpy (low,name,len);
+  low[len] = '\0';
+  lowcas (low);
+  pvar->was = gakeep(low,len<15 ? len : 15);
+  for (i=0; i<len; i++) if (!ganamechar(low[i])) low[i] = '_';
+  pvar->abbrv = gakeep(low,len);
+  if (pvar->was==pvar->abbrv) pvar->was = NULL;
+  gree (low,"varname");
+}
+
+/* The variable of a file that has this name, or had it before.  NULL if there
+   is none. */
+
+struct gavar *gavarnamed (struct gafile *pfi, const char *name) {
+struct gavar *pvar;
+gaint i;
+
+  for (i=0,pvar=pfi->pvar1; i<pfi->vnum; i++,pvar++) {
+    if (!strcmp(name,pvar->abbrv)) return (pvar);
+  }
+  for (i=0,pvar=pfi->pvar1; i<pfi->vnum; i++,pvar++) {
+    if (pvar->was && cmpwrd(name,pvar->was)) return (pvar);
+  }
+  return (NULL);
+}
+
+/* The name of a variable in its netcdf or hdf file */
+
+const char *ganameinfile (struct gavar *pvar) {
+  return (pvar->longnm[0]!='\0' ? pvar->longnm : pvar->abbrv);
+}
+
+/* What is defined under the name that begins here, or NULL */
+
+struct gadefn *gadefnamed (struct gadefn *pdf, const char *name) {
+  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  return (pdf);
+}
+
+/* Does the name of a variable begin here, in an expression?  It does with a
+   letter.  With a digit or an underscore it does if the file has a variable of
+   that name, such as 2m_temperature. */
+
+gaint ganamestart (const char *ch, struct gastat *pst) {
+struct gafile *pfi;
+const char *end, *num;
+gaint i, fnum;
+
+  if (ganameletter(*ch)) return (1);
+  if (!ganamechar(*ch)) return (0);
+  end = ganamend(ch);
+  for (num=ch; *num>='0' && *num<='9'; num++);
+  if (num==end) return (0);                      /* nothing but digits */
+  pfi = pst->pfid;
+  if (*end=='.' && *(end+1)>='0' && *(end+1)<='9') {
+    fnum = 0;
+    for (num=end+1; *num>='0' && *num<='9'; num++) if (fnum<100000) fnum = fnum*10+(*num-'0');
+    pfi = pst->pfi1;
+    for (i=1; i<fnum && pfi!=NULL; i++) pfi = pfi->pforw;
+  }
+  for (i=0; pfi!=NULL && i<pfi->vnum; i++) {
+    if (strlen((pfi->pvar1+i)->abbrv)==(size_t)(end-ch) &&
+        !memcmp((pfi->pvar1+i)->abbrv,ch,end-ch)) return (1);
+  }
+  return (0);
+}
+
+/* Take the name that begins at *pos, which is then behind it */
+
+const char *ganamehere (char **pos) {
+char *end;
+const char *name;
+
+  end = ganamend(*pos);
+  name = gakeep(*pos,end-*pos);
+  *pos = end;
+  return (name);
 }
 
 /* Read a line, however long it is, into *buf, which grows as needed. Returns
@@ -1601,6 +1856,100 @@ void gafree (struct gastat *pst) {
   }
 }
 
+/* Grids are made by gagnew and gaglike, get the memory for their values from
+   gagroom, and are given back by gagfre.  gagalong and gagturn know all that
+   belongs to one of the two dimensions of a grid.                            */
+
+/* A grid with a single value.  It belongs to no file and nothing varies.
+   Returns NULL, after a message, if there is no memory. */
+
+struct gagrid *gagnew (void) {
+struct gagrid *pgr;
+
+  pgr = (struct gagrid *)galloc(sizeof(struct gagrid),"grid");
+  if (pgr==NULL) {
+    gaprnt (0,"Memory Allocation Error:  grid \n");
+    return (NULL);
+  }
+  memset (pgr,0,sizeof(struct gagrid));
+  pgr->undef = -9.99e8;
+  pgr->idim = -1;
+  pgr->jdim = -1;
+  pgr->isiz = 1;
+  pgr->jsiz = 1;
+  pgr->ilinr = 1;
+  pgr->jlinr = 1;
+  pgr->grid = &(pgr->rmin);
+  pgr->umask = &(pgr->umin);
+  return (pgr);
+}
+
+/* A grid with the shape and the scaling of another one, but without its
+   values.  The memory of the scaling still belongs to the other one. */
+
+struct gagrid *gaglike (struct gagrid *from) {
+struct gagrid *pgr;
+
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
+  *pgr = *from;
+  pgr->alocf = 0;
+  pgr->grid = NULL;
+  pgr->umask = NULL;
+  return (pgr);
+}
+
+/* Memory for isiz times jsiz values and their mask.  A grid in which nothing
+   varies has its value in itself; gagfre goes by idim as well, so that has to
+   be set before.  Returns 1, after a message, if there is no memory. */
+
+gaint gagroom (struct gagrid *pgr) {
+size_t size;
+
+  if (pgr->idim<0) {
+    pgr->grid = &(pgr->rmin);
+    pgr->umask = &(pgr->umin);
+    return (0);
+  }
+  size = (size_t)pgr->isiz * pgr->jsiz;
+  pgr->grid = (gadouble *)galloc(size*sizeof(gadouble),"gridvals");
+  pgr->umask = (char *)galloc(size,"gridmask");
+  if (pgr->grid==NULL || pgr->umask==NULL) {
+    gaprntf (0,"Memory Allocation Error:  grid of %i by %i \n",pgr->isiz,pgr->jsiz);
+    return (1);
+  }
+  return (0);
+}
+
+/* The rows of a grid (or its columns) are along a dimension of a file. */
+
+void gagalong (struct gagrid *pgr, gaint rows, struct gafile *pfi, gaint dim) {
+
+  if (rows) gagturn (pgr);
+  pgr->idim = dim;
+  pgr->igrab = (dim==3) ? NULL : pfi->gr2ab[dim];     /* time has its own routines */
+  pgr->iabgr = (dim==3) ? NULL : pfi->ab2gr[dim];
+  pgr->ivals = pfi->grvals[dim];
+  pgr->iavals = pfi->abvals[dim];
+  pgr->ilinr = pfi->linear[dim];
+  if (rows) gagturn (pgr);
+}
+
+/* Rows become columns, and columns rows.  The values stay as they are. */
+
+void gagturn (struct gagrid *pgr) {
+struct gagrid was=*pgr;
+
+  pgr->idim   = was.jdim;    pgr->jdim   = was.idim;
+  pgr->isiz   = was.jsiz;    pgr->jsiz   = was.isiz;
+  pgr->iwrld  = was.jwrld;   pgr->jwrld  = was.iwrld;
+  pgr->igrab  = was.jgrab;   pgr->jgrab  = was.igrab;
+  pgr->iabgr  = was.jabgr;   pgr->jabgr  = was.iabgr;
+  pgr->ivals  = was.jvals;   pgr->jvals  = was.ivals;
+  pgr->iavals = was.javals;  pgr->javals = was.iavals;
+  pgr->ilinr  = was.jlinr;   pgr->jlinr  = was.ilinr;
+}
+
 void gagfre (struct gagrid *pgr) {
 
   if (pgr==NULL) return;
@@ -1609,8 +1958,8 @@ void gagfre (struct gagrid *pgr) {
     if (pgr->jvals != NULL) gree(pgr->jvals,"f89");
   }
   if (pgr->idim>-1) {
-    gree(pgr->grid,"f90");
-    gree(pgr->umask,"f91");
+    if (pgr->grid != &(pgr->rmin)) gree(pgr->grid,"f90");
+    if (pgr->umask != &(pgr->umin)) gree(pgr->umask,"f91");
   }
   gree(pgr,"f92");
 }
@@ -2417,6 +2766,17 @@ gadouble mant;
  return 0;
 }
 
+/* How many values belong to the scaling info of a dimension.  This assumes
+   knowledge of how the various scaling items are set up: 8 for time, 3 if it
+   is linear, and otherwise the number of levels, the levels, and 4 more. */
+
+gaint gascnum (const gadouble *vals, gaint lin, gaint dim) {
+  if (vals==NULL || dim<0) return (0);
+  if (dim==3) return (8);
+  if (lin==1) return (3);
+  return ((gaint)(*vals+0.5) + 5);
+}
+
 /* Copies indicated scaling info into newly allocated 
    gadouble array.  args:
  
@@ -2425,12 +2785,7 @@ gadouble mant;
    dir  -- direction of scaling info:
               0 for gr to ab 
               1 for ab to gr
-   dim  -- dimension the scaling info is for
-
-   lin, dir, and dim are provided solely to figure out how
-   many values are to be copied.  This assumes knowledge
-   of how the various scaling items are set up.  */
-   
+   dim  -- dimension the scaling info is for         */
 
 gadouble *cpscal (gadouble *vals, gaint lin, gaint dir, gaint dim) {
 gaint i,num;
@@ -2441,18 +2796,11 @@ size_t sz;
    gaprnt (0,"cpscal error:  dim is not >= 0 \n");
    return (NULL);
  }
- if (dim==3) {
-   num = 8;
- }
- else {
-   if (lin==1) num = 3;
-   else num = (gaint)(*vals+0.5) + 5;
- }
+ num = gascnum(vals,lin,dim);
  sz = sizeof(gadouble)*num;
  vvv = (gadouble *)galloc(sz,"cpscal");
  if (vvv==NULL) {
-   snprintf(pout,1255,"cpscal memory allocation error; dim=%d lin=%d num=%d\n",dim,lin,num);
-   gaprnt(0,pout);
+   gaprntf (0,"cpscal memory allocation error; dim=%d lin=%d num=%d\n",dim,lin,num);
    return (NULL);
  }
  for (i=0; i<num; i++) {
@@ -2467,62 +2815,61 @@ size_t sz;
     or just the abbrv with no long name */
 
 gaint getvnm (struct gavar *pvar, char *mrec) {
-gaint ib,i,j,k,len,flag;
+char *ch, *end, *name;
+size_t i, len;
 
-  ib = 0;
-  while (*(mrec+ib)==' ') ib++;
-
-  if (*(mrec+ib)=='\0' || *(mrec+ib)=='\n') return(1);
+  for (ch=mrec; *ch==' '; ch++);
+  if (*ch=='\0' || *ch=='\n') return (1);
 
   /* Scan for the '=>' string */
-  len = 0;
-  i = ib;
-  flag = 0;
-
-  while (1) {
-    if (*(mrec+i)==' ' || *(mrec+i)=='\0' || *(mrec+i)=='\n') break;
-    if (*(mrec+i)=='=' && *(mrec+i+1)=='>') {
-      flag = 1;
-      break;
-    }
-    len++ ; i++; 
+  for (end=ch; *end!=' ' && *end!='\0' && *end!='\n'; end++) {
+    if (*end=='=' && *(end+1)=='>') break;
   }
 
-  if (flag) {
-    if (len>(gaint)sizeof(pvar->longnm)-1) return (1);
-    for (j=ib; j<i; j++) {
-      k = j-ib;
-      pvar->longnm[k] = *(mrec+j); 
-      /* substitute ~ for spaces in longname */
-      if (pvar->longnm[k]=='~') pvar->longnm[k]=' '; 
-    }
-    pvar->longnm[len] = '\0';
-    i+=2;
-  } else {
-    i = 0;
-    pvar->longnm[0] = '\0';
-  } 
+  pvar->longnm = "";
+  if (*end=='=') {
+    len = end-ch;
+    name = (char *)galloc(len+1,"longname");
+    if (name==NULL) return (1);
+    /* substitute ~ for spaces in longname */
+    for (i=0; i<len; i++) name[i] = (ch[i]=='~') ? ' ' : ch[i];
+    pvar->longnm = gakeep(name,len);
+    gree (name,"longname");
+    ch = end+2;
+  }
 
-  if (*(mrec+i)=='\n' || *(mrec+i)=='\0') return (1);
+  for (end=ch; *end!=' ' && *end!='\0' && *end!='\n' && *end!='\r'; end++);
+  gavarname (pvar,ch,end-ch);
 
-  getwrd (pvar->abbrv, mrec+i, 15);
-  lowcas(pvar->abbrv);
-
-  /* Check if 1st character is lower-case alphabetic */
-  if (islower(*(pvar->abbrv))) return(0);
-  else return (1);
+  /* A name is not only a number, which would be the levels without a name */
+  for (ch=(char *)pvar->abbrv; *ch>='0' && *ch<='9'; ch++);
+  return (*ch=='\0');
 }
 
 
 /*  Parse ensemble names in EDEF record */
 gaint getenm (struct gaens *ens, char *mrec) {
-gaint i;
-
-  i = 0;
-  if (*(mrec+i)=='\n' || *(mrec+i)=='\0') return (1);
-  getwrd (ens->name, mrec+i, 15);
+  if (*mrec=='\n' || *mrec=='\0') return (1);
+  ens->name = gakeepword(mrec);
   return(0);
+}
 
+/* The member of an ensemble that has this name, counted from zero, or -1.
+   Expressions are in small letters.  Names were cut after 15 letters up to
+   version 1.0.18. */
+
+gaint gaensnamed (struct gafile *pfi, const char *name) {
+gaint i, way;
+
+  for (way=0; way<3; way++) {
+    if (way==2 && strlen(name)!=15) break;
+    for (i=pfi->dnum[4]-1; i>=0; i--) {
+      if (way==0 && !strcmp(name,(pfi->ens1+i)->name)) return (i);
+      if (way==1 && !strcasecmp(name,(pfi->ens1+i)->name)) return (i);
+      if (way==2 && !strncasecmp(name,(pfi->ens1+i)->name,15)) return (i);
+    }
+  }
+  return (-1);
 }
 
 /* Test if two doubles are equal; returns 1 if args are not equal */

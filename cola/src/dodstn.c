@@ -295,18 +295,9 @@ gaint dappfi (char *url, struct gafile *pfi) {
       for (j=0;j<16;j++) pvar->units[j] = -999;
       pvar->units[0] = 99;
       pvar->levels = isvert;
-      len = 0;
-      while (*(name+len) && len < 16) {
-        pvar->abbrv[len] = tolower(*(name+len));
-        len++;
-      }
-      pvar->abbrv[len] = '\0';
-      len = 0;
-      while (*(longname+len) && len < 160) {
-        pvar->varnm[len] = (*(longname+len));
-        len++;
-      }
-      pvar->varnm[len] = '\0'; 
+      gavarname(pvar,name,strlen(name));
+      pvar->longnm = "";
+      pvar->varnm = gakeep(longname,strlen(longname));
       pvar++;
       lcnt++;
     }

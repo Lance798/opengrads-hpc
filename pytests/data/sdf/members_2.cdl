@@ -1,0 +1,26 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Two members of an ensemble at two times, one of two files.
+netcdf members_2 {
+dimensions:
+  ens = 2 ;
+  time = 2 ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  int ens(ens) ;
+    ens:axis = "E" ;
+    ens:grads_name = "low,High" ;
+  double time(time) ;
+    time:units = "days since 2020-01-01" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(ens, time, lat, lon) ;
+data:
+  ens = 1, 2 ;
+  time = 2, 3 ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 210, 211, 212, 213,  220, 221, 222, 223,  1210, 1211, 1212, 1213,  1220, 1221, 1222, 1223 ;
+}

@@ -98,7 +98,7 @@ int main (int argc, char *argv[])  {
   void gxdgeo (char *);
   void gxend (void);
   void gatxti(gaint on, gaint cs);
-  char *gatxtl(char *str,gaint level);
+  const char *gatxtl(const char *str,gaint level);
   
   char cmd[8192];
   gaint rc,i,j,land,port,cmdflg,hstflg,gflag,killflg,ratioflg;
@@ -792,15 +792,23 @@ struct gadefn *pdf;
 
 static void candexpr (const char *text, int inparens) {
 struct gafile *pfi;
-char w[64];
+char w[64],*name;
 const char *f;
 int n=0,v,i;
+size_t len;
 static const char *dims[] = {"x=","y=","z=","t=","e=","lon=","lat=","lev=","time=","ens=",NULL};
   for (pfi=gcmn.pfi1; pfi; pfi=pfi->pforw) {
     n++;
     for (v=0; v<pfi->vnum; v++) {
       if (pfi==gcmn.pfid) cand(pfi->pvar1[v].abbrv,text,GA_COMP_VARIABLE);
-      else { snprintf(w,sizeof(w),"%s.%d",pfi->pvar1[v].abbrv,n); cand(w,text,GA_COMP_VARIABLE); }
+      else {
+        len = strlen(pfi->pvar1[v].abbrv)+16;
+        name = (char *)malloc(len);
+        if (name==NULL) return;
+        snprintf(name,len,"%s.%d",pfi->pvar1[v].abbrv,n);
+        cand(name,text,GA_COMP_VARIABLE);
+        free(name);
+      }
     }
   }
   canddefined(text);
@@ -1261,11 +1269,10 @@ int i;
 
 static int ga_isexpr (const char *w1) {
 const char *p=rl_line_buffer;
-int n=0;
   if (!strcmp(w1,"d") || !strcmp(w1,"display") || !strcmp(w1,"define")) return 1;
   while (isspace((unsigned char)*p)) p++;
   if (!isalpha((unsigned char)*p)) return 0;
-  while (isalnum((unsigned char)*p) || *p=='_') { p++; if (++n>16) return 0; }
+  while (isalnum((unsigned char)*p) || *p=='_') p++;
   while (isspace((unsigned char)*p)) p++;
   return *p=='=';
 }
