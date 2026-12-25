@@ -6,12 +6,13 @@
 
 set -euo pipefail
 
-repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build_root="${OPENGRADS_BUILD_ROOT:-/tmp/opengrads-build-cpu}"
 if [[ ! -f "$build_root/src/Makefile" ]]; then
   printf 'No Makefile in %s/src\n' "$build_root" >&2
   exit 1
 fi
+# where the Makefile has the source, which may be a relative path
+source_root="$(sed -n 's/^srcdir = *//p' "$build_root/src/Makefile" | head -n 1)"
 test_root="$(mktemp -d /tmp/opengrads-options-test.XXXXXX)"
 trap 'rm -rf -- "$test_root"' EXIT
 
@@ -72,7 +73,7 @@ check()
     grep -q "^#define ${macro%=*} ${macro#*=}\$" "$test_root/config.h" || printf '#define %s %s\n' "${macro%=*}" "${macro#*=}" >> "$test_root/config.h"
   done
   for file in "$@"; do
-    line="$(cd "$build_root/src" && make -n -W "$repo_root/cola/src/$file.c" "$file.o" 2> /dev/null | grep -m 1 -- " -c -o $file.o" || true)"
+    line="$(cd "$build_root/src" && make -n -W "$source_root/$file.c" "$file.o" 2> /dev/null | grep -m 1 -- " -c -o $file.o" || true)"
     if [[ -z "$line" ]]; then
       printf 'No command to compile %s.c with in %s/src/Makefile\n' "$file" "$build_root" >&2
       exit 1
@@ -80,7 +81,7 @@ check()
     # the compiler, and what comes before the name of the object; config.h and the headers above are found first
     line="$(sed -E "s/^.*(AM_V_[A-Z]+\)|;) *//; s/ -c -o $file\\.o.*//; s/ -MT [^ ]+//; s/ -M[DP]( |\$)/ /g; s/ -MF [^ ]+//" <<< "$line")"
     if ! (cd "$build_root/src" && eval "${line%% *} -I'$test_root' ${line#* } -w -Werror=implicit-function-declaration -Werror=int-conversion \
-          -Werror=incompatible-pointer-types -fsyntax-only '$repo_root/cola/src/$file.c'") > "$test_root/$file.log" 2>&1; then
+          -Werror=incompatible-pointer-types -fsyntax-only '$source_root/$file.c'") > "$test_root/$file.log" 2>&1; then
       printf '%s.c does not compile %s:\n' "$file" "$name" >&2
       grep -m 5 'error' "$test_root/$file.log" >&2 || head -5 "$test_root/$file.log" >&2
       failed=1

@@ -47,7 +47,9 @@ mistakes={'draw line 1 1 5 5 6':'Missing Y coordinate','draw line 1 1 5 5 x 6':'
     'draw polyf 1 1 5 5':'Syntax is DRAW POLYF','draw polyf 1 1 5 5 5 x':'Invalid polyf coordinate','draw mark 3 5 5':'Syntax is DRAW MARK',
     'draw wxsym 44 5 5 1':'Syntax is DRAW WXSYM','draw wxsym 5 5 5 1 red':'Syntax is DRAW WXSYM','draw string 5 5':'Syntax is DRAW STRING',
     'draw string 5 x Text':'Syntax is DRAW STRING','draw title':'Missing character string','draw':'Missing operand','draw circle 5 5':'Invalid operand',
-    'draw button 1 5 5 1':'Syntax is DRAW BUTTON','draw dropmenu 1 5':'Syntax is DRAW DROPMENU','draw shp':'Syntax is DRAW SHP'}
+    'draw button 1 5 5 1':'Syntax is DRAW BUTTON','draw dropmenu 1 5':'Syntax is DRAW DROPMENU'}
+shapes=re.search('^#define USESHP 1$',Path(build,'src/config.h').read_text(),re.M)
+mistakes['draw shp'] = 'Syntax is DRAW SHP' if shapes else 'does not support drawing shapefiles'
 empty,*shown=pictures(scale,*(scale+(command,) for command in mistakes))
 for (command,said),(told,picture) in zip(mistakes.items(),shown): assert said in told and picture==empty[1],(command,told)
 
@@ -64,7 +66,7 @@ assert len({a[1],b[1],c[1]})==3
 
 # All shapes of a file, by numbers that go beyond the last as well, and what comes outside of the frame after
 # them, which was cut off then. A number that no shape has is told.
-if re.search('^#define USESHP 1$',Path(build,'src/config.h').read_text(),re.M):
+if shapes:
     pictures(scale+('set gxout shp','set shp -ln contours','set clevs 12 25 38','d q'))
     # one ring that is open, and goes around the date line
     ring=[(170,-10),(170,20),(200,20),(200,-10)]; box=(170,-10,200,20)
