@@ -33,6 +33,7 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | Heights written on one long line<br><small>A line of a ctl file was cut after 511 characters, in the middle of a number. All levels after it are wrong.</small> | `set z 63`<br>`q dims` | Lev = 7 | **Lev = 497.428** | <span class="since" title="Since this version">1.0.17+</span> |
 | Largest value of byte data, where 255 means missing<br><small>NetCDF-4 with unsigned or 64-bit whole numbers.</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="Since this version">1.0.17+</span> |
 | The level of a file with a single one in Pa<br><small>Such as `plev = 50000`. All that was drawn from it was undefined. Evenly spaced levels were wrong, too.</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="Since this version">1.0.18+</span> |
+| Numbers of two bytes in a file with `options sequential`<br><small>201 to 206 at the second time. From there on, values came from the place beside.</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="Since this version">1.0.19+</span> |
 
 ### Functions
 
@@ -40,6 +41,9 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | --- | --- | --- | --- | --- |
 | Daily mean of hourly data<br><small>`1dy` was counted as 19 hours. `24hr` was right.</small> | `d ave(h,t=1,t=241,1dy)` | 114 | **120** | <span class="since" title="Since this version">1.0.17+</span> |
 | Time mean of 1, 2, 3, 4 with `-b`<br><small>Each time counts by how much of it lies between the limits.</small> | `d ave(h,t=1.5,t=5.5,-b)` | 2 | **2.5** | <span class="since" title="Since this version">1.0.10+</span> |
+| Mean of every second value of 1, 4, 9, … 81 with `-b`<br><small>The increment counted for nothing.</small> | `d ave(h,t=1,t=9,2,-b)` | 16.85 | **31** | <span class="since" title="Since this version">1.0.19+</span> |
+| Row where a zonal mean is largest<br><small>X and Y were mixed up for a field that lacks one of them.</small> | `d amaxlocy(ave(u,x=1,x=4),g)` | −8 | **3** | <span class="since" title="Since this version">1.0.19+</span> |
+| Boxes beside the source grid with `lterp` and `aave`<br><small>They got the value of the first column of the source.</small> | `d lterp(a,b,aave)` | 1 | **missing** | <span class="since" title="Since this version">1.0.19+</span> |
 | Ratio of small fields, such as cloud water<br><small>Every divisor below 1e-8 was taken for zero.</small> | `d (q*1e-8)/(q*2e-8)` | missing | **0.5** | <span class="since" title="Since this version">1.0.17+</span> |
 | Maximum in a box given as `x=`, `y=`<br><small>One more row and column on each side was included.</small> | `d amax(u,x=5,x=8,y=3,y=5)` | 10.29 | **1.18** | <span class="since" title="Since this version">1.0.17+</span> |
 | Mean over `g` on a grid from −20 to 20 degrees<br><small>`g` took only the part east of longitude 0. It now is the whole grid.</small> | `d amean(v,g)` | 10.24 | **0** | <span class="since" title="Since this version">1.0.17+</span> |
@@ -323,6 +327,8 @@ In opengrads-hpc all of these give a result or a message.
 | `if()` in a line plot: along longitude, a profile, or a time series | `d if(ta>280,ta,0)` | the program ends | <span class="since" title="Since this version">1.0.15+</span> |
 | `vint` with a constant surface pressure on a map, or with a top inside the lowest layer | `d vint(1000,hus,300)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | A mistake in the first argument of `lterp` or `stnave`, behind another field | `d ts-lterp(tss,ps)` | the program ends | <span class="since" title="Since this version">1.0.18+</span> |
+| A script that runs itself, or a function in a script that calls itself without an end | `run loop.gs` | the program ends | <span class="since" title="Since this version">1.0.19+</span> |
+| An average with the increment 0 | `d ave(h,t=1,t=9,0)` | never comes back | <span class="since" title="Since this version">1.0.19+</span> |
 | `aave`, `asum` and the like of a constant or of a zonal mean | `d aave(ave(ts,x=1,x=72),g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `asum(x,g)`, `aave(x,g)` and the like on a model grid in steps of metres | `d asum(th,g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `ave`, `sum`, `min`, `aave` and the like while the default file holds station data | `d ave(v,x=1,x=3)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
@@ -369,7 +375,8 @@ No built-in command, function, or option was removed.
 | Command | What it does | Since |
 | --- | --- | --- |
 | `bpopen run.bp`<br>`dtype bp5` | Opens ADIOS2 BP5 output, with or without a descriptor file. Data compressed with Blosc works since 1.0.13. Since 1.0.17 it also reads a dataset whose model run has not ended. | <span class="since" title="Since this version">1.0.0+</span> |
-| `sdfopen` | Opens files without longitude or latitude, 365-day calendars, and model grids in metres. Since 1.0.17 it also opens files without values for levels or times, WRF output for example, and says when the times are uneven or a file is cut short. | <span class="since" title="Since this version">1.0.9+</span> |
+| `sdfopen` | Opens files without longitude or latitude, 365-day calendars, and model grids in metres. Since 1.0.17 it also opens files without values for levels or times, WRF output for example, and says when the times are uneven or a file is cut short. Since 1.0.19 also times written as dates (`yyyymmddhhmmss`), and steps of less than a minute or unknown units, where T counts the steps. | <span class="since" title="Since this version">1.0.9+</span> |
+| `d mass_mixing_ratio_of_rain` | Names of variables, of what `define` makes, and of ensemble members can have any length. The original cuts them after 15 letters, so that only the first of two that begin alike can be had. | <span class="since" title="Since this version">1.0.19+</span> |
 | `dtype hdf5_grid` | Also reads files in the format of HDF5 1.10 and later. | <span class="since" title="Since this version">1.0.4+</span> |
 | `open ~/data/run.ctl` | `~` stands for the home directory. Since 1.0.17 paths may have 4,095 characters. | <span class="since" title="Since this version">1.0.12+</span> |
 

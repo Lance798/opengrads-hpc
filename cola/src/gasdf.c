@@ -74,7 +74,13 @@ gaint t,e,opened,tries=0;
   if (!pfi->tmplat) return (pfi->ncflg==2 ? gaophdf(pfi,0,1) : gaopnc(pfi,0,1));
   for (t=1; t<=pfi->dnum[TINDEX] && tries<1000; t++) {
     if (pfi->fnums[t-1]!=t) continue;        /* the same file as for the time before */
-    if (gaopfn(t,1,&e,&opened,pfi)>0) return (0);
+    if (gaopfn(t,1,&e,&opened,pfi)>0) {
+      if (t>1) {
+        snprintf (pout,1255,"The first file of the template is missing. What the files have in common is taken from %s\n",pfi->tempname);
+        gaopnote (pout);
+      }
+      return (0);
+    }
     tries++;
   }
   gaprntf (0,"SDF Error: None of the files of the template %s can be opened\n",pfi->name);

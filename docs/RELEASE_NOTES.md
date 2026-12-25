@@ -1,3 +1,144 @@
+## opengrads-hpc 1.0.19
+
+Names can have any length, `sdfopen` opens more files, and a mistake in `set` or
+`draw` no longer changes anything. The largest parts of the program were written
+anew in small pieces, and what turned out to be wrong on the way is corrected.
+
+Please update if you use one of these, since the values were wrong without a message,
+also in OpenGrADS:
+
+- `ave`, `sum`, and the like with an increment and `-b`, as in
+  `ave(ts,t=1,t=9,2,-b)`: every time was taken.
+- `lterp` with `aave` or `amean` to a grid that reaches beyond the source.
+- `amaxlocx`, `amaxlocy`, `aminlocx`, and `aminlocy` of a field without X or Y, such
+  as a zonal mean.
+- Binary files with `options sequential` and numbers of one or two bytes, from the
+  second time on.
+- A GRIB descriptor that was changed after `gribmap` had been run for it.
+
+The GrADS baseline remains `2.2.1.oga.1`.
+
+### New
+
+- **Names of any length** for variables, for what `define` makes, and for members of
+  an ensemble. They were cut after 15 letters, so that `mass_mixing_ratio_of_cloud`
+  and `mass_mixing_ratio_of_rain` had the same name. The short names still work.
+- **`sdfopen` and `xdfopen`** open files with times as NOAA writes them
+  (`yyyymmddhhmmss`), with steps of less than a minute, and with units of time that
+  are not known. In the last two cases T counts the steps, and a message says so.
+- **Many NetCDF files as one with `xdfopen`:** an ensemble in the files has all its
+  members, and the first file may be missing.
+
+### Improved
+
+- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to set the
+  first level, and `set gxout` with a misspelled word ended `stat`.
+- **`open` tells when the index of a GRIB file does not belong to the descriptor.**
+- **Files with thousands of variables** open in a moment.
+- `gxprint plot.png x1600` is enough; the height follows from the page.
+
+### Corrected results
+
+- What is listed at the top.
+- Colors and lines where they cross a corner of the frame, and arrows and error bars
+  that lie on the frame (ARM and macOS).
+- `q w2gr`, `q xy2gr`, and the like after a plot of time by height or with
+  `set xyrev on`, and after the data of the plot were closed or undefined.
+
+### Fixed
+
+- A script that runs itself, or a function in a script that calls itself without an
+  end, no longer takes GrADS down. Neither do an increment of 0, numbers in dates
+  that are too large, a damaged index, or `d coll2gr(1)` with `set xyrev on`.
+- Titles and descriptions of NetCDF-4 files that are of the type string had one letter,
+  or none.
+- After `draw shp` with a number that no shape has, titles were missing.
+
+<!-- end of the release page -->
+
+### Everything added in 1.0.19
+
+- **Names of any length.** The name of a variable in a file or after `define`, and that
+  of a member of an ensemble, had 15 letters at most. `sdfopen` cut the names of a file
+  there, without a word, so that only one of two long ones that begin alike could be
+  had, and `define` refused longer names. A template with `%e` did not find the files
+  of members with longer names. A name can begin with a digit if the file has such a
+  variable (`2m_temperature`). Signs that mean something else in an expression become
+  underscores, so that `T-surface` is `t_surface`; letters of other scripts are
+  letters. Scripts that use the names with 15 letters work as before.
+- **Times of NetCDF files.** Those written as dates, `yyyymmddhhmmss`, were refused: a
+  success was taken for a failure. If the attribute `delta_t` is missing, the increment
+  is the difference of the first two. Files with steps of less than a minute, such as
+  those of large-eddy simulations, with units that are not known, or without units open
+  with T counting the steps. Years in seconds or minutes are years.
+- **Ensembles and templates of `xdfopen`.** With `options template`, an ensemble in the
+  files had its first member only, and with `edef` and one name its first time only. The
+  names in `edef` keep their capitals, which file names with `%e` need. If the first
+  file is missing, the axes are taken from the next one that is there. The records are
+  read by the same functions as those of `open`, so that `ydef` knows `gaust62`, and a
+  list of names can go on in the next line.
+
+### Everything improved in 1.0.19
+
+- **`set`:** all that an option is given is read first, and takes effect if it is right.
+  Messages name the option. `set mpdset` and `set imprun` keep capital letters in the
+  names of files.
+- **`draw`:** the same; `draw line 1 1 5 5 x` drew the part in front of the mistake.
+- **`open` compares the index of a GRIB1 file with the descriptor.** One that was made
+  before the descriptor was changed gave other variables, such as pressure for
+  temperature, from the second time on. Now `open` says to run `gribmap` again.
+- **`gxprint` and `printim` with `x1600` or `y1200` alone** take the other size from the
+  shape of the page. It was the usual one.
+- **Opening files:** 3,000 variables with ten attributes each take 0.3 instead of 4.5
+  seconds, and opening the same file many times no longer takes 70 kB each time.
+- **Messages** of any length come out whole; they were cut after 1,255 letters.
+- `pdefwrite` closes its file and says why it could not write.
+
+### Everything fixed in 1.0.19
+
+- **Averages.** With `-b`, the increment counted for nothing. An increment of 0 ended
+  GrADS; the original program never comes back from it.
+- **`lterp(...,aave)` and `lterp(...,amean)`** gave a box beside the source grid the
+  value of its first column. It has no value now.
+- **`amaxlocx`, `amaxlocy`, `aminlocx`, `aminlocy`, `amax`, `amin`, and `scorr`** take a
+  field that lacks X or Y as `aave` does. `amaxlocy(ave(ts,x=1,x=36),g)` was 1.
+- **The frame.** An edge that crosses a corner of the frame has both ends outside, and
+  was left out, or colors went to the wrong place there. What lies on the frame, such as
+  arrows at the lowest level, was missing on ARM processors.
+- **Positions.** After a plot with exchanged axes, `q w2gr` and `q xy2gr` gave wrong
+  numbers. After `undefine`, `close`, a new `define`, or undo, and always after a time
+  series of a station, `q gr2w`, `q xy2gr`, and the like read memory that had been given
+  back. `q xy2gr` left heights of -999 and below as they were.
+- **Binary files.** `options sequential` with numbers of one or two bytes gave values from
+  places beside, from the second time on. So did headers and trailers that are no
+  multiple of four bytes with such numbers.
+- **Descriptors.** `vars 0` and a negative number; a member of an ensemble that begins in
+  front of the time axis; `toff` in front of `tdef`; a date without a month; a tab behind
+  the size of an axis; the seconds of BUFR times; a directory with the name of the
+  descriptor. A damaged index or station map is told instead of being read beyond its
+  end.
+- **NetCDF.** Files with more than 100 dimensions, or with names of dimensions longer than
+  128 letters, ended GrADS. An attribute of the type string was cut to one letter in the
+  title, and to nothing in the description of a variable. An axis whose values are all the
+  same counts the grid points.
+- **`query`.** A file number 0 or below was the first file. `q gxout` told numbers that
+  `set gxout` does not take, which `hist.gs` and `v2s` tried to set back. `q attr` of a
+  template of HDF5 files told the attributes of another file, and a missing one brought
+  fifteen lines of messages for each time. Scripts get the answer of `q vars`.
+  `q sdfwrite` told the chunk size of E for that of T.
+- **Scripts.** One that runs itself, a list for `exec` that does, a function that calls
+  itself without an end, and a script of `set imprun` that displays something ended GrADS.
+  Now there is a limit, with a message.
+- **`draw shp`** with a number that no shape has left the page cut off at the frame, so
+  that titles after it were missing. The outline of a polygon that its file leaves open
+  went astray where the map shows it twice.
+- **`set`.** `set time 00z02jan2000 nonsense` made T run backward, `set dfile 0` was
+  accepted, `set ylpos` told a wrong offset, and `set rgb ... tile` passed on whatever was
+  in memory. Numbers in dates that are too large ended GrADS.
+- `set xyrev on` with `d coll2gr(1)` ended GrADS. `DISABLE FWRITE` in capital letters was
+  an invalid keyword, and `outxwd` with a name over 255 letters wrote over memory.
+- The source compiles without NetCDF, HDF5, and the other libraries, and with HDF4.
+
 ## opengrads-hpc 1.0.18
 
 Commands, settings, functions, and scripts can be looked up at the prompt, and an

@@ -79,7 +79,7 @@ said,got=values('xdfopen each.ctl',[(1,1),(1,4),(2,1),(2,4)]); assert got==[110,
 # The first file is missing, or all of them
 shutil.copy(str(fixtures/'members_2.nc'),str(root/'late_2.nc'))
 (root/'late.ctl').write_text(template%'late_%ch.nc'); (root/'none.ctl').write_text(template%'none_%ch.nc')
-said,got=values('xdfopen late.ctl',[(1,1),(1,3),(1,4)]); assert got==[None,210,220],(got,said)
+said,got=values('xdfopen late.ctl',[(1,1),(1,3),(1,4)]); assert got==[None,210,220] and re.search(r'first file of the template is missing.*late_2\.nc',said),(got,said)
 said,left=run('xdfopen none.ctl','q file')
 assert 'None of the files of the template none_%ch.nc can be opened' in said and 'No Files Open' in left,(said,left)
 
