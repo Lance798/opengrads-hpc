@@ -12,6 +12,8 @@ wrong without a message:
   1.0.14 to 1.0.16, and refused by 1.0.17.
 - `sdfopen` and a file with a single level in Pa, or with evenly spaced ones: the
   levels were wrong, also in OpenGrADS.
+- Many files opened as one by `xdfopen` with `options template 365_day_calendar`: from
+  March of a leap year on, the values were those of the day before, in 1.0.9 to 1.0.17.
 
 The GrADS baseline remains `2.2.1.oga.1`.
 
@@ -41,6 +43,7 @@ The GrADS baseline remains `2.2.1.oga.1`.
 
 - Packed files that `open` or `xdfopen` take as one (`options template`), and
   descriptors that fix a dimension, as above.
+- Templates of `xdfopen` with a 365-day calendar, as above.
 - Levels with `sdfopen`: 50000 Pa, if it is the only one, was at 500.99 hPa, where
   nothing is; 1000, 900, and 800 hPa given in Pa were at -8900, -18900, and -28900.
   Levels without units could be upside down.
@@ -120,6 +123,10 @@ The GrADS baseline remains `2.2.1.oga.1`.
   NetCDF-4 file ended 1.0.17. The dimensions that the file does not have are now
   left out, by the other variables and the lengths, and the variable is the same along
   them.
+- **Templates of `xdfopen` with `365_day_calendar`.** Since 1.0.9 the days were counted
+  in the standard calendar to find out which file has which of them. From March of a
+  leap year on, each had the values of the day before, or none on the first of March.
+  `open` was not affected, nor was `sdfopen`.
 - **Levels in Pa with `sdfopen`,** in the original program too. A file with a single
   level, such as `plev = 50000`, had it at 500.99 hPa instead of 500, so that everything
   drawn from it was undefined; evenly spaced levels, such as 1000, 900, and 800 hPa, were

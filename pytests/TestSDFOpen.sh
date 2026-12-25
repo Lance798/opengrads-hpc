@@ -168,6 +168,19 @@ if grep -Fq 'not evenly spaced' <<< "$output"; then
   exit 1
 fi
 
+# Which file of a template has which day was counted in the standard calendar, so
+# that from March of a leap year on each day had the values of the one before.
+for month in 02 03; do
+  cp "$sdf_fixtures/calendar_noleap.nc" "$test_root/month_2000$month.nc"
+done
+printf '%s\n' 'dset ^month_%y4%m2.nc' 'options template 365_day_calendar' \
+  'tdef time 6 linear 26feb2000 1dy' > "$test_root/months.ctl"
+output="$(
+  printf 'xdfopen %s\nset gxout print\nset prnopts %%g 6 1\nset lon 0\nset lat 0\nset t 1 6\nd v\nquit\n' "$test_root/months.ctl" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '1 7 13 1 7 13 '
+
 # The number types that came with NetCDF-4, in the data, in the missing value,
 # and in "q attr"; a long list of whole numbers used to overrun its memory.
 commands="sdfopen $sdf_fixtures/netcdf4_types.nc

@@ -4326,6 +4326,8 @@ size_t sz;
      of time later opening and closing files unnecessarily. */
 
   if (pfi->tmplat) {
+    /* The dates of the files are those of the calendar in the descriptor */
+    if (mfcmn.cal365<0) mfcmn.cal365 = pfi->calendar;
     /* The fnums array is the size of the time axis multiplied by the size of the ensemble axis. 
        It contains the t index which generates the filename that contains the data for each timestep 
        If the ensemble has no data file for a given time, the fnums value will be -1 */
