@@ -34,6 +34,11 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | Largest value of byte data, where 255 means missing<br><small>NetCDF-4 with unsigned or 64-bit whole numbers.</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="Since this version">1.0.17+</span> |
 | The level of a file with a single one in Pa<br><small>Such as `plev = 50000`. All that was drawn from it was undefined. Evenly spaced levels were wrong, too.</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="Since this version">1.0.18+</span> |
 | Numbers of two bytes in a file with `options sequential`<br><small>201 to 206 at the second time. From there on, values came from the place beside.</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="Since this version">1.0.18+</span> |
+| A GRIB descriptor that got or lost a variable after `gribmap`<br><small>Temperature at 500 hPa, 266.4 K. From the second time on, values came from another level or variable.</small> | `set t 2`<br>`d ta` | 288.7 | **`open` says to run `gribmap` again** | <span class="since" title="Since this version">1.0.18+</span> |
+| The second member of an ensemble in files that `xdfopen` takes as one | `set e 2`<br>`d v` | missing | **1210** | <span class="since" title="Since this version">1.0.18+</span> |
+| Levels that a descriptor names for `xdfopen`<br><small>`zdef plev`, with 1000, 850, and 500 hPa in the file. They were upside down.</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="Since this version">1.0.18+</span> |
+| Numbers written with `set fwex`, for a region in degrees<br><small>5 by 6 grid points. The rest came from beside the grid.</small> | `set lon 101 120`<br>`d ts` | 230 numbers | **30 numbers** | <span class="since" title="Since this version">1.0.18+</span> |
+| Title of a NetCDF-4 file, if it is of the type string<br><small>So are the descriptions of the variables, which were empty.</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### Functions
 
@@ -76,6 +81,7 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | A function call inside of another<br><small>Only when the inner one has several arguments.</small> | `subwrd(sublin(result,2),8)` | “Unmatched parens” | **works** | <span class="since" title="Since this version">1.0.17+</span> |
 | Saving a picture after `swap`<br><small>Also after an animation.</small> | `'swap'`<br>`'printim plot.png'` | an empty page | **the picture on the screen** | <span class="since" title="Since this version">1.0.17+</span> |
 | Last line without a line end, or a tab before a command | `say 'last line'` | not run, garbled | **works** | <span class="since" title="Since this version">1.0.17+</span> |
+| Grid numbers of a place on the page, after a plot with exchanged axes<br><small>With `set xyrev on`, or time by height.</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="Since this version">1.0.18+</span> |
 
 ## Plots that were empty or wrong {#plots}
 
@@ -316,6 +322,8 @@ gxprint plot.pdf white
 </figure>
 </div>
 
+Lines and colors that cross a corner of the frame are drawn up to it. The original leaves out the piece at the corner, or puts the color in the wrong place. <span class="since" title="Since this version">1.0.18+</span>
+
 SVG and PDF files of filled plots are far smaller: `grfill` of 1440 × 721 boxes takes 2.2 MB as SVG instead of 209, and 0.4 MB as PDF instead of 4.5. <span class="since" title="Since this version">1.0.16+</span>
 
 ## Commands that end or hang OpenGrADS {#crashes}
@@ -329,6 +337,7 @@ In opengrads-hpc all of these give a result or a message.
 | A mistake in the first argument of `lterp` or `stnave`, behind another field | `d ts-lterp(tss,ps)` | the program ends | <span class="since" title="Since this version">1.0.18+</span> |
 | A script that runs itself, or a function in a script that calls itself without an end | `run loop.gs` | the program ends | <span class="since" title="Since this version">1.0.18+</span> |
 | An average with the increment 0 | `d ave(h,t=1,t=9,0)` | never comes back | <span class="since" title="Since this version">1.0.18+</span> |
+| A NetCDF file with more than 100 dimensions | `sdfopen many.nc` | the program ends | <span class="since" title="Since this version">1.0.18+</span> |
 | `aave`, `asum` and the like of a constant or of a zonal mean | `d aave(ave(ts,x=1,x=72),g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `asum(x,g)`, `aave(x,g)` and the like on a model grid in steps of metres | `d asum(th,g)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
 | `ave`, `sum`, `min`, `aave` and the like while the default file holds station data | `d ave(v,x=1,x=3)` | the program ends | <span class="since" title="Since this version">1.0.17+</span> |
@@ -352,6 +361,7 @@ Averages and station analysis are faster; short commands take about the same tim
 | Mean profile over the domain, compressed NetCDF-4 | over 10 min | **0.10 s** | <span class="since" title="Since this version">1.0.17+</span> |
 | The same profile, plain binary | 1.7 s | **0.05 s** | <span class="since" title="Since this version">1.0.10+</span> |
 | Station analysis `oacres`, 3,000 stations on 0.5° | 14 s | **0.04 s** | <span class="since" title="Since this version">1.0.17+</span> |
+| Opening a NetCDF file with 3,000 variables | 6.9 s | **0.32 s** | <span class="since" title="Since this version">1.0.18+</span> |
 | Height-time section of the domain mean, NetCDF-4 | 5.6 s | **0.80 s** | <span class="since" title="Since this version">1.0.14+</span> |
 | Time mean of a vertical section, NetCDF-4 | 3.3 s | **0.52 s** | <span class="since" title="Since this version">1.0.14+</span> |
 | Time mean of the whole volume, NetCDF-4 | 4.6 s | **2.0 s** | <span class="since" title="Since this version">1.0.14+</span> |
@@ -376,7 +386,7 @@ No built-in command, function, or option was removed.
 | --- | --- | --- |
 | `bpopen run.bp`<br>`dtype bp5` | Opens ADIOS2 BP5 output, with or without a descriptor file. Data compressed with Blosc works since 1.0.13. Since 1.0.17 it also reads a dataset whose model run has not ended. | <span class="since" title="Since this version">1.0.0+</span> |
 | `sdfopen` | Opens files without longitude or latitude, 365-day calendars, and model grids in metres. Since 1.0.17 it also opens files without values for levels or times, WRF output for example, and says when the times are uneven or a file is cut short. Since 1.0.18 also times written as dates (`yyyymmddhhmmss`), and steps of less than a minute or unknown units, where T counts the steps. | <span class="since" title="Since this version">1.0.9+</span> |
-| `d mass_mixing_ratio_of_rain` | Names of variables, of what `define` makes, and of ensemble members can have any length. The original cuts them after 15 letters, so that only the first of two that begin alike can be had. | <span class="since" title="Since this version">1.0.18+</span> |
+| `d mass_mixing_ratio_of_rain`<br>`d 2m_temperature` | Names of variables, of what `define` makes, and of ensemble members can have any length. The original cuts them after 15 letters, so that only the first of two that begin alike can be had. Variables whose names begin with a digit, or have a sign in them such as `T-surface`, can be used, too, the second as `t_surface`. | <span class="since" title="Since this version">1.0.18+</span> |
 | `dtype hdf5_grid` | Also reads files in the format of HDF5 1.10 and later. | <span class="since" title="Since this version">1.0.4+</span> |
 | `open ~/data/run.ctl` | `~` stands for the home directory. Since 1.0.17 paths may have 4,095 characters. | <span class="since" title="Since this version">1.0.12+</span> |
 
@@ -403,6 +413,8 @@ No built-in command, function, or option was removed.
 | `animate`<br>`animate 1 24` | Repeats the picture on the screen for every time, however many variables it shows, and keeps the levels the same. Since 1.0.18 `animate -mp4 clouds` makes a movie, `animate -gs movie` a script with a loop, and `undo` goes back to the picture before. | <span class="since" title="Since this version">1.0.17+</span> |
 | `set loopincr 3` | Draws every third time in an animation. | <span class="since" title="Since this version">1.0.16+</span> |
 | `gxprint plot.svg transparent` | Leaves out the background. Filled plots in SVG and PDF use far fewer shapes. | <span class="since" title="Since this version">1.0.16+</span> |
+| `gxprint plot.png x1600` | One size is enough, the other follows from the page. The original then writes 800 × 618 pixels. | <span class="since" title="Since this version">1.0.18+</span> |
+| `set clevs 5 x` | A setting or a `draw` with a mistake changes nothing. The original keeps what stands in front of the mistake, here 5 as the first level. | <span class="since" title="Since this version">1.0.18+</span> |
 | `set font 7` | Fonts 6 to 9 are files of your own, `font6.dat` to `font9.dat`. In the original such text, and all that follows it, is missing. So is text in font 4, which has no file; it is now drawn in font 0. | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### At the prompt
@@ -446,6 +458,6 @@ No built-in command, function, or option was removed.
 
 ## How this was compared {#method}
 
-OpenGrADS is the official Linux archive of 2.2.1.oga.1 for glibc 2.17, from SourceForge. opengrads-hpc is 1.0.17; the times are those of the 1.0.16 download, or of 1.0.17 where the label says so. Both ran on Ubuntu 24.04 on 23 and 24 December 2026. For the comparison of pixels, OpenGrADS was built from its source on the same machine, so that both use the same drawing library.
+OpenGrADS is the official Linux archive of 2.2.1.oga.1 for glibc 2.17, from SourceForge. opengrads-hpc is 1.0.17, or 1.0.18 where the label says so; the times are those of the 1.0.16 download, or of 1.0.17 and 1.0.18 where the label says so. Both ran on Ubuntu 24.04 from 23 to 25 December 2026. For the comparison of pixels, OpenGrADS was built from its source on the same machine, so that both use the same drawing library.
 
 Most labels come from running the same checks in every release since 1.0.8, the others from the [release notes](changelog.md). Plots with `ta`, `ts`, `ua`, `va`, or `hus` use the sample file of OpenGrADS, those with `q` a small generated file.

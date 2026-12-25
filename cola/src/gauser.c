@@ -204,6 +204,7 @@ struct gaundost {
   gadouble marksize;
   long cachesf;
   char *xlstr,*ylstr,*clstr,*xlabs,*ylabs;   /* copies */
+  gaint ixlabs,iylabs;                       /* how many labels these are */
   struct gacmn *all;                         /* everything, for an animation */
   /* Coordinate transforms */
   struct gaxform ga;
@@ -227,21 +228,30 @@ static void gacalfree (struct gacmn *pcm) {
 }
 
 
-/* Copy a string for an undo state; NULL stays NULL */
+/* How long n texts are that stand one behind the other, each with its end.  The
+   labels of set xlabs and set ylabs are kept in this way. */
 
-static char *gaundostr (char *str) {
+static size_t gaundolen (const char *str, gaint n) {
+size_t len=0;
+  for (; n>0; n--) len += strlen(str+len)+1;
+  return (len);
+}
+
+/* Copy n of them for an undo state; NULL stays NULL */
+
+static char *gaundostr (const char *str, gaint n) {
 char *copy;
 size_t len;
-  if (str==NULL) return (NULL);
-  len = strlen(str)+1;
+  if (str==NULL || n<1) return (NULL);
+  len = gaundolen(str,n);
   copy = (char *)galloc(len,"undostr");
   if (copy) memcpy(copy,str,len);
   return (copy);
 }
 
-static gaint gaundosteq (char *s1, char *s2) {
+static gaint gaundosteq (const char *s1, gaint n1, const char *s2, gaint n2) {
   if (s1==NULL || s2==NULL) return (s1==s2);
-  return (strcmp(s1,s2)==0);
+  return (n1==n2 && gaundolen(s1,n1)==gaundolen(s2,n2) && memcmp(s1,s2,gaundolen(s1,n1))==0);
 }
 
 static void gaundostfree (struct gaundost *st) {
@@ -368,9 +378,10 @@ gaint i,n;
   st->xlint = pcm->xlint; st->ylint = pcm->ylint;
   st->xlpos = pcm->xlpos; st->ylpos = pcm->ylpos; st->yllow = pcm->yllow;
   st->marksize = pcm->marksize; st->cachesf = pcm->cachesf;
-  st->xlstr = gaundostr(pcm->xlstr); st->ylstr = gaundostr(pcm->ylstr);
-  st->clstr = gaundostr(pcm->clstr);
-  st->xlabs = gaundostr(pcm->xlabs); st->ylabs = gaundostr(pcm->ylabs);
+  st->xlstr = gaundostr(pcm->xlstr,1); st->ylstr = gaundostr(pcm->ylstr,1);
+  st->clstr = gaundostr(pcm->clstr,1);
+  st->ixlabs = pcm->ixlabs; st->xlabs = gaundostr(pcm->xlabs,pcm->ixlabs);
+  st->iylabs = pcm->iylabs; st->ylabs = gaundostr(pcm->ylabs,pcm->iylabs);
   if ((pcm->xlstr && st->xlstr==NULL) || (pcm->ylstr && st->ylstr==NULL) ||
       (pcm->clstr && st->clstr==NULL) || (pcm->xlabs && st->xlabs==NULL) ||
       (pcm->ylabs && st->ylabs==NULL)) goto nomem;
@@ -392,9 +403,13 @@ nomem:
    drawing sets them. */
 
 #define UNDO1(f) if (pcm->f==a->f) pcm->f = b->f
-#define UNDOSTR(f) if (gaundosteq(pcm->f,a->f)) { \
+#define UNDOSTR(f) if (gaundosteq(pcm->f,1,a->f,1)) { \
     if (pcm->f) gree(pcm->f,"f197"); \
-    pcm->f = gaundostr(b->f); }
+    pcm->f = gaundostr(b->f,1); }
+#define UNDOLABELS(f,n) if (gaundosteq(pcm->f,pcm->n,a->f,a->n)) { \
+    if (pcm->f) gree(pcm->f,"f197"); \
+    pcm->f = gaundostr(b->f,b->n); \
+    pcm->n = b->n; }
 
 static void gaundorest (struct gacmn *pcm, struct gaundostep *step) {
 struct gaundost *b,*a;
@@ -504,7 +519,8 @@ unsigned int ccchanged;
     pcm->cachesf = b->cachesf;
     setcachesf(pcm->cachesf);
   }
-  UNDOSTR(xlstr); UNDOSTR(ylstr); UNDOSTR(clstr); UNDOSTR(xlabs); UNDOSTR(ylabs);
+  UNDOSTR(xlstr); UNDOSTR(ylstr); UNDOSTR(clstr);
+  UNDOLABELS(xlabs,ixlabs); UNDOLABELS(ylabs,iylabs);
 
   if (step->anim && a->all && b->all) {
     gaundoall(pcm,b->all,a->all);
@@ -1198,6 +1214,17 @@ char *name;
   }
 }
 
+/* The size after the letter x or y, which is a number above 0.  Returns 0, after a
+   message, if it is not. */
+
+static gaint pixels (const struct gaargs *a, gaint *size) {
+char *end=intprs(a->at+1,size);
+  if (end && *size>0 && (*end=='\0' || strchr(ARGEND,*end))) return (1);
+  gaprntf (0,"GXPRINT error:  Invalid %c option; ignored\n",*(a->at));
+  *size = -999;
+  return (0);
+}
+
 static gaint cmdgxprint (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
 static const char *formats[] = {"","EPS","PS","PDF","SVG","PNG","GIF","JPG"};
 static const char *errors[] = {NULL,"something went wrong during rendering of the output file","output error",
@@ -1229,18 +1256,8 @@ char *name,*back=NULL,*front=NULL,none[1]="";
       if (!argnext(a)) gaprnt (1,"GXPRINT warning: Missing edge width \n");
       else if (!argisdbl(a,&edge)) gaprnt (1,"GXPRINT warning: Invalid edge width \n");
     }
-    else if (*(a->at)=='x') {
-      if (intprs(a->at+1,&wide)==NULL) {
-        gaprnt (0,"GXPRINT error:  Invalid x option; ignored\n");
-        wide = -999;
-      }
-    }
-    else if (*(a->at)=='y') {
-      if (intprs(a->at+1,&high)==NULL) {
-        gaprnt (0,"GXPRINT error: Invalid y option; ignored\n");
-        high = -999;
-      }
-    }
+    else if (*(a->at)=='x') pixels (a,&wide);
+    else if (*(a->at)=='y') pixels (a,&high);
     else gaprnt (0,"GXPRINT error: Invalid option; ignored\n");
   }
 

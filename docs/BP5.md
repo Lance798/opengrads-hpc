@@ -115,7 +115,7 @@ Recognized coordinate names are:
 - Y: `coordinates/y`, `y`, `lat`, `latitude`
 - Z: `coordinates/z_mid`, `coordinates/z`, `z`, `lev`, `level`, `height`
 
-Missing coordinates become one-based index axes. A field has the name that follows its last slash, in lowercase and without signs that an expression can't have, and gets `_2`, `_3`, and so on where fields agree in it. Up to version 1.0.18 a name ended after 15 characters; what was written for that still finds its field.
+Missing coordinates become one-based index axes. A field has the name that follows its last slash, in lowercase and without signs that an expression can't have, and gets `_2`, `_3`, and so on where fields agree in it. Up to version 1.0.17 a name ended after 15 characters; what was written for that still finds its field.
 
 ### A descriptor-free open behaves like a descriptor
 

@@ -70,16 +70,23 @@ gaint n;
 }
 
 /* Numbers that may be left out, from the end.  Those that are there are put
-   where the pointers say, which end with NULL.  Returns 0 at one that is no
-   number; the ones before it count. */
+   where the pointers say, which end with NULL and are eight at most.  Returns 0
+   if one of them is no number, and then none is put anywhere. */
 
 static gaint moreints (struct gaargs *a, ...) {
 va_list to;
-gaint *v,ok=1;
+gaint *v,read[8],n=0,i,ok=1;
   va_start (to,a);
-  while (ok && (v=va_arg(to,gaint *))!=NULL && argnext(a)) ok = argisint(a,v);
+  while (n<8 && va_arg(to,gaint *)!=NULL && argnext(a) && (ok=argisint(a,read+n))) n++;
   va_end (to);
-  return (ok);
+  if (!ok) return (0);
+  va_start (to,a);
+  for (i=0; i<n; i++) {
+    v = va_arg(to,gaint *);
+    *v = read[i];
+  }
+  va_end (to);
+  return (1);
 }
 
 #define END ((gaint *)NULL)
@@ -342,8 +349,10 @@ static gaint setgrads (const struct setopt *opt, struct gaargs *a, struct gacmn 
 }
 
 static gaint setgrid (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-  if (!argnext(a) || !argoneof(a,opt->words,&(pcm->grflag))) return (WRONG);
+gaint kind;
+  if (!argnext(a) || !argoneof(a,opt->words,&kind)) return (WRONG);
   if (!moreints(a,&(pcm->grstyl),&(pcm->grcolr),&(pcm->grthck),END)) return (WRONG);
+  pcm->grflag = kind;
   if (pcm->grflag) {
     gaprntf (2,"grid is on, style %i color %i thickness %d\n",pcm->grstyl,pcm->grcolr,pcm->grthck);
   }
@@ -516,34 +525,30 @@ size_t len;
 
 static gaint setfill (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 static const gaint angles[] = {-90,-60,-45,-30,0,30,45,60,90};
-gaint kind,v,i,most;
+gaint kind,density=pcm->ptden,angle=pcm->ptang,i,most;
   if (!argnext(a) || !argoneof(a,opt->words,&kind)) return (WRONG);
+  if (kind>=2) {
+    most = (kind==2) ? 6 : 5;
+    if (!argint(a,&density) || (kind>2 && !argint(a,&angle))) return (WRONG);
+    if (density<1 || density>most) {
+      gaprntf (0,"Invalid ptrnden value:  must be integer 1 to %i\n",most);
+      return (1);
+    }
+    for (i=0; i<9 && angles[i]!=angle; i++);
+    if (kind>2 && i==9) {
+      gaprnt (0,"Invalid ptrnang value:  must be -90, -60, -45 -30\n");
+      gaprnt (0," 	                        0, 30. 45, 60, or 90\n");
+      return (1);
+    }
+  }
   pcm->ptflg = (kind!=-2);
-  if (kind<0) {
-    gaprntf (2,"SET FILL values: %s\n",kind==-1 ? "on" : "off");
-    return (0);
-  }
-  pcm->ptopt = kind;
-  if (kind<2) {
-    gaprntf (2,"SET FILL values: %s\n",kind==0 ? "open" : "solid");
-    return (0);
-  }
-  most = (kind==2) ? 6 : 5;
-  if (!argint(a,&v)) return (WRONG);
-  if (v<1 || v>most) gaprntf (0,"Invalid ptrnden value:  must be integer 1 to %i\n",most);
-  else pcm->ptden = v;
-  if (kind==2) {
-    gaprntf (2,"SET FILL values: dot %d\n",pcm->ptden);
-    return (0);
-  }
-  if (!argint(a,&v)) return (WRONG);
-  for (i=0; i<9 && angles[i]!=v; i++);
-  if (i==9) {
-    gaprnt (0,"Invalid ptrnang value:  must be -90, -60, -45 -30\n");
-    gaprnt (0," 	                        0, 30. 45, 60, or 90\n");
-  }
-  else pcm->ptang = v;
-  gaprntf (2,"SET FILL values: line %d %d\n",pcm->ptden,pcm->ptang);
+  if (kind>=0) pcm->ptopt = kind;
+  pcm->ptden = density;
+  pcm->ptang = angle;
+  if (kind<0) gaprntf (2,"SET FILL values: %s\n",kind==-1 ? "on" : "off");
+  else if (kind<2) gaprntf (2,"SET FILL values: %s\n",kind==0 ? "open" : "solid");
+  else if (kind==2) gaprntf (2,"SET FILL values: dot %d\n",pcm->ptden);
+  else gaprntf (2,"SET FILL values: line %d %d\n",pcm->ptden,pcm->ptang);
   return (0);
 }
 
@@ -693,12 +698,11 @@ gaint n;
 
 static gaint setaxis (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 gadouble lo,hi,step=0.0;
-gaint x=(opt->name[0]=='x'),ok=1;
+gaint x=(opt->name[0]=='x');
   if (!argdbl(a,&lo) || !argdbl(a,&hi)) return (WRONG);
-  if (argnext(a) && !argisdbl(a,&step)) { ok = 0; step = 0.0; }
+  if (argnext(a) && !argisdbl(a,&step)) return (WRONG);
   if (x) { pcm->axmin = lo; pcm->axmax = hi; pcm->axint = step; pcm->axflg = 1; }
   else { pcm->aymin = lo; pcm->aymax = hi; pcm->ayint = step; pcm->ayflg = 1; }
-  if (!ok) return (WRONG);
   gaprntf (2,"%s labels range %g %g incr %g \n",opt->name,lo,hi,step);
   return (0);
 }
@@ -1018,21 +1022,16 @@ gadouble size,value=-999.0;
 }
 
 static gaint setstrmopts (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-gadouble v;
-gaint type;
-  if (!argint(a,&(pcm->strmden))) return (WRONG);
-  if (argnext(a)) {
-    if (!argisdbl(a,&v)) return (WRONG);
-    if (v>0.001) pcm->strmarrd = v;
-    if (argnext(a)) {
-      if (!argisdbl(a,&v)) return (WRONG);
-      if (v>=0.0) pcm->strmarrsz = v;
-      if (argnext(a)) {
-        if (!argisint(a,&type)) return (WRONG);
-        if (type>0 && type<3) pcm->strmarrt = type;
-      }
-    }
-  }
+gadouble apart=0.0,size=-1.0;
+gaint density,type=0;
+  if (!argint(a,&density)) return (WRONG);
+  if (argnext(a) && !argisdbl(a,&apart)) return (WRONG);
+  if (argnext(a) && !argisdbl(a,&size)) return (WRONG);
+  if (argnext(a) && !argisint(a,&type)) return (WRONG);
+  pcm->strmden = density;
+  if (apart>0.001) pcm->strmarrd = apart;
+  if (size>=0.0) pcm->strmarrsz = size;
+  if (type>0 && type<3) pcm->strmarrt = type;
   gaprntf (2,"Streamline options set to: Density %i Spacing %g Size %g Type %i\n",
            pcm->strmden,pcm->strmarrd,pcm->strmarrsz,pcm->strmarrt);
   return (0);
@@ -1111,8 +1110,11 @@ char *fmt;
   if (!argnext(a)) return (WRONG);
   fmt = format(argsaid(a),ARGEND);
   if (fmt==NULL) return (WRONG);
+  if (!moreints(a,&(pcm->prlnum),&(pcm->prbnum),END)) {
+    gree (fmt,"settext");
+    return (WRONG);
+  }
   instead (&(pcm->prstr),fmt);
-  if (!moreints(a,&(pcm->prlnum),&(pcm->prbnum),END)) return (WRONG);
   if (argnext(a)) pcm->prudef = (*(a->at)=='u');
   return (0);
 }
@@ -1136,22 +1138,20 @@ gadouble v[4];
 /* A color that is not given is that of the same part of the button before */
 
 static gaint setbutton (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-gaint v,n;
-  for (n=0; n<9 && argnext(a); n++) {
-    if (!argisint(a,&v)) return (WRONG);
-    switch (n) {
-      case 0: pcm->btnfc = pcm->btnftc = v; break;
-      case 1: pcm->btnbc = pcm->btnbtc = v; break;
-      case 2: pcm->btnoc = pcm->btnoc2 = pcm->btnotc = pcm->btnotc2 = v; break;
-      case 3: pcm->btnoc2 = pcm->btnotc2 = v; break;
-      case 4: pcm->btnftc = v; break;
-      case 5: pcm->btnbtc = v; break;
-      case 6: pcm->btnotc = pcm->btnotc2 = v; break;
-      case 7: pcm->btnotc2 = v; break;
-      case 8: pcm->btnthk = v; break;
-    }
-  }
+gaint v[9],n,i;
+  for (n=0; n<9 && argnext(a); n++) if (!argisint(a,v+n)) return (WRONG);
   if (n==0) return (WRONG);
+  for (i=0; i<n; i++) switch (i) {
+    case 0: pcm->btnfc = pcm->btnftc = v[i]; break;
+    case 1: pcm->btnbc = pcm->btnbtc = v[i]; break;
+    case 2: pcm->btnoc = pcm->btnoc2 = pcm->btnotc = pcm->btnotc2 = v[i]; break;
+    case 3: pcm->btnoc2 = pcm->btnotc2 = v[i]; break;
+    case 4: pcm->btnftc = v[i]; break;
+    case 5: pcm->btnbtc = v[i]; break;
+    case 6: pcm->btnotc = pcm->btnotc2 = v[i]; break;
+    case 7: pcm->btnotc2 = v[i]; break;
+    case 8: pcm->btnthk = v[i]; break;
+  }
   gaprntf (2,"SET BUTTON values:  Fc, Bc, Oc, Oc2 = %i %i %i %i ",pcm->btnfc,pcm->btnbc,pcm->btnoc,pcm->btnoc2);
   gaprntf (2,"Thick = %i\n",pcm->btnthk);
   return (0);
@@ -1166,14 +1166,15 @@ gaint v[15],n;
 }
 
 static gaint setdialog (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-gaint *to[5],n;
+gaint *to[5],v[5],n,i;
   to[0] = &(pcm->dlgpc);
   to[1] = &(pcm->dlgfc);
   to[2] = &(pcm->dlgbc);
   to[3] = &(pcm->dlgoc);
   to[4] = &(pcm->dlgth);
-  for (n=0; n<5 && argnext(a); n++) if (!argisint(a,to[n])) return (WRONG);
+  for (n=0; n<5 && argnext(a); n++) if (!argisint(a,v+n)) return (WRONG);
   if (n==0) return (WRONG);
+  for (i=0; i<n; i++) *(to[i]) = v[i];
   if (n==5) {
     if (!argnext(a)) pcm->dlgnu = 0;
     else if (argis(a,"n") || argis(a,"numeric")) pcm->dlgnu = 1;
@@ -1212,7 +1213,7 @@ static gaint setfwex (const struct setopt *opt, struct gaargs *a, struct gacmn *
 }
 
 static gaint setfwrite (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-gaint order=pcm->fwenflg,form=pcm->fwsqflg,append=pcm->fwappend,exact;
+gaint order=pcm->fwenflg,form=pcm->fwsqflg,append=pcm->fwappend,exact=pcm->fwexflg;
 char *name;
   if (pcm->ffile) {
     gaprnt (0,"SET FWrite Error:  fwrite file is open\n");
@@ -1220,7 +1221,7 @@ char *name;
     return (0);
   }
   if (!argnext(a)) return (WRONG);
-  while (argoneof(a,"-le -be",&order) || argoneof(a,"-st -sq",&form) || argoneof(a,"-cl -ap",&append) || argoneof(a,"-ex",&exact)) {
+  while (argoneof(a,"-le -be",&order) || argoneof(a,"-st -sq",&form) || argoneof(a,"-cl -ap",&append) || argoneof(a,"-ex=1",&exact)) {
     if (!argnext(a)) return (WRONG);
   }
   name = argword(a);
@@ -1228,6 +1229,7 @@ char *name;
   pcm->fwenflg = order;
   pcm->fwsqflg = form;
   pcm->fwappend = append;
+  pcm->fwexflg = exact;
   instead (&(pcm->fwname),name);
   gaprntf (2,"FWrite file name = %s\n",name);
   gaprntf (2,"FWwrite byte order is %s; format is %s\n",order ? "big_endian" : "little_endian",form==1 ? "sequential" : "stream");
@@ -1405,8 +1407,10 @@ struct dbfld *field,**last;
 
 #if HAVENETCDF4 == 1
 static gaint setchunksize (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
-  if (!argint(a,&(pcm->xchunk))) return (WRONG);
-  return (moreints(a,&(pcm->ychunk),&(pcm->zchunk),&(pcm->tchunk),&(pcm->echunk),END) ? 0 : WRONG);
+gaint first;
+  if (!argint(a,&first) || !moreints(a,&(pcm->ychunk),&(pcm->zchunk),&(pcm->tchunk),&(pcm->echunk),END)) return (WRONG);
+  pcm->xchunk = first;
+  return (0);
 }
 #endif
 
@@ -1683,6 +1687,8 @@ gadouble v1,v2;
     v1 = floor(pfi->ab2gr[dim](pfi->abvals[dim],v1)+0.5);
     v1 = v2 = pfi->gr2ab[dim](pfi->grvals[dim],v1);
   }
+  if (dim==0) pcm->xexflg = 0;     /* the limits for set fwrite -ex are grid numbers */
+  if (dim==1) pcm->yexflg = 0;
   pcm->dmin[dim] = v1;
   pcm->dmax[dim] = v2;
   pcm->vdim[dim] = n-1;
@@ -1883,6 +1889,14 @@ static const struct setopt options[] = {
   {"zlog",       setword,        INT(zlog),         "off on"},
   {NULL,         NULL,           0,                 NULL}
 };
+
+/* Is there an option with this name?  Not all of them have help. */
+
+gaint gaisoption (const char *name) {
+const struct setopt *opt;
+  for (opt=options; opt->name; opt++) if (!strcmp(opt->name,name)) return (1);
+  return (0);
+}
 
 /* Handle set command */
 

@@ -542,7 +542,8 @@ struct gagrid {
   char *exprsn;                /* If grid is a 'final' result, this
                                   will point to a character string that
                                   contains the original expression.    */
-  gaint alocf;                  /* Scaling info allocated for us only  */
+  gaint alocf;                  /* Whose scaling is allocated for us only: 1 that of
+                                   the I dimension, 2 that of J, 3 both */
   gadouble (*igrab) (gadouble *, gadouble);
   gadouble (*jgrab) (gadouble *, gadouble);
                                 /* Addresses of routines to perform
@@ -686,7 +687,7 @@ struct gastn {
 struct gavar {
   const char *varnm;           /* Variable description. The texts here are from gakeep */
   const char *abbrv;           /* Variable abbreviation: its name in GrADS */
-  const char *was;             /* its name up to version 1.0.18, if that was another one, or NULL */
+  const char *was;             /* its name up to version 1.0.17, if that was another one, or NULL */
   const char *longnm;          /* netcdf/hdf var name if different     */
   gadouble units[48];          /* Units indicator.                     
 				  Vals 0-7 are for variable codes:
@@ -913,6 +914,7 @@ gaint gaqdef (char *, struct gacmn *, gaint);
 gaint gaqury (char *, char *, struct gacmn *);
 gaint gahelp (char *, struct gacmn *);
 gaint gaset (char *, char *, struct gacmn *);
+gaint gaisoption (const char *);
 #if USESHP==1
 SHPHandle gaopshp (char *);
 DBFHandle gaopdbf (char *);

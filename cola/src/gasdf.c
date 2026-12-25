@@ -643,7 +643,10 @@ gaint i,is;
 
   if (s->xdf->axis[axis].given) {
     s->coord[axis] = findvar(pfi,s->xdf->axis[axis].name);
-    if (s->coord[axis]) return (0);
+    if (s->coord[axis]) {
+      if (axis==ZINDEX) isz (pfi,s->coord[axis],&(s->tohpa));     /* a pressure? */
+      return (0);
+    }
     gaprntf (0,"gadsdf: Can't find variable %s for %s coordinate.\n",s->xdf->axis[axis].name,said[axis]);
     return (1);
   }
@@ -671,6 +674,7 @@ const char *name=s->xdf->axis[axis].name;             /* there is none for a fil
   s->dimid[axis] = bare ? bare->id : -1;
   if (bare || !s->xdf->axis[axis].given || name==NULL) return (0);
   gaprntf (0,"gadsdf: %s dimension %s is not an SDF dimension.\n",said[axis],name);
+  if (axis>ZINDEX) gaprnt (0,"  Files without this dimension have %nodim% in place of its name.\n");
   return (1);
 }
 
@@ -1206,7 +1210,7 @@ static const char *attnum (const char *pos, gaint *val) {
 
 /* The members.  Attributes that GrADS writes have their names, how many times
    each of them has, and which is the first of these.  A file without the dimension
-   has one member. */
+   has one member.  If the descriptor has all of it, the file needs no variable. */
 
 static gaint sdfmembers (struct sdf *s) {
 struct gafile *pfi=s->pfi;
@@ -1215,7 +1219,10 @@ struct gaens *ens;
 gaint i,haslengths,hasfirst;
 size_t len;
 
-  if (findvalues(s,EINDEX)) return (1);
+  if (s->xdf->axis[EINDEX].known) {
+    if (s->xdf->axis[EINDEX].name) s->coord[EINDEX] = findvar(pfi,s->xdf->axis[EINDEX].name);
+  }
+  else if (findvalues(s,EINDEX)) return (1);
   if (s->coord[EINDEX] && !s->xdf->axis[EINDEX].known) {
     if (axislength(s,EINDEX)) return (1);
     if (pfi->ens1) gree(pfi->ens1,"ens4");             /* that of a template so far */

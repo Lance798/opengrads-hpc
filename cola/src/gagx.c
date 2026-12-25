@@ -5026,13 +5026,28 @@ gaint write_kml(struct gacmn *pcm, gadouble *tpts) {
 }
 
 
+/* For set fwrite -ex: a grid goes to the next grid points around the limits, and
+   this tells how many of X or Y come before the first one that set x or set y
+   asked for, and how many it asked for.  All of them stay if these limits are not
+   within the grid, as they may have been set for another one. */
+
+static void exactly (const struct gacmn *pcm, const struct gagrid *pgr, gaint dim, gaint *before, gaint *count) {
+gaint first,last;
+  if (dim==0 && pcm->xexflg) { first = pcm->x1ex; last = pcm->x2ex; }
+  else if (dim==1 && pcm->yexflg) { first = pcm->y1ex; last = pcm->y2ex; }
+  else return;
+  if (first<pgr->dimmin[dim] || last>pgr->dimmax[dim] || last<first) return;
+  *before = first-pgr->dimmin[dim];
+  *count = 1+last-first;
+}
+
 /* Write grid to a file.  */
 
 void gafwrt (struct gacmn *pcm) {
 struct gagrid *pgr;
 struct stat s;
-gaint size, exsz, rdw, ret, diff, fexists;
-gaint i, row, goff, xoff, yoff, xsiz, ysiz, incr;
+gaint size, exsz, rdw, fexists;
+gaint i, row, xoff, yoff, xsiz, ysiz;
 size_t write,written,sz;
 char fmode[3],*gru; 
 gafloat *fval,*fval0;
@@ -5112,87 +5127,31 @@ gadouble *gr;
 
 
   /* swap if needed.  assumes 4 byte values */  
-  rdw = size*4; 
-  if (BYTEORDER != pcm->fwenflg) { 
-    gabswp(fval,size);
-    gabswp(&rdw,1);
-  }
+  if (BYTEORDER != pcm->fwenflg) gabswp(fval,size);
 
-  /* Handle -ex flag -- try to use exact grid coords */
+  /* What is written: all, or the part that is exactly what was asked for */
+  xoff = yoff = 0;
+  xsiz = pgr->isiz;
+  ysiz = pgr->jsiz;
+  if (pcm->fwexflg && pgr->idim<2 && pgr->jdim<2) {
+    exactly (pcm,pgr,pgr->idim,&xoff,&xsiz);
+    exactly (pcm,pgr,pgr->jdim,&yoff,&ysiz);
+  }
+  exsz = xsiz*ysiz;
+  rdw = exsz*4;
+  if (BYTEORDER != pcm->fwenflg) gabswp(&rdw,1);
+  if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
   written = 0;
-  exsz = size;
-  diff = 0;
- /* only X or Y can vary  for new fwrite code */
-  if (pcm->fwexflg && pgr->idim<2 && pgr->jdim<2) {  
-    if (pcm->xexflg) {
-      if (pcm->x1ex != pgr->dimmin[0]) diff=1;
-      if (pcm->x2ex != pgr->dimmax[0]) diff=1;
-    }
-    if (pcm->yexflg) {
-      if (pcm->y1ex != pgr->dimmin[1]) diff=1;
-      if (pcm->y2ex != pgr->dimmax[1]) diff=1;
-    }
-  }
-
-  if (diff) {
-    if (pgr->idim==0) {     /* x is varying */
-      if (pcm->xexflg) {
-        xoff = pcm->x1ex - pgr->dimmin[0];  
-        xsiz = 1 + pcm->x2ex - pcm->x1ex;
-      } else {
-        xoff = 0;
-        xsiz = pgr->isiz; 
-      }
-      if (pgr->jdim==1 && pcm->yexflg) {  /* both x and y vary */
-        yoff = pcm->y1ex - pgr->dimmin[1];  
-        ysiz = 1 + pcm->y2ex - pcm->y1ex;
-      } else {
-        yoff = 0;
-        ysiz = pgr->jsiz; 
-      }
-    }
-    incr = pgr->isiz;
-    if (pgr->idim==1) {   /* x is fixed; y is varying */
-      if (pcm->yexflg) {
-        yoff = pcm->y1ex - pgr->dimmin[1];  
-        ysiz = 1 + pcm->y2ex - pcm->y1ex;
-      } else {
-        yoff = 0;
-        ysiz = pgr->isiz; 
-      }
-      xoff = 0; xsiz = 1;
-      incr = 1;
-    }
-    exsz = xsiz * ysiz;
-    rdw = exsz*4; 
-    /* Swap the record header if necessary. fix by LIS @ NASA, 3/8/2004 ***/
-    if (BYTEORDER != pcm->fwenflg) gabswp(&rdw,1);
-    if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
-    if (pgr->idim==1) {
-      goff = yoff;
-    } else {
-      goff = xoff + yoff*pgr->isiz;
-    }
-    for (row=0; row<ysiz; row++) {
-      write = fwrite (fval+goff, sizeof(gafloat), xsiz, pcm->ffile);
-      ret = ferror(pcm->ffile);
-      if (ret || (write != xsiz)) {
-        gaprntf (0,"Error writing data for fwrite: %s\n", strerror(errno));
-      }
-      written = written + write;
-      goff = goff + incr;
-    }
-    if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
-  } 
-  else {
-    if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
-    written = fwrite (fval, sizeof(gafloat), size, pcm->ffile);
-    ret = ferror(pcm->ffile);
-    if (ret || (written != size)) {
+  if (xsiz==pgr->isiz) { xsiz = exsz; ysiz = 1; }          /* in one piece */
+  for (row=0; row<ysiz; row++) {
+    write = fwrite (fval+xoff+(size_t)(yoff+row)*pgr->isiz, sizeof(gafloat), xsiz, pcm->ffile);
+    written = written + write;
+    if (ferror(pcm->ffile) || write!=xsiz) {
       gaprntf (0,"Error writing data for fwrite: %s\n", strerror(errno));
+      break;
     }
-    if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
   }
+  if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
 
   if (pcm->ffile != stdout) {
     if (pcm->fwname) {

@@ -259,7 +259,7 @@ gaint ok;
   dlg.oc = pcm->dlgoc;
   dlg.th = pcm->dlgth;
   dlg.nu = pcm->dlgnu;
-  dlg.ch = argtext(a,"",0);
+  dlg.ch = argtext(a,"\n",0);
   if (dlg.ch==NULL) return (1);
   dlg.len = strlen(dlg.ch);
   answer = dsubs->gxdlg(&dlg);

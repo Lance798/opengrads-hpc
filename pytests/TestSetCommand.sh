@@ -56,19 +56,31 @@ cases=[
     ('set mpvals 1 2 3 4','set mpvals 5 6 x','q dims'),
     ('set fwrite -be -sq first.dat','set fwrite -le -st','q fwrite'),
     ('set fwrite -ap first.dat','set fwrite -cl','q fwrite'),
+    # each of these prints what holds for all that it is not given
+    ('set grid on 3 5 2','set grid off 7 8 x','set grid on'),
+    ('set button 1 2 3 4 5 6 7 8 9','set button 9 9 9 x','set button 1'),
+    ('set dialog 1 2 3 4 5','set dialog 6 7 x','set dialog 1'),
+    ('set strmden 3 0.5 0.1 2','set strmden 7 0.9 0.2 x','set strmden 3'),
+    ('set strmden 3 0.5 0.1 2','set strmden 7 0.9 x','set strmden 3'),
+    ('set gxout print ; set prnopts %.2f 3 2','set prnopts %.1f 5 x','d q'),
+    ('set gxout print ; set prnopts %.2f 3 2','set prnopts %.1f x','d q'),
+    ('set lat 10 ; set xaxis 0 10 2','set xaxis 5 50 x','d q ; q commands'),
+    ('set fill line 3 45','set fill line 4 44','set fill line 3 45'),
 ]
+if re.search(r'^#define HAVENETCDF4 1$',Path(build,'src/config.h').read_text(),re.M):
+    cases.append(('set chunksize 5 4 2 1','set chunksize 7 8 x','q sdfwrite'))
 for before,wrong,asked in cases:
     before=before.split(' ; '); asked=asked.split(' ; ')
     plain=run(*before,*asked); after=run(*before,wrong,*asked)
     said=after[len(before)]
-    if not wrong.startswith('set undef'):
+    if not wrong.startswith(('set undef','set fill')):
         assert re.search('error',said,re.I),(wrong,said)
         name=wrong.split()[1].upper()
         assert 'dfile' in wrong or 'for %s option'%name in said,(wrong,said)
     assert plain==after[:len(before)]+after[len(before)+1:],(wrong,plain,after)
 
-# Values that may be left out: those in front of a mistake count, as ever
-out=run('set grid on 3 5 x','set grid on','set line 4 x 7','set xlpos 0.2 t','set ylpos 0.3 right','set ylpos -0.1')
+# A thickness and the like that is wrong is left out, and what was in front of it counts, as ever: this is told
+out=run('set grid on 3 5','set grid on','set line 4 x 7','set xlpos 0.2 t','set ylpos 0.3 right','set ylpos -0.1')
 assert 'style 3 color 5' in out[1],out
 assert 'color = 4  style = 1  thickness = 3' in out[2] and 'Invalid linestyle' in out[2],out
 assert 'Offset = 0.2  Side = Top' in out[3] and 'Offset = 0.3  Side = Right' in out[4] and 'Offset = -0.1  Side = Right' in out[5],out
@@ -79,6 +91,20 @@ out=run('set time 99999999999','set time 10:99999999999z1jan2000','set time 1jan
 assert all('too large' in o for o in out[:3]),out
 assert 'Time values set: 2005:1:1:0 2007:2:6:0' in out[5],out
 assert '06Z01JAN2000' in out[-1],out
+
+# The exact fwrite leaves out the grid points around limits that lie in between, if these are grid numbers.
+# With set lon, the limits from opening the file were taken, and what lay beside the grid in memory was written
+def written(limits,*commands):
+    run(*limits,'set gxout fwrite',*(commands+('d q','disable fwrite')))
+    return struct.unpack('<%df'%((root/'f.dat').stat().st_size//4),(root/'f.dat').read_bytes())
+part=('set x 2.4 4.6','set y 2 4'); lonlat=('set lon 101.4 103.6','set lat 11 13')
+exact=tuple(10*y+x for y in (1,2,3) for x in (1,2,3))
+assert written(part,'set fwrite f.dat')==tuple(10*y+x for y in (1,2,3) for x in (1,2,3,4))
+for commands in (('set fwex','set fwrite f.dat'),('set fwrite -ex f.dat',)):
+    assert written(part,*commands)==exact,commands
+    assert written(lonlat,*commands)==written(lonlat,'set fwrite f.dat'),commands
+    assert written(('set x 3','set y 1.5 3.5'),*commands)==(2,12,22),commands
+    assert written(('set y 3','set x 1.5 3.5'),*commands)==(20,21,22),commands
 
 # Letters stay as they are typed in the names of files and in texts
 (root/'Say.gs').write_text("say 'a script with a capital'\n")
@@ -92,6 +118,7 @@ assert '%gKm' in out[4],out
 options=re.findall(r'^  \{"(\w+)", +set\w+,',Path(repo,'cola/src/gaset.c').read_text(),re.M)
 assert len(options)>120 and options==sorted(options),options
 out=run(*('help set '+o for o in options))
+assert 'Did you mean' not in run('set fill line 9')[0] and 'Did you mean: fill' not in run('set fil 9')[0]
 without=[o for o,text in zip(options,out) if not re.search(r'^\s*(Usage: +)?set (digsiz\b|%s\b)'%o,text,re.M)]
 assert without==['fill','fwex','writegds'],(without,out)
 table=Path(repo,'cola/src/gahelp.c').read_text()

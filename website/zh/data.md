@@ -8,7 +8,7 @@
 | 其他 NetCDF 或 HDF5 | `open file.ctl`，要自己寫一個 ctl 檔 |
 | 一般二進位檔 | `open file.ctl` |
 | ADIOS2 BP5 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.0+</span> | `bpopen run.bp`，或 `open file.ctl` |
-| GRIB1 | `open file.ctl`，另外要有 `gribmap` 產生的索引檔 |
+| GRIB1 | `open file.ctl`，另外要有 `gribmap` 產生的索引檔。每次改了 ctl 檔都要重跑一次 |
 | 測站資料 | `open file.ctl`，見[測站資料](stations.md) |
 | OPeNDAP | `sdfopen http://...` |
 
@@ -35,6 +35,10 @@ File 1 : Made-up cumulus clouds for the documentation of opengrads-hpc
      rho  40  z  air density
      p  40  z  pressure
 ```
+
+變數名稱不限長度，也可以用數字開頭，例如 `2m_temperature` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。大小寫都可以。名稱裡有運算符號時會換成底線：`T-surface` 要寫成 `t_surface`。
+
+`sdfopen` 在檔案裡找不到的座標會改用編號，並顯示訊息，例如 `X counts grid points`、`T counts its steps`。這時座標軸是格點編號，不是度數或日期。時間間隔不到一分鐘、或時間單位 GrADS 看不懂時也一樣 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，用 `set t 5` 選時間就好。要有正確的座標，就寫一個 ctl 檔。
 
 ## 寫 ctl 檔 {#write-a-descriptor}
 
@@ -115,6 +119,15 @@ tdef 72 linear 00z01jul2024 1hr
 dset ^run.%y4%m2%d2.nc
 options template
 tdef time 72 linear 00z01jul2024 1hr
+```
+
+檔案裡有系集時，所有成員都會開啟；第一個檔案不在也沒關係 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。每個成員各有檔案時，檔名裡用 `%e`，再列出成員 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>：
+
+```text title="members.xdf"
+dset ^%e.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+edef %nodim% 3 names c00 p01 p02
 ```
 
 ## 模式網格 {#model-grids}

@@ -76,6 +76,22 @@ for member,first,second in (('low',1,2),('High',2,1)):
     shutil.copy(str(fixtures/('members_%d.nc'%second)),str(root/('of_%s_2.nc'%member)))
 (root/'each.ctl').write_text(template%'of_%e_%ch.nc'+'edef ens 2 names low High\n')
 said,got=values('xdfopen each.ctl',[(1,1),(1,4),(2,1),(2,4)]); assert got==[110,220,210,120],(got,said)
+# The descriptor has the members, and the file no variable for them; or each member has files of its own
+for name,dset,edef in (('bare','members_bare.nc','edef ens 2 names low High'),('sized_bare','members_bare.nc','edef ens 2'),
+                       ('own','member_%e.nc\noptions template','edef %nodim% 2 names low High\ntdef time 2 linear 1jan2020 1dy')):
+    (root/(name+'.ctl')).write_text('dset ^'+dset+'\n'+edef+'\n')
+    said,got=values('xdfopen %s.ctl'%name,[(1,1),(1,2),(2,1),(2,2)])
+    assert got==([310,320,1310,1320] if name=='own' else [110,120,1110,1120]),(name,got,said)
+(root/'lacks.ctl').write_text('dset ^member_low.nc\nedef ens 2 names low High\n')
+said=run('xdfopen lacks.ctl')[0]
+assert 'Ensemble dimension ens is not an SDF dimension' in said and 'have %nodim% in place of its name' in said,said
+# Levels that the descriptor names are like those that sdfopen finds: in hPa, and from the ground up
+(root/'levels.ctl').write_text('dset ^levels_pa.nc\nzdef plev\n')
+found=[]
+for opened in ('sdfopen levels_pa.nc','xdfopen levels.ctl'):
+    out=run(opened,'set z 1 3','q dims','set gxout print','set prnopts %g 3 1','set x 1','set y 1','d v')
+    found.append((re.search(r'Lev = .*',out[2]).group(0),out[-1]))
+assert found[0]==found[1] and found[0][0].startswith('Lev = 1000 to 800 ') and '101 201 301' in found[0][1],found
 # The first file is missing, or all of them
 shutil.copy(str(fixtures/'members_2.nc'),str(root/'late_2.nc'))
 (root/'late.ctl').write_text(template%'late_%ch.nc'); (root/'none.ctl').write_text(template%'none_%ch.nc')

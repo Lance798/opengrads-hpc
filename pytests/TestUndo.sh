@@ -409,7 +409,36 @@ printim $test_root/mask.png
 quit
 GRADS_COMMANDS
 
-for image in rewound direct unclear unscript unmask mask; do
+# The labels of an axis are several texts, and all of them come back, for the
+# next plot as well. Only the first one did.
+run_grads "$hardcopy" > "$test_root/relabel.log" <<GRADS_COMMANDS
+set undo 5
+open $model_ctl
+set lat 0
+set grads off
+set xlabs Jan | Feb | March | April | May
+set ylabs low | middle | high
+d ts
+c
+undo
+d ts
+printim $test_root/relabel.png
+quit
+GRADS_COMMANDS
+
+run_grads "$hardcopy" > "$test_root/label.log" <<GRADS_COMMANDS
+open $model_ctl
+set lat 0
+set grads off
+set xlabs Jan | Feb | March | April | May
+set ylabs low | middle | high
+d ts
+d ts
+printim $test_root/label.png
+quit
+GRADS_COMMANDS
+
+for image in rewound direct unclear unscript unmask mask relabel label; do
   if [[ ! -s "$test_root/$image.png" ]]; then
     printf 'Undo test could not render %s.png\n' "$image" >&2
     cat "$test_root/$image.log" >&2
@@ -417,7 +446,7 @@ for image in rewound direct unclear unscript unmask mask; do
   fi
 done
 
-for pair in rewound:direct unclear:direct unscript:direct unmask:mask; do
+for pair in rewound:direct unclear:direct unscript:direct unmask:mask relabel:label; do
   image="${pair%%:*}"
   want="${pair#*:}"
   if ! cmp -s "$test_root/$image.png" "$test_root/$want.png"; then

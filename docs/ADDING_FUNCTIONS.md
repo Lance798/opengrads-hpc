@@ -40,7 +40,8 @@ Keep the core invariants from [ARCHITECTURE.md](ARCHITECTURE.md): values are
   Follow the existing generated-file workflow. Check both the Linux and
   macOS release builds, including optional-feature-disabled configurations.
 - **New regression scripts:** add them to both `release/build-release.sh`
-  and `release/build-release-macos.sh`, with any required feature guards.
+  and `release/build-release-macos.sh`, with any required feature guards,
+  and to `pytests/memory-checks.sh`, unless they take long or watch the clock.
   Generated fixtures and output should respect `TMPDIR`. Set it to a
   directory under the repository's `tmp/` during local development.
 

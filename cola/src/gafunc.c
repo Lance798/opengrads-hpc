@@ -5899,8 +5899,10 @@ erret:
   return (rc);
 }
 
-/* The grid in which tloop and eloop collect: the first result, which has one
-   dimension or none, and as its last one time or ensemble members. */
+/* The grid in which tloop and eloop collect: like the first result, which has one
+   dimension or none, and with time or ensemble members as its last one.  If the
+   scaling belongs to the first result, as that of s2g1d does, it goes over to
+   this one, which stays. */
 
 static struct gagrid *loop_result (struct gagrid *pgr, struct gafile *pfi, gaint dim, gaint first, gaint last) {
 struct gagrid *res;
@@ -5908,6 +5910,8 @@ gaint i;
 
   res = gaglike(pgr);
   if (res==NULL) return (NULL);
+  res->alocf = pgr->alocf;
+  pgr->alocf = 0;
   res->pfile = NULL;
   res->pvar = NULL;
   res->exprsn = NULL;
@@ -6785,7 +6789,7 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   }
 
   /* Its scaling, which belongs to it */
-  pgr->alocf = 1;
+  pgr->alocf = 3;
   pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*(scnt+5),"col2griv");
   pgr->jvals = (gadouble *)galloc(sizeof(gadouble)*(lcnt+5),"col2grjv");
   if (pgr->ivals==NULL || pgr->jvals==NULL) {

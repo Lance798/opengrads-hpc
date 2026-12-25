@@ -34,6 +34,11 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 位元組資料的最大值，255 代表缺值<br><small>NetCDF-4 的無號整數與 64 位元整數。</small> | `sdfopen cloud.nc`<br>`d cloud` | 255 | **49** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 只有一層、單位是 Pa 的檔案，那一層的高度<br><small>例如 `plev = 50000`，畫出來全是缺值。各層間隔相等時也會錯。</small> | `sdfopen t500.nc`<br>`q dims` | 500.99 | **500** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 用 `options sequential` 讀兩個位元組的整數<br><small>第二個時間應該是 201 到 206。從第二個時間起，讀到的都是旁邊的值。</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 跑過 `gribmap` 之後，GRIB 的 ctl 檔又增減了變數<br><small>500 hPa 的溫度應該是 266.4 K。從第二個時間起，讀到的是別層或別的變數。</small> | `set t 2`<br>`d ta` | 288.7 | **`open` 會提醒重跑 `gribmap`** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 用 `xdfopen` 把多個檔案當成一個時，系集的第二個成員 | `set e 2`<br>`d v` | 缺值 | **1210** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| `xdfopen` 的描述檔指定了高度變數<br><small>`zdef plev`，檔案裡是 1000、850、500 hPa。原版上下顛倒。</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 用度數設範圍後，以 `set fwex` 寫出的數字<br><small>範圍有 5 × 6 個格點，多出來的是網格以外的記憶體內容。</small> | `set lon 101 120`<br>`d ts` | 230 個 | **30 個** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| NetCDF-4 檔的標題，類型是字串時<br><small>變數說明也一樣，原版是空的。</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 函數
 
@@ -76,6 +81,7 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 函數裡面再呼叫函數<br><small>裡面那個有兩個以上的引數時。</small> | `subwrd(sublin(result,2),8)` | 「Unmatched parens」錯誤 | **正常** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 在 `swap` 之後存圖<br><small>動畫播完之後也是。</small> | `'swap'`<br>`'printim plot.png'` | 空白頁 | **畫面上的圖** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 最後一行沒有換行，或指令前有 tab | `say 'last line'` | 不執行、內容錯亂 | **正常** | <span class="since" title="從這一版開始">1.0.17+</span> |
+| 畫了座標軸對調的圖之後，查頁面上某一點的格點編號<br><small>用了 `set xyrev on`，或畫時間對高度的圖。</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ## 畫不出來或畫錯的圖 {#plots}
 
@@ -316,6 +322,8 @@ gxprint plot.pdf white
 </figure>
 </div>
 
+線條和顏色跨過圖框的角落時，會一直畫到框邊。原版會漏掉角落那一小段，或把顏色塗錯地方。<span class="since" title="從這一版開始">1.0.18+</span>
+
 填色圖的 SVG 和 PDF 檔小很多：`grfill` 1440 × 721 格的 SVG 從 209 MB 變成 2.2 MB，PDF 從 4.5 MB 變成 0.4 MB。 <span class="since" title="從這一版開始">1.0.16+</span>
 
 ## 會讓 OpenGrADS 當掉的指令 {#crashes}
@@ -329,6 +337,7 @@ gxprint plot.pdf white
 | `lterp`、`stnave` 的引數打錯，而且前面還有別的場 | `d ts-lterp(tss,ps)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 腳本執行自己，或腳本裡的函數不停呼叫自己 | `run loop.gs` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 間隔是 0 的平均 | `d ave(h,t=1,t=9,0)` | 一直算不完 | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 超過 100 個維度的 NetCDF 檔 | `sdfopen many.nc` | 程式當掉 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `aave`、`asum` 等函數用在常數或緯向平均 | `d aave(ave(ts,x=1,x=72),g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `asum(x,g)`、`aave(x,g)` 等函數用在以公尺為間距的模式網格 | `d asum(th,g)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 預設檔案是測站資料時用 `ave`、`sum`、`min`、`aave` 等函數 | `d ave(v,x=1,x=3)` | 程式當掉 | <span class="since" title="從這一版開始">1.0.17+</span> |
@@ -352,6 +361,7 @@ gxprint plot.pdf white
 | 整個範圍平均的垂直剖面，壓縮的 NetCDF-4 | 超過 10 分鐘 | **0.10 s** | <span class="since" title="從這一版開始">1.0.17+</span> |
 | 同一個剖面，一般二進位檔 | 1.7 s | **0.05 s** | <span class="since" title="從這一版開始">1.0.10+</span> |
 | 測站內插 `oacres`，3,000 站到 0.5° 網格 | 14 s | **0.04 s** | <span class="since" title="從這一版開始">1.0.17+</span> |
+| 開啟有 3,000 個變數的 NetCDF 檔 | 6.9 s | **0.32 s** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 範圍平均的高度-時間圖，NetCDF-4 | 5.6 s | **0.80 s** | <span class="since" title="從這一版開始">1.0.14+</span> |
 | 垂直剖面的時間平均，NetCDF-4 | 3.3 s | **0.52 s** | <span class="since" title="從這一版開始">1.0.14+</span> |
 | 整個三維場的時間平均，NetCDF-4 | 4.6 s | **2.0 s** | <span class="since" title="從這一版開始">1.0.14+</span> |
@@ -376,7 +386,7 @@ gxprint plot.pdf white
 | --- | --- | --- |
 | `bpopen run.bp`<br>`dtype bp5` | 直接開 ADIOS2 BP5 輸出，有沒有 ctl 檔都可以，Blosc 壓縮的從 1.0.13 起也行。1.0.17 起連模式還沒跑完的資料也能讀。 | <span class="since" title="從這一版開始">1.0.0+</span> |
 | `sdfopen` | 能開沒有經度或緯度的檔案、365 天曆法、以公尺為座標的模式網格。1.0.17 起還能開沒有高度或時間數值的檔案（例如 WRF 輸出），並在時間不等間距或檔案不完整時提醒。 1.0.18 起，時間寫成日期（`yyyymmddhhmmss`）的檔案能開；間隔不到一分鐘、或單位看不懂的檔案也能開，T 直接數步數。 | <span class="since" title="從這一版開始">1.0.9+</span> |
-| `d mass_mixing_ratio_of_rain` | 變數、`define` 的名稱、系集成員的名稱都不限長度。原版只取前 15 個字母，開頭相同的兩個變數只能讀到第一個。 | <span class="since" title="從這一版開始">1.0.18+</span> |
+| `d mass_mixing_ratio_of_rain`<br>`d 2m_temperature` | 變數、`define` 的名稱、系集成員的名稱都不限長度。原版只取前 15 個字母，開頭相同的兩個變數只能讀到第一個。名稱以數字開頭，或含有運算符號（例如 `T-surface`，要寫成 `t_surface`）的變數也能用，原版讀不到。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `dtype hdf5_grid` | 也能讀 HDF5 1.10 之後的新格式。 | <span class="since" title="從這一版開始">1.0.4+</span> |
 | `open ~/data/run.ctl` | `~` 代表家目錄。1.0.17 起路徑長度可到 4,095 個字元。 | <span class="since" title="從這一版開始">1.0.12+</span> |
 
@@ -403,6 +413,8 @@ gxprint plot.pdf white
 | `animate`<br>`animate 1 24` | 把畫面上的圖對每個時間重畫成動畫，幾個變數疊在一起都可以，色階保持一致。1.0.18 起 `animate -mp4 clouds` 可以存成影片，`animate -gs movie` 可以寫成有迴圈的腳本，`undo` 會回到播放前的圖。 | <span class="since" title="從這一版開始">1.0.17+</span> |
 | `set loopincr 3` | 動畫每三個時間畫一張。 | <span class="since" title="從這一版開始">1.0.16+</span> |
 | `gxprint plot.svg transparent` | 不輸出背景。填色圖存成 SVG 和 PDF 時，圖形數量少很多。 | <span class="since" title="從這一版開始">1.0.16+</span> |
+| `gxprint plot.png x1600` | 只給一個大小就好，另一個依頁面比例決定。原版這時會存成 800 × 618。 | <span class="since" title="從這一版開始">1.0.18+</span> |
+| `set clevs 5 x` | `set` 或 `draw` 打錯時，什麼都不會改。原版會留下打錯之前的部分，這裡是把第一個間隔值改成 5。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `set font 7` | 6 到 9 號字型可以用自己的 `font6.dat` 到 `font9.dat`。原版畫不出這種字，後面的文字也跟著不見。4 號字型沒有檔案，原版同樣畫不出來，現在會改用 0 號。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 命令列
@@ -446,6 +458,6 @@ gxprint plot.pdf white
 
 ## 怎麼比對的 {#method}
 
-OpenGrADS 用的是 SourceForge 上官方的 2.2.1.oga.1 Linux 版（glibc 2.17）。opengrads-hpc 是 1.0.17；時間是用下載的 1.0.16 量的，標 1.0.17 的則是用 1.0.17 量的。兩者都在 Ubuntu 24.04 上執行，日期是 2026 年 12 月 23、24 日。逐像素比對時，OpenGrADS 是在同一台機器上從原始碼編譯，兩邊才會用同一個繪圖函式庫。
+OpenGrADS 用的是 SourceForge 上官方的 2.2.1.oga.1 Linux 版（glibc 2.17）。opengrads-hpc 是 1.0.17，標 1.0.18 的則是 1.0.18；時間是用下載的 1.0.16 量的，標 1.0.17 或 1.0.18 的則是用那一版量的。兩者都在 Ubuntu 24.04 上執行，日期是 2026 年 12 月 23 到 25 日。逐像素比對時，OpenGrADS 是在同一台機器上從原始碼編譯，兩邊才會用同一個繪圖函式庫。
 
 標籤大多是把同樣的檢查在 1.0.8 之後的每一版都跑過得來的，其餘依[版本說明](changelog.md)。用到 `ta`、`ts`、`ua`、`va`、`hus` 的圖，資料是 OpenGrADS 附的範例檔；用到 `q` 的是自製的小檔案。

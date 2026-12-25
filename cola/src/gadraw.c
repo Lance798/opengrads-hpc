@@ -172,7 +172,7 @@ gaint n;
   n = closed(xy,n/2);
   if (!strcmp(what->name,"mappoly")) {
     page = NULL;
-    if (pcm->xdim!=0 && pcm->ydim!=1) {
+    if (pcm->xdim!=0 && pcm->ydim!=1) {     /* a section will do: its axes are the coordinates */
       gaprnt (0,"DRAW MAPPOLY error: Invalid Dimension Environment\n");
       gaprnt (0,"                    X and Y must be varying\n");
     }
@@ -314,7 +314,7 @@ gaint number;
   btn.otc1 = pcm->btnotc;
   btn.otc2 = pcm->btnotc2;
   btn.thk = pcm->btnthk;
-  btn.ch = argtext(a,"",0);
+  btn.ch = argtext(a,"\n",0);
   if (btn.ch==NULL) return (TOLD);
   btn.len = strlen(btn.ch);
   getdsubs()->gxdpbn (number,&btn,0,0,-1);
@@ -350,7 +350,7 @@ gaint number,i;
   dmu.soc1 = pcm->drvals[12];
   dmu.soc2 = pcm->drvals[13];
   dmu.thk = pcm->drvals[14];
-  dmu.ch = argtext(a,"",0);
+  dmu.ch = argtext(a,"\n",0);
   if (dmu.ch==NULL) return (TOLD);
   dmu.len = strlen(dmu.ch);
   for (i=0; i<dmu.len; i++) if (dmu.ch[i]=='|') dmu.ch[i] = '\0';

@@ -13,12 +13,15 @@ In OpenGrADS, too:
 - `sdfopen` and a file with a single level in Pa, or with evenly spaced ones.
 - Binary files with `options sequential` and numbers of one or two bytes, from the
   second time on.
-- A GRIB descriptor that was changed after `gribmap` had been run for it.
+- A GRIB descriptor that got or lost variables or levels after `gribmap` had been run
+  for it.
 - `ave`, `sum`, and the like with an increment and `-b`, as in
   `ave(ts,t=1,t=9,2,-b)`: every time was taken.
 - `lterp` with `aave` or `amean` to a grid that reaches beyond the source.
 - `amaxlocx`, `amaxlocy`, `aminlocx`, and `aminlocy` of a field without X or Y, such
   as a zonal mean.
+- `set fwex` together with `set lon` or `set lat`: numbers from beside the grid were
+  written.
 
 Only in opengrads-hpc:
 
@@ -47,12 +50,12 @@ The GrADS baseline remains `2.2.1.oga.1`.
   (`yyyymmddhhmmss`), with steps of less than a minute, and with units of time that
   are not known. In the last two cases T counts the steps, and a message says so.
 - **Many NetCDF files as one with `xdfopen`:** an ensemble in the files has all its
-  members, and the first file may be missing.
+  members, each member can have files of its own, and the first file may be missing.
 
 ### Improved
 
-- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to set the
-  first level, and `set gxout` with a misspelled word ended `stat`.
+- **A mistake in `set` or `draw` changes nothing.** `set clevs 5 x` used to change
+  the first level, and `set gxout` with a misspelled word ended `stat`.
 - **`undo` after an animation** brings back the picture from before.
 - **`q commands` and `gxprint fig.gs`** no longer calculate anything again, so they
   are quick also for pictures that took long.
@@ -60,8 +63,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
   `vint`, `fndlvl`, `oacres`, statistics over time, drawing large grids, and
   `gxprint`. It used to show only the time that had passed. Ctrl-C stops long reads
   of BP5 files, too.
-- **`open` tells when the index of a GRIB file does not belong to the descriptor,**
-  and files with thousands of variables open in a moment.
+- **`open` tells when a GRIB file needs `gribmap` again,** as its descriptor got or
+  lost variables or levels. Files with thousands of variables open in a moment.
 - `gxprint plot.png x1600` is enough; the height follows from the page.
 
 ### Corrected results
@@ -70,7 +73,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - NetCDF and HDF5 variables for which the descriptor lists dimensions that they do
   not have, such as `rho=>rho 40 z,y,x` for a profile. The numbers beside the first
   were from anywhere.
-- Levels without units, which `sdfopen` could put upside down.
+- Levels without units with `sdfopen`, and pressures that `zdef` names for `xdfopen`:
+  they could be upside down.
 - Colors and lines where they cross a corner of the frame, and arrows and error bars
   that lie on the frame (ARM and macOS).
 - `q w2gr`, `q xy2gr`, and the like after a plot of time by height or with
@@ -88,6 +92,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
   shape has.
 - Titles and descriptions of NetCDF-4 files that are of the type string had one letter,
   or none.
+- `undo` brings back all labels of `set xlabs` and `set ylabs`. It was the first one
+  only, and the next plot read memory beyond it.
 
 <!-- end of the release page -->
 
@@ -129,12 +135,11 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - **Ensembles and templates of `xdfopen`.** With `options template`, an ensemble in the
   files had its first member only, and with `edef` and one name its first time only. The
   names in `edef` keep their capitals, which file names with `%e` need. If the first
-  file is missing, the axes are taken from the next one that is there. The records are
-  read by the same functions as those of `open`, so that `ydef` knows `gaust62`, and a
-  list of names can go on in the next line.
-
-### Everything improved in 1.0.18
-
+  file is missing, the axes are taken from the next one that is there. If each member
+  has files of its own, `edef %nodim% 3 names c00 p01 p02` and `%e` in the name of the
+  files take them as one, and an `edef` with the size needs no variable for the members
+  in the files. The records are read by the same functions as those of `open`, so that
+  `ydef` knows `gaust62`, and a list of names can go on in the next line.
 - **`undo` takes an animation back as one step,** with the settings from before:
   one by `animate`, by a script with double buffering, or by `d` through a range of
   times, also one that Ctrl-C stopped.
@@ -152,15 +157,21 @@ The GrADS baseline remains `2.2.1.oga.1`.
   frames of `animate -sec`.
 - The hints after an error know the short commands `r` and `his`; `r 99` with fewer
   commands to repeat was followed by the usage of `clear`.
-- **`set`:** all that an option is given is read first, and takes effect if it is right.
+- **`set`:** all that an option is given is read first, and takes effect if it is right;
+  after a `SET error` everything is as it was. `set line`, `set string`, `set strsiz`,
+  `set annot`, `set map`, and `set shpopts` still take what stands in front of a wrong
+  thickness or the like, and say what they took.
   Messages name the option. `set mpdset` and `set imprun` keep capital letters in the
   names of files.
 - **`draw`:** the same; `draw line 1 1 5 5 x` drew the part in front of the mistake.
 - **`open` compares the index of a GRIB1 file with the descriptor.** One that was made
   before the descriptor was changed gave other variables, such as pressure for
-  temperature, from the second time on. Now `open` says to run `gribmap` again.
+  temperature, from the second time on. Now `open` says to run `gribmap` again if the
+  number of variables, levels, or times is another one. It can't tell that variables
+  only changed places.
 - **`gxprint` and `printim` with `x1600` or `y1200` alone** take the other size from the
-  shape of the page. It was the usual one.
+  shape of the page. It was the usual one. A size of 0 or below, or with letters behind
+  it, is told and left out.
 - **Opening files:** 3,000 variables with ten attributes each take 0.3 instead of 4.5
   seconds, and opening the same file many times no longer takes 70 kB each time.
 - **Messages** of any length come out whole; they were cut after 1,255 letters.
@@ -208,12 +219,25 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - **The frame.** An edge that crosses a corner of the frame has both ends outside, and
   was left out, or colors went to the wrong place there. What lies on the frame, such as
   arrows at the lowest level, was missing on ARM processors.
+- **Levels that `zdef` names for `xdfopen`,** as in `zdef plev`, were upside down if they
+  are pressures, and stayed in Pa, in the original program too. They are as with
+  `sdfopen` now: in hPa, and from the ground up.
+- **The exact fwrite,** `set fwex`, leaves out the grid points around limits that lie in
+  between. It is for `set x` and `set y`; after `set lon` or `set lat` it took the limits
+  from before, and wrote what lay beside the grid in memory. `set fwrite -ex` did
+  nothing, and is now the same as `set fwex`.
 - **Positions.** After a plot with exchanged axes, `q w2gr` and `q xy2gr` gave wrong
   numbers. After `undefine`, `close`, a new `define`, or undo, and always after a time
   series of a station, `q gr2w`, `q xy2gr`, and the like read memory that had been given
   back. `q xy2gr` left heights of -999 and below as they were.
 - `q w2gr` after `tloop` or `eloop` returned the coordinate itself instead of the
   grid number.
+- **`undo` with labels of your own.** `set xlabs Jan | Feb | Mar` came back as `Jan` only
+  after `c` and `undo`, or after a script that sets others, and the next plot read memory
+  beyond it for the rest.
+- **`eloop(s2g1d(...))`** used the time axis of the first member after it was given back.
+- **`options pascals`** (GRIB2, which the downloads do not have) with `zdef linear`
+  changed memory that is not its own.
 - **An attribute `missing_value` with several numbers** could end GrADS as soon as the
   variable was used, as there was room in memory for one of them only. The
   first two of them count now; the original program knew the first at best.

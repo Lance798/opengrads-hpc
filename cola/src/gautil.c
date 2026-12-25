@@ -1341,7 +1341,7 @@ size_t len=0;
 }
 
 /* Give a variable its name: in small letters, and with an underscore for what
-   can't be in a name, so that it can be asked for.  Up to version 1.0.18 only
+   can't be in a name, so that it can be asked for.  Up to version 1.0.17 only
    the first 15 letters were kept; what was written for that still finds it. */
 
 void gavarname (struct gavar *pvar, const char *name, size_t len) {
@@ -1948,15 +1948,14 @@ struct gagrid was=*pgr;
   pgr->ivals  = was.jvals;   pgr->jvals  = was.ivals;
   pgr->iavals = was.javals;  pgr->javals = was.iavals;
   pgr->ilinr  = was.jlinr;   pgr->jlinr  = was.ilinr;
+  pgr->alocf  = ((was.alocf&1)<<1) | ((was.alocf&2)>>1);
 }
 
 void gagfre (struct gagrid *pgr) {
 
   if (pgr==NULL) return;
-  if (pgr->alocf) {
-    if (pgr->ivals != NULL) gree(pgr->ivals,"f88");
-    if (pgr->jvals != NULL) gree(pgr->jvals,"f89");
-  }
+  if ((pgr->alocf&1) && pgr->ivals!=NULL) gree(pgr->ivals,"f88");
+  if ((pgr->alocf&2) && pgr->jvals!=NULL) gree(pgr->jvals,"f89");
   if (pgr->idim>-1) {
     if (pgr->grid != &(pgr->rmin)) gree(pgr->grid,"f90");
     if (pgr->umask != &(pgr->umin)) gree(pgr->umask,"f91");
@@ -2856,7 +2855,7 @@ gaint getenm (struct gaens *ens, char *mrec) {
 
 /* The member of an ensemble that has this name, counted from zero, or -1.
    Expressions are in small letters.  Names were cut after 15 letters up to
-   version 1.0.18. */
+   version 1.0.17. */
 
 gaint gaensnamed (struct gafile *pfi, const char *name) {
 gaint i, way;

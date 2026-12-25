@@ -197,7 +197,7 @@ static adios2_engine *gaadios_engine (adios2_io *io, const char *path, gaint not
 struct gaadios_meta_var {
   const char *name;
   const char *alias;     /* its name in GrADS */
-  const char *was;       /* the one up to version 1.0.18 */
+  const char *was;       /* the one up to version 1.0.17 */
   adios2_type type;
   size_t rank;
   size_t shape[GA_ADIOS_MAX_DIMS];
@@ -485,7 +485,7 @@ static void gaadios_set_undefined (struct gafile *pfi, size_t count,
   }
 }
 
-/* The name that a variable had up to version 1.0.18, with 15 letters at most.
+/* The name that a variable had up to version 1.0.17, with 15 letters at most.
    It still finds the variable. */
 static void gaadios_old_alias(struct gaadios_meta_var *vars, size_t current) {
   const char *source, *slash;

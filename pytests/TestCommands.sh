@@ -83,6 +83,10 @@ if library.exists():
     assert 'Invalid option' in rest[6] and 'Invalid transparent color number' in rest[6] and 'Created PNG' in rest[6],rest
     assert 'background image' in rest[7] and not (root/'k.png').exists(),rest
     assert 'Foreground image file name not provided' in rest[8] and '; bgImage = h.png' in rest[8] and 'Created' not in rest[9],rest
+    # A size is a number above 0, and nothing behind it.  Another one is told, and is as if it were not there
+    out=run('open one.ctl','d q','gxprint n0.png x0','gxprint n1.png x-100','gxprint n2.png y300px','gxprint n3.png y0 x200',printer='Cairo')
+    assert all('Invalid %s option; ignored'%letter in o for letter,o in zip('xxyy',out[2:])),out
+    assert [png('n%d.png'%i) for i in range(4)]==[(800,618)]*3+[(200,155)],out
 
 # pdefwrite writes the coordinates that pdef has made, for pdef bilin, which gives the same grid
 pdef='pdef 6 5 lcc 11 102 3 3 5 20 100 100000 100000\n'

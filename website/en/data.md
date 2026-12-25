@@ -8,7 +8,7 @@ Which command opens a file depends on how much the file says about itself.
 | Other NetCDF or HDF5 | `open file.ctl`, a descriptor that you write |
 | Plain binary | `open file.ctl` |
 | ADIOS2 BP5 <span class="since" title="Only in opengrads-hpc, since this version">1.0.0+</span> | `bpopen run.bp`, or `open file.ctl` |
-| GRIB1 | `open file.ctl`, with an index file from `gribmap` |
+| GRIB1 | `open file.ctl`, with an index file from `gribmap`. Run it again after each change of the descriptor |
 | Stations | `open file.ctl`, see [Station data](stations.md) |
 | OPeNDAP | `sdfopen http://...` |
 
@@ -36,6 +36,15 @@ File 1 : Made-up cumulus clouds for the documentation of opengrads-hpc
      rho  40  z  air density
      p  40  z  pressure
 ```
+
+Names can have any length, and begin with a digit: `2m_temperature` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
+Capital letters make no difference, and a sign that means something in an expression
+becomes an underscore: `T-surface` is `t_surface`.
+
+What `sdfopen` does not find in a file it counts, and says so: `X counts grid points`,
+`T counts its steps`. The axis has grid numbers then instead of degrees or dates. So it
+is with times that are less than a minute apart, or in units that GrADS does not know
+<span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>: choose them with `set t 5`. For the right axes write a descriptor.
 
 ## Write a descriptor
 
@@ -123,6 +132,17 @@ For NetCDF files that `sdfopen` can read, three lines are enough. Open them with
 dset ^run.%y4%m2%d2.nc
 options template
 tdef time 72 linear 00z01jul2024 1hr
+```
+
+If the files hold an ensemble, all its members are there, and the first file may be
+missing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>. When each member has files of its own, put `%e` into
+their name, and list the members <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>:
+
+```text title="members.xdf"
+dset ^%e.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+edef %nodim% 3 names c00 p01 p02
 ```
 
 ## Model grids

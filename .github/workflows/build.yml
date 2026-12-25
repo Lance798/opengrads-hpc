@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       skip-artifact-upload:
-        description: Skip uploading binary artifacts when running CI
+        description: These archives are not for a release, but kept for two weeks, to try them
         type: boolean
         default: false
 
@@ -60,6 +60,7 @@ jobs:
           python3 pytests/TestReleaseNotes.py
           python3 pytests/TestLaunchers.py
           python3 pytests/TestPackageRunner.py
+          python3 pytests/TestTryScripts.py
           python3 pytests/check_function_catalog.py
 
       - name: Build, test, and package
@@ -89,6 +90,16 @@ jobs:
           mkdir /tmp/website/grads
           tar -xzf release-dist/opengrads-hpc-*-linux-x86_64.tar.gz -C /tmp/website/grads --strip-components=1
           /tmp/website/bin/python website/check.py --grads /tmp/website/grads/opengrads
+
+      # On the page of the run, under Artifacts: to try it before a release
+      - name: Keep the archive to try it
+        if: ${{ inputs.skip-artifact-upload && vars.BINARY_REDISTRIBUTION_APPROVED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-dist/opengrads-hpc-*.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload approved binary artifact
         if: ${{ !inputs.skip-artifact-upload && vars.BINARY_REDISTRIBUTION_APPROVED == 'true' }}
@@ -140,6 +151,7 @@ jobs:
           python3 pytests/TestReleaseNotes.py
           OPENGRADS_TEST_BASH=/bin/bash python3 pytests/TestLaunchers.py
           python3 pytests/TestPackageRunner.py
+          python3 pytests/TestTryScripts.py
           python3 pytests/check_function_catalog.py
 
       - name: Build, test, and package
@@ -163,6 +175,16 @@ jobs:
           for archive in *.tar.gz; do
             tar -tzf "$archive"
           done | sed -n '1,80p'
+
+      # On the page of the run, under Artifacts: to try it before a release
+      - name: Keep the archive to try it
+        if: ${{ inputs.skip-artifact-upload && vars.BINARY_REDISTRIBUTION_APPROVED == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: release-dist/opengrads-hpc-*.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload approved binary artifact
         if: ${{ !inputs.skip-artifact-upload && vars.BINARY_REDISTRIBUTION_APPROVED == 'true' }}

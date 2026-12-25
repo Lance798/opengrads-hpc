@@ -99,6 +99,7 @@ FILE *bgfile;
   if (!im) {
     /* im = gdImageCreateTrueColor(ximg,yimg);  For anti-aliasing */
     im = gdImageCreate(ximg,yimg);
+    if (im==NULL) return (1);          /* too large, or nothing */
   }
 
   /*  Set up background and foreground colors */
