@@ -68,6 +68,55 @@ static gadouble *ivars, *jvars;
 static gadouble ioffset, joffset;
 static gadouble idiv, jdiv;
 
+/* The scaling info along an axis of the plot is asked for long after what was
+   drawn is gone: by query gr2w, xy2gr, and so on, and by undo.  The plot does
+   not borrow it from the grid, the variable, or the file.  Each one that was
+   ever used is kept here, once.  */
+
+struct gascaling {
+  struct gascaling *next;
+  gaint num;
+  gadouble vals[1];
+};
+
+static gadouble *gakeepscal (gadouble *vals, gaint lin, gaint dim) {
+static struct gascaling *kept=NULL;
+struct gascaling *one;
+gaint num;
+
+  num = gascnum(vals,lin,dim);
+  if (num==0) return (NULL);
+  for (one=kept; one; one=one->next) {
+    if (one->num==num && !memcmp(one->vals,vals,num*sizeof(gadouble))) return (one->vals);
+  }
+  one = (struct gascaling *)galloc(sizeof(struct gascaling)+num*sizeof(gadouble),"scaling");
+  if (one==NULL) return (vals);
+  one->num = num;
+  memcpy (one->vals,vals,num*sizeof(gadouble));
+  one->next = kept;
+  kept = one;
+  return (one->vals);
+}
+
+/* What the plot needs to know of a dimension of a grid that is along its X or
+   its Y axis */
+
+static void gaxaxis (struct gacmn *pcm, struct gagrid *pgr, gaint rows) {
+  pcm->xdim   = rows ? pgr->jdim  : pgr->idim;
+  pcm->xgr2ab = rows ? pgr->jgrab : pgr->igrab;
+  pcm->xab2gr = rows ? pgr->jabgr : pgr->iabgr;
+  pcm->xgrval = gakeepscal (rows ? pgr->jvals  : pgr->ivals,  rows ? pgr->jlinr : pgr->ilinr, pcm->xdim);
+  pcm->xabval = gakeepscal (rows ? pgr->javals : pgr->iavals, rows ? pgr->jlinr : pgr->ilinr, pcm->xdim);
+}
+
+static void gayaxis (struct gacmn *pcm, struct gagrid *pgr, gaint rows) {
+  pcm->ydim   = rows ? pgr->jdim  : pgr->idim;
+  pcm->ygr2ab = rows ? pgr->jgrab : pgr->igrab;
+  pcm->yab2gr = rows ? pgr->jabgr : pgr->iabgr;
+  pcm->ygrval = gakeepscal (rows ? pgr->jvals  : pgr->ivals,  rows ? pgr->jlinr : pgr->ilinr, pcm->ydim);
+  pcm->yabval = gakeepscal (rows ? pgr->javals : pgr->iavals, rows ? pgr->jlinr : pgr->ilinr, pcm->ydim);
+}
+
 /* Copy the grid conversion and the map projection settings of the last
    plot, and put a copy back, for undo. */
 
@@ -2311,21 +2360,13 @@ gaint axmov;
     }
     if (rotflg) {
       pcm->xdim = 5;  /* hard-coded 4 changed to 5 */
-      pcm->ydim = dim;
-      pcm->ygr2ab = pgr->igrab;
-      pcm->yab2gr = pgr->iabgr;
-      pcm->ygrval = pgr->ivals;
-      pcm->yabval = pgr->iavals;
+      gayaxis (pcm,pgr,0);
       xt1 = y1; xt2 = y2; yt1 = x1; yt2 = x2;
       if (pcm->xflip) {xt1 = y2; xt2 = y1;}
       if (pcm->yflip) {yt1 = x2; yt2 = x1;}
     } else {
-      pcm->xdim = dim;
+      gaxaxis (pcm,pgr,0);
       pcm->ydim = 5;  /* hard-coded 4 changed to 5*/
-      pcm->xgr2ab = pgr->igrab;
-      pcm->xab2gr = pgr->iabgr;
-      pcm->xgrval = pgr->ivals;
-      pcm->xabval = pgr->iavals;
       xt1 = x1; xt2 = x2; yt1 = y1; yt2 = y2;
       if (pcm->xflip) {xt1 = x2; xt2 = x1;}
       if (pcm->yflip) {yt1 = y2; yt2 = y1;}
@@ -2336,8 +2377,8 @@ gaint axmov;
 	jconv = NULL;
       }
       else {
-        jconv = pgr->igrab;
-        jvars = pgr->ivals;
+        jconv = pcm->ygr2ab;
+        jvars = pcm->ygrval;
       }
       joffset = pgr->dimmin[dim]-1;
       iconv = NULL;
@@ -2347,8 +2388,8 @@ gaint axmov;
 	iconv = NULL;
       }
       else {
-        iconv = pgr->igrab;
-        ivars = pgr->ivals;
+        iconv = pcm->xgr2ab;
+        ivars = pcm->xgrval;
       }
       ioffset = pgr->dimmin[dim]-1;
       jconv = NULL;
@@ -2399,7 +2440,7 @@ gaint axmov;
     if (rotflg) {
       pcm->xdim = 5;
       pcm->ydim = dim;
-      if (dim==3) pcm->ygrval = stn->tvals;
+      if (dim==3) pcm->ygrval = gakeepscal(stn->tvals,1,3);
       xt1 = cmn; xt2 = cmx; yt1 = x1; yt2 = x2;
       if (pcm->xflip) {xt1 = cmx; xt2 = cmn;}
       if (pcm->yflip) {yt1 = x2; yt2 = x1;}
@@ -2407,7 +2448,7 @@ gaint axmov;
     } else {
       pcm->xdim = dim;
       pcm->ydim = 5;
-      if (dim==3) pcm->xgrval = stn->tvals;
+      if (dim==3) pcm->xgrval = gakeepscal(stn->tvals,1,3);
       xt1 = x1; xt2 = x2; yt1 = cmn; yt2 = cmx;
       if (pcm->xflip) {xt1 = x1; xt2 = x2;}
       if (pcm->yflip) {yt1 = cmn; yt2 = cmx;}
@@ -2437,12 +2478,8 @@ gaint idim,jdim;
 
   idim = pgr->idim;
   jdim = pgr->jdim;
-  pcm->xdim = idim;
-  pcm->ydim = jdim;
-  pcm->xgrval = pgr->ivals;  pcm->ygrval = pgr->jvals;
-  pcm->xabval = pgr->iavals; pcm->yabval = pgr->javals;
-  pcm->xgr2ab = pgr->igrab;  pcm->ygr2ab = pgr->jgrab;
-  pcm->xab2gr = pgr->iabgr;  pcm->yab2gr = pgr->jabgr;
+  gaxaxis (pcm,pgr,0);
+  gayaxis (pcm,pgr,1);
   if (idim==0 && jdim==1) {
     gamscl (pcm);               /* Do map level scaling */
     if (imap) gawmap(pcm, 1);   /* Draw map if requested */
@@ -2532,15 +2569,15 @@ gaint idim,jdim;
   else ioffset = pgr->dimmin[idim]-1;
   if (idim==3) iconv = NULL;
   else {
-    iconv = pgr->igrab;
-    ivars = pgr->ivals;
+    iconv = pcm->xgr2ab;
+    ivars = pcm->xgrval;
   }
   if (jdim==5) joffset = 1;  /* COLL */
   else joffset = pgr->dimmin[jdim]-1;
   if (jdim==3) jconv = NULL;
   else {
-    jconv = pgr->jgrab;
-    jvars = pgr->jvals;
+    jconv = pcm->ygr2ab;
+    jvars = pcm->ygrval;
   }
   gxgrid (gaconv);
 

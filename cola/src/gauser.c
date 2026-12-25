@@ -180,7 +180,6 @@ struct gaundost {
   struct gaccstate canvas;
   gadouble clevs[256];
   gaint ccols[256];
-  gaint datagen;                       /* gadatagen when taken */
   /* Scaling environment */
   gaint xdim,ydim;
   gadouble (*xgr2ab) (gadouble *, gadouble);
@@ -220,11 +219,6 @@ struct gaundostep {
 
 static struct gaundost *undobefore=NULL;   /* Before the running command */
 static gaint undonum;
-
-/* Bumped whenever the grid coordinate arrays of a file or defined variable
-   are freed. A scaling environment kept from before that may point into
-   them, so undo does not bring it back. */
-static gaint gadatagen = 0;
 
 /* GrADS has one calendar for all open files. With none open, none is in
    effect, so the next file sets it whatever an earlier file (or one that
@@ -326,7 +320,6 @@ gaint i,n;
   st->canvas = canvas;
   memcpy(st->clevs,pcm->clevs,sizeof(st->clevs));
   memcpy(st->ccols,pcm->ccols,sizeof(st->ccols));
-  st->datagen = gadatagen;
   st->xdim = pcm->xdim; st->ydim = pcm->ydim;
   st->xgr2ab = pcm->xgr2ab; st->ygr2ab = pcm->ygr2ab;
   st->xab2gr = pcm->xab2gr; st->yab2gr = pcm->yab2gr;
@@ -423,25 +416,18 @@ unsigned int ccchanged;
   }
   if (canvas.changed==a->canvas.changed) canvas.changed = b->canvas.changed;
 
-  /* The scaling environment points into the grid coordinates of a file or
-     defined variable, which may be gone */
+  /* The scaling environment */
   same = (pcm->xdim==a->xdim && pcm->ydim==a->ydim &&
           pcm->xgr2ab==a->xgr2ab && pcm->ygr2ab==a->ygr2ab &&
           pcm->xab2gr==a->xab2gr && pcm->yab2gr==a->yab2gr &&
           pcm->xgrval==a->xgrval && pcm->ygrval==a->ygrval &&
           pcm->xabval==a->xabval && pcm->yabval==a->yabval);
   if (same) {
-    if (b->datagen==gadatagen) {
-      pcm->xdim = b->xdim; pcm->ydim = b->ydim;
-      pcm->xgr2ab = b->xgr2ab; pcm->ygr2ab = b->ygr2ab;
-      pcm->xab2gr = b->xab2gr; pcm->yab2gr = b->yab2gr;
-      pcm->xgrval = b->xgrval; pcm->ygrval = b->ygrval;
-      pcm->xabval = b->xabval; pcm->yabval = b->yabval;
-    } else {
-      pcm->xdim = -1; pcm->ydim = -1;
-      pcm->xgr2ab = NULL; pcm->ygr2ab = NULL;
-      pcm->xab2gr = NULL; pcm->yab2gr = NULL;
-    }
+    pcm->xdim = b->xdim; pcm->ydim = b->ydim;
+    pcm->xgr2ab = b->xgr2ab; pcm->ygr2ab = b->ygr2ab;
+    pcm->xab2gr = b->xab2gr; pcm->yab2gr = b->yab2gr;
+    pcm->xgrval = b->xgrval; pcm->ygrval = b->ygrval;
+    pcm->xabval = b->xabval; pcm->yabval = b->yabval;
   }
 
   UNDO1(pass);
@@ -526,13 +512,9 @@ unsigned int ccchanged;
     gapicundone(step->num0,step->num1);
   }
 
-  /* Coordinate transforms. Grid conversion that may point into freed grid
-     coordinates is dropped, as with the scaling environment. */
+  /* Coordinate transforms */
   gaxfrest(&(b->ga));
   gxxfrest(&(b->gx));
-  if (b->datagen!=gadatagen) {
-    gxrset(3);
-  }
 }
 
 #undef UNDO1
@@ -870,7 +852,6 @@ FILE *pdefid=NULL;
     gacln (pcm,3);
     gacln (pcm,4);
     reinit = 0;
-    gadatagen++;            /* defined variables, and with reinit files, go */
     if (cmpwrd("reinit",cmd)) {
       reinit = 1;
       mfcmn.cal365=-999;
@@ -1063,7 +1044,6 @@ FILE *pdefid=NULL;
     if (pfi->dhandle > -999) dapclo(pfi);  /* opendap station data */
 #endif
     frepfi(pfi,0);
-    gadatagen++;                           /* its grid coordinates are gone */
     pcm->fnum--;                           /* decrease number of open files */
     if (pcm->dfnum==fnum) {                /* if closed file was default ... */
       pcm->dfnum = 1;                      /* ...reset default file number to 1  */
@@ -2942,7 +2922,6 @@ gaint i;
       gree(pfi->abvals[i],"f162");
     }
     gree(pfi,"f163");
-    gadatagen++;
     gree(pdf,"f164");
     snprintf(pout,1255,"%s UNDEFINEd and storage released\n",name);
     gaprnt (2,pout);
@@ -3637,7 +3616,6 @@ time_define_done:
 	gree(pfic->abvals[i],"f93c");
       }
       gree(pfic,"f94");
-      gadatagen++;
       *prev = pcurr->pforw;
       psave = pcurr;
       pcurr = pcurr->pforw;

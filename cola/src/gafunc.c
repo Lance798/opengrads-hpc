@@ -6847,8 +6847,8 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
 
   /* Its scaling, which belongs to it */
   pgr->alocf = 1;
-  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*(scnt+2),"col2griv");
-  pgr->jvals = (gadouble *)galloc(sizeof(gadouble)*(lcnt+2),"col2grjv");
+  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*(scnt+5),"col2griv");
+  pgr->jvals = (gadouble *)galloc(sizeof(gadouble)*(lcnt+5),"col2grjv");
   if (pgr->ivals==NULL || pgr->jvals==NULL) {
     gaprnt (0,"Error from COLL2GR: failled to allocate memory for scaling \n");
     goto err;
@@ -6861,8 +6861,7 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   xdiff = xdiff / ( (gadouble)(scnt-1) );
   for (i=1; i<=scnt; i++) *(iv+i) = pst->dmin[0] + (gadouble)(i-1) * xdiff;
   for (i=0; i<lcnt; i++) *(jv+i+1) = *(levs+i);
-  *(jv+lcnt+1) = -999.9;
-  *(iv+scnt+1) = -999.9;
+  for (i=1; i<5; i++) *(jv+lcnt+i) = *(iv+scnt+i) = -999.9;
   pgr->ilinr = 0;
   pgr->jlinr = 0;
   pgr->iavals = pgr->ivals;

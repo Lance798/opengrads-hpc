@@ -495,6 +495,24 @@ class Functions(unittest.TestCase):
                 self.assertEqual(places[:1], places[1:], text)
                 self.assertIn({'T': 'Time = 12:00Z01JAN2020', 'Z': 'Lev = 700', 'X': 'Lon = 90'}[x[0]], text)
 
+    def test_axes_when_the_data_are_gone(self):
+        """The plot stays, and so do its coordinates: they were read from memory that had been given back."""
+        write_stations('gone', [[('s%d' % k, 20+k, 120+k, 100*k+t) for k in range(3)] for t in range(6)])
+        section = ['set x 4', 'set y 1 7', 'set z 1 4', 'set t 2']
+        for name, setup, gone in (
+                ('undefine', OPEN+section+['a=u*2', 'd a'], ['undefine a']), ('define', OPEN+section+['a=u*2', 'd a'], ['a=u*3']),
+                ('close', OPEN+section+['d u'], ['close 1']),
+                ('undo', OPEN+section+['a=u*2', 'd a', 'undefine a'], ['d v', 'undo']),
+                ('series', ['open gone.ctl', 'set x 1', 'set y 1', 'set t 1 6', 'd v(stid=s1)'], []),
+                ('grid', ['open gone.ctl', 'set x 1', 'set y 1', 'set t 1 6', 'd s2g1d(v(stid=s1))'], [])):
+            with self.subTest(name=name):
+                asked = ['q gr2w 3 2', 'q gr2xy 3 2', 'q w2gr %s' % ('12z01jan2020 2' if 'gone.ctl' in setup[0] else '0 850')]
+                text = grads('\n'.join(setup+asked+gone+asked))
+                got = re.findall(r'^((?:X|Lat|Time|[TY]dim) = .*)$', text, re.M)
+                self.assertEqual(len(got), 6, text)
+                self.assertEqual(got[:3], got[3:], text)
+                self.assertIn('Time = 12:00Z01JAN2020  Val = 2' if 'gone.ctl' in setup[0] else 'Lev = 850', got[0])
+
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
                      'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')

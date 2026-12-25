@@ -2512,6 +2512,17 @@ gadouble mant;
  return 0;
 }
 
+/* How many values belong to the scaling info of a dimension.  This assumes
+   knowledge of how the various scaling items are set up: 8 for time, 3 if it
+   is linear, and otherwise the number of levels, the levels, and 4 more. */
+
+gaint gascnum (const gadouble *vals, gaint lin, gaint dim) {
+  if (vals==NULL || dim<0) return (0);
+  if (dim==3) return (8);
+  if (lin==1) return (3);
+  return ((gaint)(*vals+0.5) + 5);
+}
+
 /* Copies indicated scaling info into newly allocated 
    gadouble array.  args:
  
@@ -2520,12 +2531,7 @@ gadouble mant;
    dir  -- direction of scaling info:
               0 for gr to ab 
               1 for ab to gr
-   dim  -- dimension the scaling info is for
-
-   lin, dir, and dim are provided solely to figure out how
-   many values are to be copied.  This assumes knowledge
-   of how the various scaling items are set up.  */
-   
+   dim  -- dimension the scaling info is for         */
 
 gadouble *cpscal (gadouble *vals, gaint lin, gaint dir, gaint dim) {
 gaint i,num;
@@ -2536,13 +2542,7 @@ size_t sz;
    gaprnt (0,"cpscal error:  dim is not >= 0 \n");
    return (NULL);
  }
- if (dim==3) {
-   num = 8;
- }
- else {
-   if (lin==1) num = 3;
-   else num = (gaint)(*vals+0.5) + 5;
- }
+ num = gascnum(vals,lin,dim);
  sz = sizeof(gadouble)*num;
  vvv = (gadouble *)galloc(sz,"cpscal");
  if (vvv==NULL) {

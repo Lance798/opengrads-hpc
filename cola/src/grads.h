@@ -1305,6 +1305,7 @@ gaint gashdc (struct gacmn *, gadouble);
     gahswp: Byte swap report header
     flt2ibm: convert float to ibm float (ebisuzaki)
     ibm2flt: convert ibm float to float (ebisuzaki)
+    gascnum: Number of values in grid scaling info
     cpscal: Copy grid scaling info
     getvnm: Get variable long name and abbrv 
     e2ens:  Converts ensemble number to name
@@ -1380,6 +1381,7 @@ gaint flt2ieee(gafloat , unsigned char *);
 gadouble scaled2dbl(gaint, gaint);
 gadouble Int_Power(gadouble, gaint );
 
+gaint gascnum (const gadouble *, gaint, gaint);
 gadouble *cpscal (gadouble *, gaint, gaint, gaint);
 gaint getvnm (struct gavar *, char *);
 gaint getenm (struct gaens *, char *);

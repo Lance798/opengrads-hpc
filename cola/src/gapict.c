@@ -515,14 +515,6 @@ gaint i;
   return (-1);
 }
 
-/* How many numbers a scaling array has: see cpscal */
-
-static gaint picscal (const gadouble *vals, gaint linear, gaint dim) {
-  if (vals==NULL || dim<0) return (0);
-  if (dim==3) return (8);
-  return (linear==1 ? 3 : (gaint)(*vals+0.5)+5);
-}
-
 struct pictext { char *s; size_t n,max; gaint bad; };
 
 static void picput (struct pictext *t, const char *s) {
@@ -690,7 +682,7 @@ gaint i;
   if (!picaxis(vals[1],vals[0],pgr->idim,pcm) || !picaxis(vals[3],vals[2],pgr->jdim,pcm)) return (0);
   for (i=0; i<4; i++) {
     if (g.conv[i]<0) return (0);
-    g.scal[i] = i<2 ? picscal(vals[i],pgr->ilinr,pgr->idim) : picscal(vals[i],pgr->jlinr,pgr->jdim);
+    g.scal[i] = i<2 ? gascnum(vals[i],pgr->ilinr,pgr->idim) : gascnum(vals[i],pgr->jlinr,pgr->jdim);
   }
   if (pgr->idim>=0) g.size = (size_t)pgr->isiz*(size_t)pgr->jsiz;
   if (g.size && (pgr->grid==NULL || pgr->umask==NULL)) return (0);
@@ -851,8 +843,8 @@ static const char zeros[8]={0};
       v->size *= (size_t)pfi->dnum[i];
       v->conv[i][0] = picconv(i==3 ? NULL : pfi->gr2ab[i]);
       v->conv[i][1] = picconv(i==3 ? NULL : pfi->ab2gr[i]);
-      v->scal[i][0] = picscal(pfi->grvals[i],pfi->linear[i],i);
-      v->scal[i][1] = picscal(pfi->abvals[i],pfi->linear[i],i);
+      v->scal[i][0] = gascnum(pfi->grvals[i],pfi->linear[i],i);
+      v->scal[i][1] = gascnum(pfi->abvals[i],pfi->linear[i],i);
       len += sizeof(gadouble)*(v->scal[i][0]+v->scal[i][1]);
       if (v->conv[i][0]<0 || v->conv[i][1]<0) v->size = 0;
     }
