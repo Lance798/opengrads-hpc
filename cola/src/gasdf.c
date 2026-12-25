@@ -766,7 +766,7 @@ const char *positive;
   if (axis==XINDEX) return (0);
   if (axis==YINDEX) return (second<first);
   positive = atttext(s->pfi,s->coord[axis],"positive");
-  if (*positive ? !strncmp(positive,"down",4) : (s->tohpa!=0.0)) return (second>first);
+  if (*positive ? !strncasecmp(positive,"down",4) : (s->tohpa!=0.0)) return (second>first);
   return (second<first);
 }
 
@@ -947,13 +947,14 @@ static gaint noleapdate (gadouble value, utUnit *timeunit, const char *time_unit
 
 static gaint dateof (const struct gafile *pfi, gadouble value, utUnit *unit, const char *units, struct dt *date) {
 gafloat sec;
+  if (!(fabs(value)<1.0e15)) return (1);
   if (pfi->calendar==1) {
     if (noleapdate(value,unit,units,date)) return (1);
   }
   else if (utCalendar(value,unit,&(date->yr),&(date->mo),&(date->dy),&(date->hr),&(date->mn),&sec)) return (1);
   if (date->mo<1) date->mo = 1;
   if (date->dy<1) date->dy = 1;
-  return (abs(date->yr)>999999);
+  return (date->yr<-999999 || date->yr>999999);
 }
 
 /* GrADS has no uneven time axis: it counts from the first two times of the
