@@ -92,8 +92,9 @@ mistakes=((line('options sequential'),'Invalid options keyword'),(line('dtype gr
     (line('options template','tdef time'),'template requires a complete TDEF entry'),(line('vars 1','v=>v 0 99 v'),'Unexpected EOF|Missing ENDVARS'),
     (line('vars 1','nosuch=>v 0 99 v','endvars'),'does not have any non-coordinate variables'),('title nothing else\n','missing DSET record'))
 for i,(text,_) in enumerate(mistakes): (root/('m%d.ctl'%i)).write_text(text)
+(root/'open.sh').write_text('test ! -d /proc/$1/fd || ls -l /proc/$1/fd | grep "[.]nc$" || true\n')
 out=run(*sum((('xdfopen m%d.ctl'%i,'q file') for i in range(len(mistakes))),()),'sdfopen times_in_seconds.nc','q file','close 1',
-        '!test ! -d /proc/$PPID/fd || ls -l /proc/$PPID/fd | grep "[.]nc$" || true')
+        '!sh open.sh $PPID')
 for i,(text,said) in enumerate(mistakes):
     assert re.search(said,out[2*i]) and 'No Files Open' in out[2*i+1],(text,out[2*i],out[2*i+1])
 assert 'File 1 : ' in out[-3],out[-3]
