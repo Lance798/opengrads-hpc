@@ -1556,7 +1556,7 @@ gaint i;
     vals[i] = g->scal[i] ? (gadouble *)*from : NULL;
     *from += sizeof(gadouble)*g->scal[i];
   }
-  pgr = (struct gagrid *)galloc(sizeof(struct gagrid),"picgrid");
+  pgr = gagnew();
   if (pgr==NULL) return (NULL);
   *pgr = g->grid;
   pgr->pfile = NULL;
@@ -1566,14 +1566,11 @@ gaint i;
   pgr->igrab = convs[g->conv[0]]; pgr->iabgr = convs[g->conv[1]];
   pgr->jgrab = convs[g->conv[2]]; pgr->jabgr = convs[g->conv[3]];
   pgr->ivals = vals[0]; pgr->iavals = vals[1]; pgr->jvals = vals[2]; pgr->javals = vals[3];
-  if (g->size==0) {
-    pgr->grid = &(pgr->rmin);
-    pgr->umask = &(pgr->umin);
-    return (pgr);
+  if (gagroom(pgr)) {
+    gagfre(pgr);
+    return (NULL);
   }
-  pgr->grid = (gadouble *)galloc(sizeof(gadouble)*g->size,"picgridd");
-  pgr->umask = (char *)galloc(g->size,"picgridu");
-  if (pgr->grid==NULL || pgr->umask==NULL) return (NULL);
+  if (pgr->idim<0) return (pgr);                   /* its value came with the grid */
   memcpy(pgr->grid,*from,sizeof(gadouble)*g->size);
   *from += sizeof(gadouble)*g->size;
   memcpy(pgr->umask,*from,g->size);

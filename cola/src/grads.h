@@ -1292,6 +1292,11 @@ gaint gashdc (struct gacmn *, gadouble);
     gat2ch: Date/Time to character form
     cmpch:  Compare two strings of specified length
     gafree: Free stuff hung off pst block
+    gagnew: Make a gagrid block with a single value
+    gaglike: Make a gagrid block like another one, without values
+    gagroom: Get memory for the values of a grid
+    gagalong: Let a dimension of a grid run along one of a file
+    gagturn: Exchange the two dimensions of a grid
     gagfre: Free gagrid block and associated data
     gasfre: Free gastn block and associated data
     gagbb:  Unpack bit value
@@ -1343,6 +1348,11 @@ gadouble *gamo32(gaint,gaint);
 gaint gat2ch (struct dt *, gaint, char *, gaint);
 gaint cmpch (char *, char *, gaint);
 void gafree (struct gastat *);
+struct gagrid *gagnew (void);
+struct gagrid *gaglike (struct gagrid *);
+gaint gagroom (struct gagrid *);
+void gagalong (struct gagrid *, gaint, struct gafile *, gaint);
+void gagturn (struct gagrid *);
 void gagfre (struct gagrid *);
 void gasfre (struct gastn *);
 void fnmexp (char *, gaint, char *, char *);

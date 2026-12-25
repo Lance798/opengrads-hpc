@@ -2455,6 +2455,74 @@
 > q defval u 3 3
  Warning: defined name not found
  Warning: defined name not found
+@ open grid.ctl ; set lon 50 ; set lat 20 ; set z 1 5 ; set t 1 9 ; d u
+> q gr2w 3 2
+ Time = 12:00Z01JAN2020 Lev = 850
+> q gr2xy 3 2
+ X = 3.75 Y = 2.5
+> q xy2gr 5 4
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-crashes
++Tdim = 4.11111 Zdim = 3
+> q xy2w 5 4
+ Time = 18:40Z01JAN2020 Lev = 700
+> q w2gr 12z02jan2020 600
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-crashes
++Tdim = 7 Zdim = 3.5
+> q w2xy 12z02jan2020 600
+ X = 8.25 Y = 5
+@ open grid.ctl ; set lon 0 200 ; set xyrev on ; set lat 20 ; set lev 1000 300 ; d u
+> q gr2w 3 2
+ Lev = 700 Lon = 10
+> q gr2xy 3 2
+ X = 5.35714 Y = 1.35
+> q xy2gr 5 4
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-Zdim = 73.7778 Xdim = 7.14286
++Zdim = 2.81481 Xdim = 9.57143
+> q xy2w 5 4
+ Lev = 727.778 Lon = 85.7143
+> q w2gr 600 100
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-Zdim = 61 Xdim = 7
++Zdim = 3.5 Xdim = 11
+> q w2xy 600 100
+ X = 6.64286 Y = 4.5
+@ open grid.ctl ; set lon 0 200 ; set xyrev on ; set lev 850 ; set mproj off ; d u
+> q gr2w 3 2
+ Lat = -70 Lon = 10
+> q gr2xy 3 2
+ X = 2.5 Y = 1.35
+> q xy2gr 5 4
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-Ydim = -1 Xdim = 18.5714
++Ydim = 8 Xdim = 9.57143
+> q xy2w 5 4
+ Lat = -20 Lon = 85.7143
+> q w2gr 20 100
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-Ydim = 3 Xdim = 20
++Ydim = 12 Xdim = 11
+> q w2xy 20 100
+ X = 7 Y = 4.5
+@ open grid.ctl ; set lon 0 200 ; set xyrev on ; set lat 20 ; set t 1 9 ; d u
+> q gr2w 3 2
+ Time = 12:00Z01JAN2020 Lon = 10
+> q gr2xy 3 2
+ X = 3.75 Y = 1.35
+> q xy2gr 5 4
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-crashes
++Tdim = 4.11111 Xdim = 9.57143
+> q xy2w 5 4
+ Time = 18:40Z01JAN2020 Lon = 85.7143
+> q w2gr 12z02jan2020 100
+! grid coordinates are those of the axes as they are drawn (1.0.19)
+-crashes
++Tdim = 7 Xdim = 11
+> q w2xy 12z02jan2020 100
+ X = 8.25 Y = 4.5
 @ open ens.ctl ; set e 2
 > q gxout
 ! the general type is what set gxout made it, here

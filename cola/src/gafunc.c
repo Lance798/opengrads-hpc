@@ -826,7 +826,7 @@ char *valu;
 gaint ffif (struct gafunc *pfc, struct gastat *pst) {
 struct gastat pst2,pst3;
 struct gagrid *mypgr=NULL,*pgr1,*pgrres1,*pgrres2,*pgrres3;
-gaint rc,i,savaloc;
+gaint rc,i,size,savaloc;
 
   if (pfc->argnum!=3) {
     gaprnt (0,"Error from IF:  Too many or too few args \n");
@@ -866,32 +866,16 @@ gaint rc,i,savaloc;
      step.  We will re-use the scaling info, but we have to be
      careful with the alocf issue. */
 
-  mypgr = galloc(sizeof(struct gagrid),"ffif3");
-  if (mypgr==NULL) goto err1;
-
   pgr1 = pst->result.pgr;
   savaloc = pgr1->alocf;   /* preserve original alocf value */
-  *mypgr = *pgr1;
-  mypgr->alocf = 0;
+  mypgr = gaglike(pgr1);
+  if (mypgr==NULL) goto err1;
   pgr1->alocf = 0;   /* don't let scaling info get freed until we are ready */
-
-  /* Both branch operations modify their inputs. A one-dimensional condition
-     needs its own values/masks too; scalar pointers must refer to the copy's
-     embedded storage rather than the original condition. */
-  if (mypgr->idim != -1) {
-    mypgr->grid = NULL;
-    mypgr->umask = NULL;
-    mypgr->grid = galloc(sizeof(gadouble)*mypgr->isiz*mypgr->jsiz,"ffif1");
-    if (mypgr->grid==NULL) goto err1;
-    mypgr->umask = galloc(sizeof(char)*mypgr->isiz*mypgr->jsiz,"ffif2");
-    if (mypgr->umask==NULL) goto err1;
-    for (i=0; i<mypgr->isiz*mypgr->jsiz; i++) {
-      *(mypgr->grid+i) = *(pgr1->grid+i);
-      *(mypgr->umask+i) = *(pgr1->umask+i);
-    }
-  } else {
-    mypgr->grid = &mypgr->rmin;
-    mypgr->umask = &mypgr->umin;
+  if (gagroom(mypgr)) goto err1;
+  size = mypgr->isiz*mypgr->jsiz;
+  for (i=0; i<size; i++) {
+    *(mypgr->grid+i) = *(pgr1->grid+i);
+    *(mypgr->umask+i) = *(pgr1->umask+i);
   }
 
   /* Don't let gagrop free anything  */
@@ -933,11 +917,7 @@ gaint rc,i,savaloc;
   err1:
     if (mypgr) {
       pgr1->alocf = savaloc;
-      if (mypgr->idim>=0) {
-        if (mypgr->grid) gree(mypgr->grid,"ffif1");
-        if (mypgr->umask) gree(mypgr->umask,"ffif2");
-      }
-      gree(mypgr,"ffif3");
+      gagfre(mypgr);
     }
     gafree(pst);
     gafree(&pst2);
@@ -3638,23 +3618,13 @@ static void ave_section_at (struct gagrid *sec, gaint dim, gaint k, gaint siz,
 
 /* An owned output grid sliced from an immutable input section. */
 static struct gagrid *ave_section_grid(struct gagrid *sec, gaint dim, gaint at) {
-  struct gagrid *grid=galloc(sizeof(*grid),"avesectiongrid");
-  gaint r=sec->idim==dim ? sec->jdim : sec->idim;
+  struct gagrid *grid=gaglike(sec);
   if (!grid) return NULL;
-  *grid=*sec;
-  grid->idim=r; grid->jdim=-1; grid->jsiz=1;
-  grid->isiz=r<0 ? 1 : sec->idim==r ? sec->isiz : sec->jsiz;
+  if (sec->idim==dim) gagturn(grid);
+  grid->jdim=-1; grid->jsiz=1;
+  if (grid->idim<0) grid->isiz=1;
   grid->dimmin[dim]=grid->dimmax[dim]=sec->dimmin[dim]+at;
-  if (r==sec->jdim) {
-    grid->igrab=sec->jgrab; grid->iabgr=sec->jabgr;
-    grid->ivals=sec->jvals; grid->iavals=sec->javals; grid->ilinr=sec->jlinr;
-  }
-  if (r<0) { grid->grid=&grid->rmin; grid->umask=&grid->umin; }
-  else {
-    grid->grid=galloc((size_t)grid->isiz*sizeof(*grid->grid),"avesectionvalues");
-    grid->umask=galloc((size_t)grid->isiz,"avesectionmask");
-    if (!grid->grid || !grid->umask) { gagfre(grid); return NULL; }
-  }
+  if (gagroom(grid)) { gagfre(grid); return NULL; }
   ave_section_at(sec,dim,at,grid->isiz,grid->grid,grid->umask);
   return grid;
 }
@@ -4238,8 +4208,7 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   struct spatial_plan plan;
   struct gagrid *shape=NULL,*result=NULL;
   gadouble gr;
-  gaint first,last,r,rc=-1;
-  size_t n;
+  gaint first,last,rc=-1;
   if (dim>1 || (pst->idim!=2 && pst->jdim!=2) || pst->idim>2 || pst->jdim>2 ||
       !spatial_bulk_worthwhile(file,0,pst->idim>=0 && pst->jdim>=0 ? 2 : 1) ||
       !spatial_plan(pfc->argpnt[0],pst,&plan) || !plan.count) return -1;
@@ -4258,26 +4227,13 @@ static gaint spatial_cross_section(struct gafunc *pfc, struct gastat *pst,
   shape=sample.result.pgr;
   if (sample.type!=1 || shape->jdim>=0 || shape->idim>1) { gafree(&sample); return 1; }
   if (shape->isiz>INT_MAX/(last-first+1)) { rc=-1; goto done; }
-  n=(size_t)shape->isiz*(last-first+1);
-  result=galloc(sizeof(*result),"spatialresult"); if (!result) { rc=1; goto done; }
-  *result=*shape; result->alocf=0; result->grid=NULL; result->umask=NULL;
-  if (result->idim<0) result->idim=0; /* free allocated buffers on errors too */
-  result->grid=galloc(n*sizeof(*result->grid),"spatialresultvalues");
-  result->umask=galloc(n,"spatialresultmask");
-  if (!result->grid || !result->umask) { rc=1; goto done; }
+  result=gaglike(shape); if (!result) { rc=1; goto done; }
+  gagalong(result,shape->idim>=0,file,2);
+  if (shape->idim<0) result->isiz=last-first+1; else result->jsiz=last-first+1;
+  result->dimmin[2]=first; result->dimmax[2]=last;
+  if (gagroom(result)) { rc=1; goto done; }
   rc=spatial_series(pfc,pst,0,sel,first,last,shape,result->grid,result->umask,shape->undef);
   if (rc) goto done;
-  r=shape->idim;
-  if (r<0) {
-    result->idim=2; result->jdim=-1; result->isiz=last-first+1; result->jsiz=1;
-    result->igrab=file->gr2ab[2]; result->iabgr=file->ab2gr[2];
-    result->ivals=file->grvals[2]; result->iavals=file->abvals[2]; result->ilinr=file->linear[2];
-  } else {
-    result->jdim=2; result->jsiz=last-first+1;
-    result->jgrab=file->gr2ab[2]; result->jabgr=file->ab2gr[2];
-    result->jvals=file->grvals[2]; result->javals=file->abvals[2]; result->jlinr=file->linear[2];
-  }
-  result->dimmin[2]=first; result->dimmax[2]=last;
   pst->type=1; pst->result.pgr=result; result=NULL; rc=0;
 done:
   if (shape) gagfre(shape); if (result) gagfre(result);
@@ -6001,389 +5957,139 @@ erret:
   return (rc);
 }
 
-static gaint fftlp_run (struct gafunc *, struct gastat *);
+/* The grid in which tloop and eloop collect: the first result, which has one
+   dimension or none, and as its last one time or ensemble members. */
 
-/* tloop, with its progress shown while it runs */
+static struct gagrid *loop_result (struct gagrid *pgr, struct gafile *pfi, gaint dim, gaint first, gaint last) {
+struct gagrid *res;
+gaint i;
+
+  res = gaglike(pgr);
+  if (res==NULL) return (NULL);
+  res->pfile = NULL;
+  res->pvar = NULL;
+  res->exprsn = NULL;
+  for (i=0; i<5; i++) {
+    if (i!=res->idim) res->dimmin[i] = res->dimmax[i] = 0;
+  }
+  res->dimmin[dim] = first;
+  res->dimmax[dim] = last;
+  if (last>first) {
+    gagalong (res,res->idim>-1,pfi,dim);
+    if (res->jdim>-1) res->jsiz = 1+last-first;
+    else res->isiz = 1+last-first;
+  }
+  if (gagroom(res)) {
+    gagfre (res);
+    return (NULL);
+  }
+  return (res);
+}
+
+/* tloop and eloop: the expression for one time, or ensemble member, after
+   the other.  Many functions do not work while such a dimension varies. */
+
+static gaint loop_over (struct gafunc *pfc, struct gastat *pst, gaint dim) {
+struct gafile *pfi=pst->pfid;
+struct gagrid *pgr, *res=NULL;
+gaint i, n, at, first, last, rc=1;
+gadouble gr1, gr2;
+char *name;
+
+  name = (dim==3) ? "TLOOP" : "ELOOP";
+  if (pfc->argnum != 1) {
+    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",name);
+    gaprnt (0,pout);
+    gaprnt (0,"                   1 argument expected \n");
+    return (1);
+  }
+
+  /* Nothing to do if that dimension does not vary */
+  if (pst->idim!=dim && pst->jdim!=dim) return (gaexpr(pfc->argpnt[0],pst));
+
+  /* From where to where, in terms of grid space */
+  if (dim==3) {
+    gr1 = t2gr(pfi->abvals[3], &pst->tmin);
+    gr2 = t2gr(pfi->abvals[3], &pst->tmax);
+  } else {
+    gr1 = pst->dmin[4];
+    gr2 = pst->dmax[4];
+  }
+  first = (gaint)ceil(gr1-0.001);
+  last = (gaint)floor(gr2+0.001);
+  if (last<first) last = first;
+  gaprogtotal(last-first+1);
+
+  if (pst->idim==dim) {
+    pst->idim = pst->jdim;
+    pst->jdim = -1;
+  }
+  if (pst->jdim==dim) pst->jdim = -1;
+
+  for (at=first; at<=last; at++) {
+    if (dim==3) {
+      gr2t(pfi->grvals[3], (gadouble)at, &pst->tmin);
+      pst->tmax = pst->tmin;
+    } else {
+      pst->dmin[4] = at;
+      pst->dmax[4] = at;
+    }
+    i = gaexpr(pfc->argpnt[0],pst);
+    if (i) {
+      if (res==NULL) rc = i;
+      goto err;
+    }
+    if (pst->type==0) {     /* station data */
+      gafree (pst);
+      if (res==NULL) rc = -1;
+      goto err;
+    }
+    pgr = pst->result.pgr;
+    if (res==NULL) {
+      if (pgr->jdim!=-1 || pgr->idim==dim) {
+        snprintf(pout,1255,"Error from %s: Internal logic check 36\n",name);
+        gaprnt (0,pout);
+        gagfre (pgr);
+        goto err;
+      }
+      res = loop_result(pgr,pfi,dim,first,last);
+      if (res==NULL) {
+        gagfre (pgr);
+        goto err;
+      }
+    }
+    n = pgr->isiz;
+    for (i=0; i<n; i++) {
+      res->umask[(size_t)(at-first)*n+i] = (pgr->umask[i]!=0);
+      if (pgr->umask[i]!=0) res->grid[(size_t)(at-first)*n+i] = pgr->grid[i];
+    }
+    gagfre (pgr);
+    gaprogstep(at-first+1);
+  }
+  pst->result.pgr = res;
+  return (0);
+
+err:
+  gagfre (res);
+  return (rc);
+}
+
+/* tloop and eloop, with their progress shown while they run */
+
 gaint fftlp (struct gafunc *pfc, struct gastat *pst) {
 gaint lv, rc;
   lv = gaprogbeg("tloop", 0);
-  rc = fftlp_run(pfc, pst);
+  rc = loop_over(pfc, pst, 3);
   gaprogend(lv);
   return (rc);
 }
 
-static gaint fftlp_run (struct gafunc *pfc, struct gastat *pst) {
-struct gafile *pfi;
-struct gagrid *pgr, *res;
-gaint size, rc, t1, t2, tfirst, i, cont;
-gadouble gr1, gr2,*in, *out;
-char *inu, *outu;
-size_t sz;
-
-  /* Check for valid number of args       */
-
-  if (pfc->argnum != 1 ) {
-    gaprnt (0,"Error from TLOOP:  Too many or too few args \n");
-    gaprnt (0,"                   1 argument expected \n");
-    return (1);
-  }
-
-  /* If t is non-varying, treat this as a no-op.  */
-
-  if (pst->idim!=3 && pst->jdim!=3) {
-    rc = gaexpr(pfc->argpnt[0],pst);
-    return (rc);
-  }
-
-  /* Get start and end times in terms of grid space */
-
-  pfi = pst->pfid;
-  gr1 = t2gr(pfi->abvals[3], &pst->tmin);
-  gr2 = t2gr(pfi->abvals[3], &pst->tmax);
-  gr1 = ceil(gr1-0.001);
-  gr2 = floor(gr2+0.001);
-  t1 = (gaint)gr1;
-  t2 = (gaint)gr2;
-  if (t2<t1) t2 = t1;
-  tfirst = t1;
-  gaprogtotal(t2-t1+1);
-
-  /* Get 1st grid. */
-
-  gr2t(pfi->grvals[3], gr1, &pst->tmin);
-  if (pst->idim==3) {
-    pst->idim = pst->jdim;
-    pst->jdim = -1;
-  }
-  if (pst->jdim==3) pst->jdim = -1;
-  rc = gaexpr(pfc->argpnt[0],pst);
-  if (rc) return (rc);
-  if (pst->type==0) {
-    gafree (pst);
-    return (-1);
-  }
-  pgr = pst->result.pgr;
-
-  /* Check validity of 1st grid.  It should be a 1-D or a 0-D grid,
-     and it should not have a time-varying dimension.  */
-
-  if (pgr->jdim!=-1 || pgr->idim==3) {
-    gaprnt (0,"Error from TLOOP: Internal logic check 36\n");
-    goto err1;
-  }
-
-  /* Create output grid */
-
-  size = sizeof(struct gagrid);
-  sz = size;
-  res = (struct gagrid *)galloc(sz,"tloopres");
-  if (res==NULL) {
-    gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-    goto err1;
-  }
-  memset (res,0,sz);
-  size = 1+t2-t1;
-  size = size * pgr->isiz;
-  if (size>1) {
-    sz = size*sizeof(gadouble);
-    res->grid = (gadouble *)galloc(sz,"tloopgr");
-    if (res->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-      gree(res,"f423");
-      goto err1;
-    }
-    sz = size*sizeof(char);
-    res->umask = (char *)galloc(sz,"tloopgru");
-    if (res->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error:  TLOOP function\n");
-      gree(res->grid,"f424");
-      gree(res,"f425");
-      goto err1;
-    }
-  } else {
-    res->grid = &(res->rmin);
-    res->umask = &(res->umin);
-  }
-
-  res->alocf = 0;
-  res->pfile = NULL;
-  res->undef = pgr->undef;
-  res->pvar  = NULL;
-  res->exprsn = NULL;
-  for (i=0;i<5;i++) {
-    res->dimmin[i] = 0;
-    res->dimmax[i] = 0;
-  }
-  res->dimmin[3] = t1;
-  res->dimmax[3] = t2;
-  res->jwrld = 0;
-  if (pgr->isiz>1) {
-    res->dimmin[pgr->idim] = pgr->dimmin[pgr->idim];
-    res->dimmax[pgr->idim] = pgr->dimmax[pgr->idim];
-    res->idim = pgr->idim;
-    res->iwrld = pgr->iwrld;
-    res->isiz = pgr->isiz;
-    res->igrab = pgr->igrab;
-    res->iabgr = pgr->iabgr;
-    res->ilinr = pgr->ilinr;
-    res->ivals = pgr->ivals;
-    res->iavals = pgr->iavals;
-    if (t1==t2) {
-      res->jdim = -1;
-      res->jsiz = 1;
-    } else {
-      res->jdim = 3;
-      res->jsiz = 1+t2-t1;
-      res->jvals = pfi->grvals[3];
-      res->javals = pfi->abvals[3];
-      res->jgrab = NULL;
-      res->jlinr = 1;
-    }
-  } else {
-    res->jdim = -1;
-    res->jsiz = 1;
-    if (t1==t2) {
-      res->idim = -1;
-      res->isiz = 1;
-    } else {
-      res->idim = 3;
-      res->isiz = 1+t2-t1;
-      res->ivals = pfi->grvals[3];
-      res->iavals = pfi->abvals[3];
-      res->igrab = NULL;
-      res->ilinr = 1;
-    }
-  }
-
-  /* Loop and fill output grid.  */
-
-  cont = 1;
-  out = res->grid;
-  outu = res->umask;
-  while (cont) {
-    in = pgr->grid;
-    inu = pgr->umask;
-    for (i=0; i<pgr->isiz; i++) {
-      if (*inu==0) {
-	*outu=0;
-      }
-      else {
-	*out = *in;
-	*outu = 1;
-      }
-      in++; inu++; out++; outu++;
-    }
-    gagfre(pgr);
-    gaprogstep(t1-tfirst+1);
-    t1++;
-    if (t1<=t2) {
-      gr2t(pfi->abvals[3], (gadouble)t1, &pst->tmin);
-      pst->tmax = pst->tmin;
-      rc = gaexpr(pfc->argpnt[0],pst);
-      if (rc) goto err2;
-      pgr = pst->result.pgr;
-    } else cont = 0;
-  }
-  pst->result.pgr = res;
-  return (0);
-
-err1:
-  gagfre (pgr);
-  return (1);
-
-err2:
-  gagfre(res);
-  return(1);
-}
-
-static gaint ffelp_run (struct gafunc *, struct gastat *);
-
-/* eloop, with its progress shown while it runs */
 gaint ffelp (struct gafunc *pfc, struct gastat *pst) {
 gaint lv, rc;
   lv = gaprogbeg("eloop", 0);
-  rc = ffelp_run(pfc, pst);
+  rc = loop_over(pfc, pst, 4);
   gaprogend(lv);
   return (rc);
-}
-
-static gaint ffelp_run (struct gafunc *pfc, struct gastat *pst) {
-struct gafile *pfi;
-struct gagrid *pgr, *res;
-gaint size, rc, e1, e2, efirst, i, cont;
-gadouble gr1, gr2,*in, *out;
-char *inu, *outu;
-size_t sz;
-
-  /* Check for valid number of args       */
-  if (pfc->argnum != 1 ) {
-    gaprnt (0,"Error from ELOOP:  Too many or too few args \n");
-    gaprnt (0,"                   1 argument expected \n");
-    return (1);
-  }
-
-  /* If e is non-varying, treat this as a no-op.  */
-  if (pst->idim!=4 && pst->jdim!=4) {
-    rc = gaexpr(pfc->argpnt[0],pst);
-    return (rc);
-  }
-
-  /* Get start and end E indices */
-  pfi = pst->pfid;
-  gr1 = pst->dmin[4];
-  gr2 = pst->dmax[4];
-  gr1 = ceil(gr1-0.001);
-  gr2 = floor(gr2+0.001);
-  e1 = (gaint)gr1;
-  e2 = (gaint)gr2;
-  if (e2<e1) e2 = e1;
-  efirst = e1;
-  gaprogtotal(e2-e1+1);
-
-  /* Get 1st grid. */
-  pst->dmin[4] = e1;
-  if (pst->idim==4) {
-    pst->idim = pst->jdim;
-    pst->jdim = -1;
-  }
-  if (pst->jdim==4) pst->jdim = -1;
-  rc = gaexpr(pfc->argpnt[0],pst);
-  if (rc) return (rc);
-  if (pst->type==0) {
-    gafree (pst);
-    return (-1);
-  }
-  pgr = pst->result.pgr;
-
-  /* Check validity of 1st grid.  It should be a 1-D or a 0-D grid,
-     and it should not have a ensemble-varying dimension.  */
-  if (pgr->jdim!=-1 || pgr->idim==4) {
-    gaprnt (0,"Error from ELOOP: Internal logic check 36\n");
-    goto err1;
-  }
-
-  /* Create output grid */
-  size = sizeof(struct gagrid);
-  sz = size;
-  res = (struct gagrid *)galloc(sz,"eloopres");
-  if (res==NULL) {
-    gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-    goto err1;
-  }
-  memset (res,0,sz);
-  size = 1+e2-e1;
-  size = size * pgr->isiz;
-  if (size>1) {
-    sz = size*sizeof(gadouble);
-    res->grid = (gadouble *)galloc(sz,"eloopgr");
-    if (res->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-      gree(res,"f423e");
-      goto err1;
-    }
-    sz = size*sizeof(char);
-    res->umask = (char *)galloc(sz,"eloopgru");
-    if (res->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error:  ELOOP function\n");
-      gree(res->grid,"f424e");
-      gree(res,"f425e");
-      goto err1;
-    }
-  } else {
-    res->grid = &(res->rmin);
-    res->umask = &(res->umin);
-  }
-
-  res->alocf = 0;
-  res->pfile = NULL;
-  res->undef = pgr->undef;
-  res->pvar  = NULL;
-  res->exprsn = NULL;
-  for (i=0;i<5;i++) {
-    res->dimmin[i] = 0;
-    res->dimmax[i] = 0;
-  }
-  res->dimmin[4] = e1;
-  res->dimmax[4] = e2;
-  res->jwrld = 0;
-  if (pgr->isiz>1) {
-    res->dimmin[pgr->idim] = pgr->dimmin[pgr->idim];
-    res->dimmax[pgr->idim] = pgr->dimmax[pgr->idim];
-    res->idim = pgr->idim;
-    res->iwrld = pgr->iwrld;
-    res->isiz = pgr->isiz;
-    res->igrab = pgr->igrab;
-    res->iabgr = pgr->iabgr;
-    res->ilinr = pgr->ilinr;
-    res->ivals = pgr->ivals;
-    res->iavals = pgr->iavals;
-    if (e1==e2) {
-      res->jdim = -1;
-      res->jsiz = 1;
-    } else {
-      res->jdim = 4;
-      res->jsiz = 1+e2-e1;
-      res->jvals = pfi->grvals[4];
-      res->javals = pfi->abvals[4];
-      res->jgrab = pfi->gr2ab[4];
-      res->jabgr = pfi->ab2gr[4];
-      res->jlinr = 1;
-    }
-  } else {
-    res->jdim = -1;
-    res->jsiz = 1;
-    if (e1==e2) {
-      res->idim = -1;
-      res->isiz = 1;
-    } else {
-      res->idim = 4;
-      res->isiz = 1+e2-e1;
-      res->ivals = pfi->grvals[4];
-      res->iavals = pfi->abvals[4];
-      res->igrab = pfi->gr2ab[4];
-      res->iabgr = pfi->ab2gr[4];
-      res->ilinr = 1;
-    }
-  }
-
-  /* Loop and fill output grid.  */
-  cont = 1;
-  out = res->grid;
-  outu = res->umask;
-  while (cont) {
-    in = pgr->grid;
-    inu = pgr->umask;
-    for (i=0; i<pgr->isiz; i++) {
-      if (*inu==0) {
-	*outu=0;
-      }
-      else {
-	*out = *in;
-	*outu = 1;
-      }
-      in++; inu++; out++; outu++;
-    }
-    gagfre(pgr);
-    gaprogstep(e1-efirst+1);
-    e1++;
-    if (e1<=e2) {
-      pst->dmin[4] = e1;
-      pst->dmax[4] = pst->dmin[4];
-      rc = gaexpr(pfc->argpnt[0],pst);
-      if (rc) goto err2;
-      pgr = pst->result.pgr;
-    } else cont = 0;
-  }
-  pst->result.pgr = res;
-  return (0);
-
-err1:
-  gagfre (pgr);
-  return (1);
-
-err2:
-  gagfre(res);
-  return(1);
 }
 
 /* Reuse a native input for the common maskout(f,(f>cut)-0.5) form.
@@ -6932,11 +6638,11 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   struct gastn *stn;
   struct garpt *rpt;
   struct gagrid *pgr=NULL;
-  gadouble *levs, lev, vlo, vhi, uu=0, *gr=NULL;
-  gadouble *iv=NULL,*jv=NULL,diff,lld,lhd,llo,lhi,xdiff;
+  gadouble *levs=NULL, lev, vlo, vhi, uu, *gr;
+  gadouble *iv,*jv,diff,lld,lhd,llo,lhi,xdiff;
   gaint i,j,cnt,lcnt=0,scnt,flag,clnm,dim,lflg,ucnt;
   gaint noundef,rev=0;
-  char *gru=NULL;
+  char *gru;
   size_t sz;
 
   lflg = 1;
@@ -7058,24 +6764,24 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     }
   }
 
-  /* Allocate and fill the interpolated grid */
-  sz = sizeof(gadouble)*lcnt*scnt;
-  gr = (gadouble *)galloc(sz,"col2grgr");
-  if (gr==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for collection grid \n");
-    goto err;
-  }
-  sz = sizeof(char)*lcnt*scnt;
-  gru = (char *)galloc(sz,"col2grgru");
-  if (gru==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for collection umask \n");
-    goto err;
-  }
+  /* The interpolated grid: a column for each sounding, a row for each level */
+  pgr = gagnew();
+  if (pgr==NULL) goto err;
+  pgr->undef = clct0->stn->undef;
+  pgr->idim  = 0;  /* arbitrary */
+  pgr->jdim  = dim;
+  pgr->isiz = scnt;
+  pgr->jsiz = lcnt;
+  pgr->iwrld = 1;
+  pgr->dimmin[0] = 1; pgr->dimmax[0] = scnt;
+  pgr->dimmin[2] = 1; pgr->dimmax[2] = lcnt;
+  if (gagroom(pgr)) goto err;
+  gr = pgr->grid;
+  gru = pgr->umask;
   clct = clct0;
   i = 0;
   while (clct) {
     stn = clct->stn;
-    if (i==0) uu = stn->undef;
     for (j=0; j<lcnt; j++) {
       lev = *(levs+j);
       rpt = stn->rpt;
@@ -7139,41 +6845,16 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
     i++;
   }
 
-  /* Now create the grid structure for our new grid and
-     chain it in all the right places */
-
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"col2grpgr");
-  if (pgr==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for gagrid structure\n");
+  /* Its scaling, which belongs to it */
+  pgr->alocf = 1;
+  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*(scnt+2),"col2griv");
+  pgr->jvals = (gadouble *)galloc(sizeof(gadouble)*(lcnt+2),"col2grjv");
+  if (pgr->ivals==NULL || pgr->jvals==NULL) {
+    gaprnt (0,"Error from COLL2GR: failled to allocate memory for scaling \n");
     goto err;
   }
-
-  pgr->grid = gr;
-  pgr->umask = gru;
-  pgr->undef = uu;
-  pgr->isiz = scnt;
-  pgr->jsiz = lcnt;
-  pgr->idim  = 0;  /* arbitrary */
-  pgr->jdim  = dim;
-  pgr->iwrld = 1; pgr->jwrld = 0;
-  pgr->dimmin[0] = 1; pgr->dimmax[0] = scnt;
-  pgr->dimmin[2] = 1; pgr->dimmax[2] = lcnt;
-  pgr->exprsn = NULL;
-  pgr->ilinr = 0;
-  pgr->jlinr = 0;
-  sz = sizeof(gadouble)*(scnt+2);
-  iv = (gadouble *)galloc(sz,"col2griv");
-  if (iv==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for scnt \n");
-    goto err;
-  }
-  sz = sizeof(gadouble)*(lcnt+2);
-  jv = (gadouble *)galloc(sz,"col2grjv");
-  if (jv==NULL) {
-    gaprnt (0,"Error from COLL2GR: failled to allocate memory for lcnt \n");
-    goto err;
-  }
+  iv = pgr->ivals;
+  jv = pgr->jvals;
   *iv = (gadouble)scnt;
   *jv = (gadouble)lcnt;
   xdiff = pst->dmax[0] - pst->dmin[0];
@@ -7182,15 +6863,14 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   for (i=0; i<lcnt; i++) *(jv+i+1) = *(levs+i);
   *(jv+lcnt+1) = -999.9;
   *(iv+scnt+1) = -999.9;
-  pgr->ivals = iv;
-  pgr->jvals = jv;
+  pgr->ilinr = 0;
+  pgr->jlinr = 0;
   pgr->iavals = pgr->ivals;
   pgr->javals = pgr->jvals;
   pgr->igrab = gr2lev;
   pgr->jgrab = gr2lev;
   pgr->iabgr = lev2gr;
   pgr->jabgr = lev2gr;
-  pgr->alocf = 1;
 
   pst->type = 1;
   pst->result.pgr = pgr;
@@ -7199,14 +6879,8 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
 
  err:
   if (levs) gree(levs,"f429");
-  if (gr) gree(gr,"f430");
-  if (gru) gree(gru,"f431");
-  if (pgr) gagfre(pgr);
-  if (iv) gree(iv,"f432");
-  if (jv) gree(jv,"f433");
+  gagfre(pgr);
   return (1);
-
-
 }
 
 /* A station report as OACRES uses it.  The reports are in the order of the
@@ -8989,13 +8663,10 @@ size_t sz;
     analytical comparisons.  */
 
 gaint ffs2g1d (struct gafunc *pfc, struct gastat *pst) {
-gaint i,rc,size,idim,jdim;
+gaint i,rc;
 struct gagrid *pgr;
 struct gastn *stn;
 struct garpt *rpt;
-gadouble *val,*tvals;
-char *valundef;
-size_t sz;
 
   if (pfc->argnum!=1) {
     gaprnt (0,"Error from S2G1D: Too many or too few args \n");
@@ -9013,6 +8684,7 @@ size_t sz;
 
   if (pst->type==1) {
     gaprnt (0,"Error from S2G1D: Station data argument expected\n");
+    gafree(pst);
     return (1);
   }
 
@@ -9020,88 +8692,41 @@ size_t sz;
 
   if (stn->idim != 3 || stn->jdim != -1) {
     gaprnt (0,"Error from S2G1D: Logic Error 4; contact developer\n");
+    gafree(pst);
     return (1);
   }
 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"s2g1dpgr");
+  /* Fill in gagrid variables. The scaling of the time belongs to the grid. */
 
-  if (pgr==NULL) {
-    gaprnt (0,"Memory Allocation Error:  Grid Request Block\n");
-    return (1);
-  }
-
-  /* Fill in gagrid variables */
-
-  pgr->pfile = NULL;
+  pgr = gagnew();
+  if (pgr==NULL) goto err;
   pgr->undef = stn->undef;
+  pgr->idim = 3;
   pgr->isiz = 1 + stn->tmax - stn->tmin;
-  pgr->jsiz = 1;
-  idim = stn->idim; jdim = stn->jdim;
-  pgr->exprsn = NULL;
-  pgr->alocf = 1;
-  pgr->pvar  = NULL;
-  pgr->idim  = idim;
-  pgr->jdim  = jdim;
-  pgr->iwrld = 0;  pgr->jwrld = 0;
   for (i=0;i<3;i++) {
     pgr->dimmin[i] = 1;
     pgr->dimmax[i] = 1;
   }
   pgr->dimmin[3] = stn->tmin;
   pgr->dimmax[3] = stn->tmax;
-  pgr->ilinr = 1;
-  pgr->jlinr = 0;
-
-  sz = sizeof(gadouble)*8;
-  tvals = (gadouble *)galloc(sz,"s2g1dtvals");
-  if (tvals == NULL) {
+  if (gagroom(pgr)) goto err;
+  pgr->alocf = 1;
+  pgr->ivals = (gadouble *)galloc(sizeof(gadouble)*8,"s2g1dtvals");
+  if (pgr->ivals==NULL) {
     gaprnt (0,"Memory Allocation Error: Dimension array\n");
-    gree(pgr,"f459");
-    return (1);
+    goto err;
   }
+  for (i=0; i<8; i++) *(pgr->ivals+i) = *(stn->tvals+i);
+  pgr->iavals = pgr->ivals;
 
-  for (i=0; i<8; i++) {
-    *(tvals+i) = *(stn->tvals+i);
-  }
-  pgr->ivals = tvals;
-  pgr->iavals = tvals;
-  pgr->jvals = NULL;
-  /* this is for the grid */
-  sz = sizeof(gadouble)*pgr->isiz;
-  pgr->grid = (gadouble *)galloc(sz,"s2g1dgr");
-  if (pgr->grid == NULL) {
-    gaprnt (0,"Memory Allocation Error: Data array\n");
-    gree(pgr,"f460");
-    return (1);
-  }
-  /* this is for the undef mask */
-  sz = sizeof(char)*pgr->isiz;
-  pgr->umask = (char *)galloc(sz,"s2g2dgru");
-  if (pgr->umask == NULL) {
-    gaprnt (0,"Memory Allocation Error: Undef mask array\n");
-    gree(pgr,"f461");
-    return (1);
-  }
-
-  /* pre-fill the grid with undef values */
-  valundef = pgr->umask;
-  size = pgr->isiz;
-  for (i=0; i<size; i++) {
-    *valundef = 0;
-    valundef++;
-  }
-  /* now populate the grid with station values */
-  valundef = pgr->umask;
-  val = pgr->grid;
-  rpt = stn->rpt;
-  while (rpt!=NULL) {
+  /* All is missing but for the times with a report */
+  memset (pgr->umask,0,pgr->isiz);
+  for (rpt=stn->rpt; rpt!=NULL; rpt=rpt->rpt) {
     if (rpt->umask != 0) {
       i = (gaint)(rpt->tim) - stn->tmin;
-      *(val+i) = rpt->val;
-      *(valundef+i) = 1;
+      *(pgr->grid+i) = rpt->val;
+      *(pgr->umask+i) = 1;
     }
-    rpt=rpt->rpt;
   }
 
   gafree(pst);
@@ -9110,6 +8735,11 @@ size_t sz;
   pst->result.pgr = pgr;
 
   return (0);
+
+err:
+  gagfre(pgr);
+  gafree(pst);
+  return (1);
 }
 
 gaint ffudpi (struct gafunc *pfc, struct gastat *pst2, struct gaupb *upb) {

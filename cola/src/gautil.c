@@ -1601,6 +1601,101 @@ void gafree (struct gastat *pst) {
   }
 }
 
+/* Grids are made by gagnew and gaglike, get the memory for their values from
+   gagroom, and are given back by gagfre.  gagalong and gagturn know all that
+   belongs to one of the two dimensions of a grid.                            */
+
+/* A grid with a single value.  It belongs to no file and nothing varies.
+   Returns NULL, after a message, if there is no memory. */
+
+struct gagrid *gagnew (void) {
+struct gagrid *pgr;
+
+  pgr = (struct gagrid *)galloc(sizeof(struct gagrid),"grid");
+  if (pgr==NULL) {
+    gaprnt (0,"Memory Allocation Error:  grid \n");
+    return (NULL);
+  }
+  memset (pgr,0,sizeof(struct gagrid));
+  pgr->undef = -9.99e8;
+  pgr->idim = -1;
+  pgr->jdim = -1;
+  pgr->isiz = 1;
+  pgr->jsiz = 1;
+  pgr->ilinr = 1;
+  pgr->jlinr = 1;
+  pgr->grid = &(pgr->rmin);
+  pgr->umask = &(pgr->umin);
+  return (pgr);
+}
+
+/* A grid with the shape and the scaling of another one, but without its
+   values.  The memory of the scaling still belongs to the other one. */
+
+struct gagrid *gaglike (struct gagrid *from) {
+struct gagrid *pgr;
+
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
+  *pgr = *from;
+  pgr->alocf = 0;
+  pgr->grid = NULL;
+  pgr->umask = NULL;
+  return (pgr);
+}
+
+/* Memory for isiz times jsiz values and their mask.  A grid in which nothing
+   varies has its value in itself; gagfre goes by idim as well, so that has to
+   be set before.  Returns 1, after a message, if there is no memory. */
+
+gaint gagroom (struct gagrid *pgr) {
+size_t size;
+
+  if (pgr->idim<0) {
+    pgr->grid = &(pgr->rmin);
+    pgr->umask = &(pgr->umin);
+    return (0);
+  }
+  size = (size_t)pgr->isiz * pgr->jsiz;
+  pgr->grid = (gadouble *)galloc(size*sizeof(gadouble),"gridvals");
+  pgr->umask = (char *)galloc(size,"gridmask");
+  if (pgr->grid==NULL || pgr->umask==NULL) {
+    snprintf(pout,1255,"Memory Allocation Error:  grid of %i by %i \n",pgr->isiz,pgr->jsiz);
+    gaprnt (0,pout);
+    return (1);
+  }
+  return (0);
+}
+
+/* The rows of a grid (or its columns) are along a dimension of a file. */
+
+void gagalong (struct gagrid *pgr, gaint rows, struct gafile *pfi, gaint dim) {
+
+  if (rows) gagturn (pgr);
+  pgr->idim = dim;
+  pgr->igrab = (dim==3) ? NULL : pfi->gr2ab[dim];     /* time has its own routines */
+  pgr->iabgr = (dim==3) ? NULL : pfi->ab2gr[dim];
+  pgr->ivals = pfi->grvals[dim];
+  pgr->iavals = pfi->abvals[dim];
+  pgr->ilinr = pfi->linear[dim];
+  if (rows) gagturn (pgr);
+}
+
+/* Rows become columns, and columns rows.  The values stay as they are. */
+
+void gagturn (struct gagrid *pgr) {
+struct gagrid was=*pgr;
+
+  pgr->idim   = was.jdim;    pgr->jdim   = was.idim;
+  pgr->isiz   = was.jsiz;    pgr->jsiz   = was.isiz;
+  pgr->iwrld  = was.jwrld;   pgr->jwrld  = was.iwrld;
+  pgr->igrab  = was.jgrab;   pgr->jgrab  = was.igrab;
+  pgr->iabgr  = was.jabgr;   pgr->jabgr  = was.iabgr;
+  pgr->ivals  = was.jvals;   pgr->jvals  = was.ivals;
+  pgr->iavals = was.javals;  pgr->javals = was.iavals;
+  pgr->ilinr  = was.jlinr;   pgr->jlinr  = was.ilinr;
+}
+
 void gagfre (struct gagrid *pgr) {
 
   if (pgr==NULL) return;
@@ -1609,8 +1704,8 @@ void gagfre (struct gagrid *pgr) {
     if (pgr->jvals != NULL) gree(pgr->jvals,"f89");
   }
   if (pgr->idim>-1) {
-    gree(pgr->grid,"f90");
-    gree(pgr->umask,"f91");
+    if (pgr->grid != &(pgr->rmin)) gree(pgr->grid,"f90");
+    if (pgr->umask != &(pgr->umin)) gree(pgr->umask,"f91");
   }
   gree(pgr,"f92");
 }

@@ -466,7 +466,6 @@ gaint gaggrd (struct gagrid *pgrid) {
   char *gru;
   gaint x,i,id,jd,d[5],dx[5];
   gaint incr,rc,dflag,size,done,level;
-  size_t sz;
 #if USEHDF5==1
   hid_t dsid,vid;
   char *vname;
@@ -526,31 +525,10 @@ gaint gaggrd (struct gagrid *pgrid) {
   else pgr->isiz = 1;
   if (jd > -1)  pgr->jsiz = pgr->dimmax[jd] - pgr->dimmin[jd] + 1;
   else pgr->jsiz = 1;
+  if (gagroom(pgr)) return (1);
   size = pgr->isiz*pgr->jsiz;
-  if (size>1) {
-    /* this is for the grid */
-    sz  = (size_t)size * sizeof(gadouble);
-    gr = (gadouble *)galloc(sz,"gr");
-    if (gr==NULL) {
-      gaprnt (0,"Memory Allocation Error:  grid storage \n");
-      return (1);
-    }
-    pgr->grid = gr;
-    /* this is for the undef mask */
-    sz = size * sizeof(char);
-    gru = (char *)galloc(sz,"gru");
-    if (gru==NULL) {
-      gaprnt (0,"Memory Allocation Error:  undef grid storage \n");
-      return (1);
-    }
-    pgr->umask = gru;
-  } 
-  else {
-    pgr->grid = &(pgr->rmin);
-    gr = pgr->grid;
-    pgr->umask = &(pgr->umin);  
-    gru = pgr->umask;
-  }
+  gr = pgr->grid;
+  gru = pgr->umask;
 
   /* Handle predefined variable */
   if (pvr->levels<-900) {
@@ -2484,7 +2462,6 @@ off_t pos;
 gaint d[5],d1min=0,d1max=0,d2min=0,d2max=0,xt,yt;
 gadouble *v;
 char *vmask;
-size_t sz;
 
   /* If a dimension is a fixed dimension in the defined
      variable, it must be a fixed dimension in the output
@@ -2492,27 +2469,15 @@ size_t sz;
 
   id = pgr->idim;
   jd = pgr->jdim;
-  if (jd>-1) {
-    if (pfi->dnum[jd]==1) {
-      jd = -1;
-      pgr->jdim = -1;
-      pgr->jsiz = -1;
-    }
+  if (jd>-1 && pfi->dnum[jd]==1) {
+    jd = -1;
+    pgr->jdim = -1;
   }
-  if (id>-1) {
-    if (pfi->dnum[id]==1) {
-      id = jd;
-      pgr->idim = pgr->jdim;
-      pgr->isiz = pgr->jsiz;
-      pgr->igrab = pgr->jgrab;
-      pgr->iabgr = pgr->jabgr;
-      pgr->ivals = pgr->jvals;
-      pgr->iavals = pgr->javals;
-      pgr->ilinr = pgr->jlinr;
-      jd = -1;
-      pgr->jdim = -1;
-      pgr->jsiz = 1;
-    }
+  if (id>-1 && pfi->dnum[id]==1) {
+    gagturn (pgr);
+    id = jd;
+    jd = -1;
+    pgr->jdim = -1;
   }
 
   /* Set up constants for array subscripting */
@@ -2543,23 +2508,7 @@ size_t sz;
   if (id>-1) pgr->isiz = 1 + d1max - d1min;
   if (jd>-1) pgr->jsiz = 1 + d2max - d2min;
   siz = pgr->isiz * pgr->jsiz;
-  if (siz>1) {
-    sz = sizeof(gadouble)*siz;
-    pgr->grid = (gadouble *)galloc(sz,"pgrg");
-    sz = sizeof(char)*siz;
-    pgr->umask = (char *)galloc(sz,"pgrgu");
-    if (pgr->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error: Grid Request\n");
-      return (2);
-    }
-    if (pgr->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error: Grid Request\n");
-      return (2);
-    }
-  } else {
-    pgr->grid = &(pgr->rmin);
-    pgr->umask = &(pgr->umin); 
-  }
+  if (gagroom(pgr)) return (2);
 
   /* Normalize time coordinate if not varying */
   /* JMA: This does not handle leap years properly!!!!  Gotta fix this someday */

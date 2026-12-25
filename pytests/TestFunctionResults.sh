@@ -482,6 +482,19 @@ class Functions(unittest.TestCase):
             self.assertEqual(places[0], places[1], text)
             self.assertIn(name+'  Val = 7', text)
 
+    def test_axes_of_an_exchanged_plot(self):
+        """Time by height has its time along X, and set xyrev on exchanges any axes: queries went by the ones before."""
+        for setup, x, y in ((['set x 4', 'set y 2', 'set z 1 4', 'set t 1 5'], ('T', '12z01jan2020', 3), ('Z', '700', 3)),
+                            (['set x 1 12', 'set y 2', 'set z 1 4', 'set t 2', 'set xyrev on'], ('Z', '700', 3), ('X', '90', 4)),
+                            (['set x 1 12', 'set y 2', 'set z 1 4', 'set t 2'], ('X', '90', 4), ('Z', '700', 3))):
+            for kind in 'contour', 'shaded', 'grfill':
+                text = grads('\n'.join(OPEN+setup+['set gxout '+kind, 'd u', 'q w2gr %s %s' % (x[1], y[1]), 'q w2xy %s %s' % (x[1], y[1]),
+                                                   'q gr2xy %d %d' % (x[2], y[2]), 'q gr2w %d %d' % (x[2], y[2])]))
+                self.assertIn('%sdim = %d  %sdim = %d\n' % (x[0], x[2], y[0], y[2]), text)
+                places = re.findall(r'^X = .*Y = .*$', text, re.M)
+                self.assertEqual(places[:1], places[1:], text)
+                self.assertIn({'T': 'Time = 12:00Z01JAN2020', 'Z': 'Lev = 700', 'X': 'Lon = 90'}[x[0]], text)
+
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
                      'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')

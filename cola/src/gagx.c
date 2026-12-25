@@ -6703,30 +6703,13 @@ struct gagrid *gaflip (struct gagrid *pgr, struct gacmn *pcm) {
 struct gagrid *pgr2;
 gadouble *gr1, *gr2;
 char *gru1, *gru2;
-gaint i, j, size;
-size_t sz;
+gaint i, j;
 
-  sz = sizeof(struct gagrid);
-  pgr2 = (struct gagrid *)galloc(sz,"pgrflip");
-  if (pgr2==NULL) {
-    gaprnt (0,"Memory Allocation Error:  gaflip pgr2 \n");
-    return (NULL);
-  }
-  *pgr2 = *pgr;
-  size = pgr->isiz * pgr->jsiz;
-  sz = size*sizeof(gadouble);
-  pgr2->grid = (gadouble *)galloc(sz,"grflip");
-  if (pgr2->grid == NULL) {
-    gaprnt (0,"Memory Allocation Error:  gaflip grid \n");
-    gree(pgr2,"f265");
-    return (NULL);
-  }
-  sz = size*sizeof(char);
-  pgr2->umask = (char *)galloc(sz,"gruflip");
-  if (pgr2->umask == NULL) {
-    gaprnt (0,"Memory Allocation Error:  gaflip umask \n");
-    gree(pgr2->grid,"f266");
-    gree(pgr2,"f267");
+  pgr2 = gaglike(pgr);
+  if (pgr2==NULL) return (NULL);
+  gagturn (pgr2);
+  if (gagroom(pgr2)) {
+    gagfre (pgr2);
     return (NULL);
   }
 
@@ -6743,18 +6726,6 @@ size_t sz;
       gru2 += pgr->jsiz;
     }
   }
-
-  pgr2->idim = pgr->jdim;
-  pgr2->jdim = pgr->idim;
-  pgr2->iwrld = pgr->jwrld; pgr2->jwrld = pgr->iwrld;
-  pgr2->isiz = pgr->jsiz;
-  pgr2->jsiz = pgr->isiz;
-  pgr2->igrab = pgr->jgrab;
-  pgr2->jgrab = pgr->igrab;
-  pgr2->ivals = pgr->jvals;
-  pgr2->jvals = pgr->ivals;
-  pgr2->ilinr = pgr->jlinr;
-  pgr2->jlinr = pgr->ilinr;
 
   /* Add new grid to list to be freed later */
 

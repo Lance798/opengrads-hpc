@@ -53,6 +53,7 @@ DIFFERENT = [
     ('calculations', r'\blterp\(.*,bessel\)', r'^\d+ \d+ ', 'lterp(...,bessel) leaves out the cubic term in the original'),
     ('pictures', r'(lon 0 350 ; set lat 20 .*|lat -60 60 ; set lev 850 ; set t 3|lon 50 ; set lat 20 .* set t (3|1 12)) > set gxout errbar ', '',
      'the axis has room for both ends of the bars here'),
+    ('texts', r'(set xyrev on|set z 1 5 ; set t 1 9) .*> q (xy2gr|w2gr)', '', 'grid coordinates are those of the axes as they are drawn (1.0.19)'),
     # what crosses a corner of the frame is cut there, and what lies on the frame is drawn (1.0.19)
     ('pictures', r'gxout (vector|errbar|linefill) ; d q;v|set gxout stream ; d u;v|t 2 9 > set gxout grid ; d q', '', CORNER),
     ('pictures', r'set mproj nps .*set gxout grfill |open region.* > set gxout shaded ; set lon 112 125 ', '', CORNER),
@@ -374,6 +375,11 @@ def texts():
                  ['set gxout vector', 'd u;v'], ['set gxout stat', 'd u'], ['set gxout stat', 'd u;v']):
         yield grid+more, asked
     yield ['open region.ctl', 'set gxout shaded', 'd t'], asked
+    # with the axes exchanged
+    places = listed('q gr2w 3 2|q gr2xy 3 2|q xy2gr 5 4|q xy2w 5 4')
+    yield (['open grid.ctl', 'set lon 50', 'set lat 20', 'set z 1 5', 'set t 1 9', 'd u'], places+['q w2gr 12z02jan2020 600', 'q w2xy 12z02jan2020 600'])
+    for vary, world in (('set lat 20 ; set lev 1000 300', '600 100'), ('set lev 850 ; set mproj off', '20 100'), ('set lat 20 ; set t 1 9', '12z02jan2020 100')):
+        yield ['open grid.ctl', 'set lon 0 200', 'set xyrev on', *vary.split(' ; '), 'd u'], places+['q w2gr '+world, 'q w2xy '+world]
     yield ['open ens.ctl', 'set e 2'], asked
     yield ['open stations.ctl'], asked
     yield ['open grid.ctl', 'open fine.ctl', 'set dfile 2', 'set t 3'], asked

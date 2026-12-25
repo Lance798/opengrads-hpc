@@ -1113,20 +1113,14 @@ gaint ga_time_display(char *expr,struct gastat *pst,struct gacmn *pcm) {
   shape=sample.result.pgr;
   if(shape->idim>=0 || !time_configure(&c,expr,pcm,pst,z1,z2,e,shape)) { gagfre(shape);gaprogend(lv);return -1; }
   c.idim=c.jdim=-1;model=sample;model.result.pgr=NULL;size=(size_t)nz*nt;
-  out=gagrvl(0);if(!out)goto error;
-  memset(out,0,sizeof(*out));
-  out->grid=galloc(size*sizeof(*out->grid),"timevalues");out->umask=galloc(size,"timemasks");
-  /* Set the non-scalar shape before cleanup so GAGFRE owns both buffers. */
-  out->idim=nz>1 ? 2 : 3;out->jdim=nz>1 && nt>1 ? 3 : -1;
+  out=gagnew();if(!out)goto error;
+  gagalong(out,0,f,nz>1 ? 2 : 3);
+  if(nz>1 && nt>1)gagalong(out,1,f,3);
   out->isiz=nz>1 ? nz : nt;out->jsiz=nz>1 ? nt : 1;
-  if(!out->grid || !out->umask)goto error;
   out->undef=c.undef;
   for(k=0;k<5;k++) { out->dimmin[k]=shape->dimmin[k];out->dimmax[k]=shape->dimmax[k]; }
   out->dimmin[2]=z1;out->dimmax[2]=z2;out->dimmin[3]=t1;out->dimmax[3]=t2;
-  out->igrab=out->idim==3 ? NULL : f->gr2ab[2];out->iabgr=out->idim==3 ? NULL : f->ab2gr[2];
-  out->ivals=f->grvals[out->idim];out->iavals=f->abvals[out->idim];out->ilinr=f->linear[out->idim];
-  out->iwrld=out->jwrld=0;
-  if(out->jdim>=0) { out->jgrab=NULL;out->jvals=f->grvals[3];out->jlinr=1; }
+  if(gagroom(out))goto error;
   rc=time_parallel(&c,t1,t2,1,out->grid,out->umask,pst);
   if(rc<0) {
     if(generic) { gagfre(shape);gagfre(out);gaprogend(lv);return -1; }

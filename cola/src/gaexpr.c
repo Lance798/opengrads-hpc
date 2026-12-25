@@ -867,35 +867,12 @@ gaint i;
 
 struct gagrid *gagrvl (gadouble val) {
 struct gagrid *pgr;
-gaint i;
-size_t sz;
 
-  /* Allocate memory */ 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"pgr1");
-  if (pgr==NULL) {
-    gaprnt (0,"Unable to allocate memory for grid structure \n");
-    return (NULL);
-  }
-  /* Fill in gagrid variables */
-  pgr->pfile = NULL;
-  pgr->undef = -9.99e8;
-  pgr->pvar  = NULL;
-  pgr->idim  = -1;
-  pgr->jdim  = -1;
-  pgr->alocf = 0;
-  for (i=0;i<5;i++) {
-    pgr->dimmin[i]=0;
-    pgr->dimmax[i]=0;
-  }
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
   pgr->rmin = val;
   pgr->rmax = val;
-  pgr->grid = &pgr->rmin;
   pgr->umin = 1;
-  pgr->umask = &pgr->umin;
-  pgr->isiz = 1;
-  pgr->jsiz = 1;
-  pgr->exprsn = NULL;
   return (pgr);
 }
 
@@ -912,11 +889,10 @@ gadouble (*conv) (gadouble *, gadouble);
 gadouble dmin[5],dmax[5],d1,d2;
 gadouble *cvals,*r,*r2;
 gafloat wrot;
-gaint i,fnum,ii,jj,rc,dotflg,idim,jdim,dim,sbu;
+gaint i,fnum,ii,jj,rc,dotflg,dim,sbu;
 gaint id[5],toff=0;
 gaint size,j,dotest,defined;
 char *ru, *r2u, name[20], vnam[32], *pos;
-size_t sz;
 
   /* Get the variable or function name.  It must start with a
      letter, and consist of letters or numbers or underscore.  */
@@ -1162,26 +1138,14 @@ size_t sz;
      set to the first character past it.  We now need to set up
      the grid requestor block and get the grid.  */
 
-  pgr = NULL; 
-  sz = sizeof(struct gagrid);
-  pgr = (struct gagrid *)galloc(sz,"gpgr");
-  if (pgr==NULL) {
-    gaprnt (0,"Memory Allocation Error:  Grid Request Block\n");
-    return (NULL);
-  }
+  pgr = gagnew();
+  if (pgr==NULL) return (NULL);
 
   /* Fill in gagrid variables */
 
-  idim = pst->idim; 
-  jdim = pst->jdim;
-  pgr->alocf = 0;
   pgr->pfile = pfi;
   pgr->undef = pfi->undef;
   pgr->pvar  = pvar;
-  pgr->idim  = idim;
-  pgr->jdim  = jdim;
-  pgr->iwrld = 0;  
-  pgr->jwrld = 0;
   pgr->toff  = toff;
   for (i=0;i<5;i++) {
     if (dmin[i]<0.0) {
@@ -1197,40 +1161,15 @@ size_t sz;
       pgr->dimmax[i] = (gaint)(dmax[i]+0.1);
     }
   }
-  pgr->exprsn = NULL;
-  pgr->ilinr = 1;
-  pgr->jlinr = 1;
-  if (idim>-1 && idim!=3) {  
-    pgr->igrab = pfi->gr2ab[idim];
-    pgr->iabgr = pfi->ab2gr[idim];
-  }
-  if (jdim>-1 && jdim!=3) {
-    pgr->jgrab = pfi->gr2ab[jdim];
-    pgr->jabgr = pfi->ab2gr[jdim];
-  }
-  if (idim>-1 && jdim<=4) {    /* qqqqq xxxxx fix this later ? */
-    pgr->ivals  = pfi->grvals[idim];
-    pgr->iavals = pfi->abvals[idim];
-    pgr->ilinr  = pfi->linear[idim];
-  }
-  if (jdim>-1 && jdim<=4) {    /* qqqqq xxxxx fix this later ? */
-    pgr->jvals  = pfi->grvals[jdim];
-    pgr->javals = pfi->abvals[jdim];
-    pgr->jlinr  = pfi->linear[jdim];
-  }
-  pgr->grid = NULL;
-  pgr->umask = NULL;
+  if (pst->idim>-1) gagalong (pgr,0,pfi,pst->idim);
+  if (pst->jdim>-1) gagalong (pgr,1,pfi,pst->jdim);
 
   if (pfi && pvar && pfi->ppflag && pfi->ppwrot && pvar->vecpair>0) {
-    pgr2 = NULL; 
-    sz = sizeof(struct gagrid);
-    pgr2 = (struct gagrid *)galloc(sz,"gpgr2");
+    pgr2 = gaglike(pgr);
     if (pgr2==NULL) {
-      gaprnt (0,"Memory allocation error: Data I/O \n");
       gagfre(pgr);
       return (NULL);
     }
-    *pgr2 = *pgr;
   }
 
   /* Get grid */
@@ -1239,6 +1178,7 @@ size_t sz;
     snprintf(pout,1255,"Data Request Error:  Error for variable '%s'\n", vnam);
     gaprnt (0,pout);
     gagfre(pgr);
+    gagfre(pgr2);
     return (NULL);
   }
   if (rc<0) {
