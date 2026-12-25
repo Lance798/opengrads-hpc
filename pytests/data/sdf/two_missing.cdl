@@ -1,0 +1,19 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Two numbers stand for missing values.
+netcdf two_missing {
+dimensions:
+  lat = 2 ;
+  lon = 3 ;
+variables:
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  float v(lat, lon) ;
+    v:missing_value = -99.f, -98.f ;
+    v:scale_factor = 2.f ;
+data:
+  lat = 10, 20 ;
+  lon = 100, 110, 120 ;
+  v = 1, -99, 3, -98, 5, 6 ;
+}

@@ -168,6 +168,28 @@ if grep -Fq 'not evenly spaced' <<< "$output"; then
   exit 1
 fi
 
+# Which file of a template has which day was counted in the standard calendar, so
+# that from March of a leap year on each day had the values of the one before.
+for month in 02 03; do
+  cp "$sdf_fixtures/calendar_noleap.nc" "$test_root/month_2000$month.nc"
+done
+printf '%s\n' 'dset ^month_%y4%m2.nc' 'options template 365_day_calendar' \
+  'tdef time 6 linear 26feb2000 1dy' > "$test_root/months.ctl"
+output="$(
+  printf 'xdfopen %s\nset gxout print\nset prnopts %%g 6 1\nset lon 0\nset lat 0\nset t 1 6\nd v\nquit\n' "$test_root/months.ctl" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '1 7 13 1 7 13 '
+
+# An attribute missing_value with two numbers was written past the end of one.
+output="$(
+  printf 'sdfopen %s/two_missing.nc\nset gxout print\nset prnopts %%g 3 1\nd v\nq undef\nquit\n' "$sdf_fixtures" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '2 -9.99e+08 6 '
+check_text '-9.99e+08 10 12 '
+check_text 'Output undef value'
+
 # The number types that came with NetCDF-4, in the data, in the missing value,
 # and in "q attr"; a long list of whole numbers used to overrun its memory.
 commands="sdfopen $sdf_fixtures/netcdf4_types.nc
@@ -306,6 +328,23 @@ if [[ "$(grep -c 'is cut short' <<< "$output")" -ne 1 ]]; then
 fi
 check_text 'Error: Variable ta has 4 dimensions in the file, but 2 in the descriptor'
 check_text 'Undef count = 0  Valid count = 3358'
+
+# A single level in Pa was at 500.99 hPa instead of 500, so that nothing was there
+# to draw, and levels of 1000, 900, and 800 hPa were at -8900 and so on. Which way
+# levels without units go was left to chance.
+for levels in 'level_pa:500 500:101' 'levels_pa:1000 800:101 201 301' 'levels_plain:1 3:101 201 301'; do
+  IFS=: read -r levels range values <<< "$levels"
+  output="$(
+    printf 'sdfopen %s/%s.nc\nset gxout print\nset prnopts %%g 3 1\nset lat 10\nset lon 100\nset z 1 last\nd v\nquit\n' \
+      "$sdf_fixtures" "$levels" | OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+      "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+  )"
+  check_text "LEV set to $range "
+  if ! grep -Eqx "$values *" <<< "$output"; then
+    printf 'SDF regression test: the levels of %s are not in order: %s\n%s\n' "$levels" "$values" "$output" >&2
+    exit 1
+  fi
+done
 
 # A descriptor may fix a dimension (t,1,z,y,x), which 1.0.14 to 1.0.16 read
 # wrongly and 1.0.17 not at all. Dimensions that it lists but the variable does

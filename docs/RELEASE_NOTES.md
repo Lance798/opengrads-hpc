@@ -10,6 +10,10 @@ wrong without a message:
   the first file was used for all of them, also by OpenGrADS.
 - A descriptor that fixes a dimension by its number, as in `t,0,z,y,x`: wrong in
   1.0.14 to 1.0.16, and refused by 1.0.17.
+- `sdfopen` and a file with a single level in Pa, or with evenly spaced ones: the
+  levels were wrong, also in OpenGrADS.
+- Many files opened as one by `xdfopen` with `options template 365_day_calendar`: from
+  March of a leap year on, the values were those of the day before, in 1.0.9 to 1.0.17.
 
 The GrADS baseline remains `2.2.1.oga.1`.
 
@@ -39,12 +43,17 @@ The GrADS baseline remains `2.2.1.oga.1`.
 
 - Packed files that `open` or `xdfopen` take as one (`options template`), and
   descriptors that fix a dimension, as above.
+- Templates of `xdfopen` with a 365-day calendar, as above.
+- Levels with `sdfopen`: 50000 Pa, if it is the only one, was at 500.99 hPa, where
+  nothing is; 1000, 900, and 800 hPa given in Pa were at -8900, -18900, and -28900.
+  Levels without units could be upside down.
 - NetCDF and HDF5 variables for which the descriptor lists dimensions that they do
   not have, such as `rho=>rho 40 z,y,x` for a profile. The numbers beside the first
   were from anywhere, and 1.0.17 ended with compressed files.
 
 ### Fixed
 
+- NetCDF variables whose `missing_value` has more than one number could end GrADS.
 - A mistake in the first argument of `lterp` or `stnave`, behind another field, as
   in `d ts-lterp(tss,ps)`, ended GrADS.
 - Text in font 4, which has no file, and in fonts of your own, 6 to 9, was missing,
@@ -115,6 +124,19 @@ The GrADS baseline remains `2.2.1.oga.1`.
   NetCDF-4 file ended 1.0.17. The dimensions that the file does not have are now
   left out, by the other variables and the lengths, and the variable is the same along
   them.
+- **Templates of `xdfopen` with `365_day_calendar`.** Since 1.0.9 the days were counted
+  in the standard calendar to find out which file has which of them. From March of a
+  leap year on, each had the values of the day before, or none on the first of March.
+  `open` was not affected, nor was `sdfopen`.
+- **Levels in Pa with `sdfopen`,** in the original program too. A file with a single
+  level, such as `plev = 50000`, had it at 500.99 hPa instead of 500, so that everything
+  drawn from it was undefined; evenly spaced levels, such as 1000, 900, and 800 hPa, were
+  at -8900, -18900, and -28900. Unevenly spaced ones were right.
+- **An attribute `missing_value` with several numbers** could end GrADS as soon as the
+  variable was used, as there was room in memory for one of them only. The
+  first two of them count now; the original program knew the first at best.
+- **Levels without units with `sdfopen`** were upside down at random, as was the vertical
+  axis then. They now go up.
 - **`lterp` and `stnave` with a mistake in an argument** behind another operand, such
   as `ts-lterp(tss,ps)`, ended GrADS, in the original program too. `coll2gr` with a
   number beyond 31 read past its list.

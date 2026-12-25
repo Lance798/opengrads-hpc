@@ -1,0 +1,21 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Evenly spaced levels in Pa.
+netcdf levels_pa {
+dimensions:
+  plev = 3 ;
+  lat = 2 ;
+  lon = 3 ;
+variables:
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  float plev(plev) ;
+    plev:units = "Pa" ;
+  short v(plev, lat, lon) ;
+data:
+  lat = 10, 20 ;
+  lon = 100, 110, 120 ;
+  plev = 100000, 90000, 80000 ;
+  v = 101, 102, 103, 104, 105, 106,  201, 202, 203, 204, 205, 206,  301, 302, 303, 304, 305, 306 ;
+}
