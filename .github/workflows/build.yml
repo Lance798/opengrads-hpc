@@ -60,6 +60,7 @@ jobs:
           python3 pytests/TestReleaseNotes.py
           python3 pytests/TestLaunchers.py
           python3 pytests/TestPackageRunner.py
+          python3 pytests/TestTryScripts.py
           python3 pytests/check_function_catalog.py
 
       - name: Build, test, and package
@@ -150,6 +151,7 @@ jobs:
           python3 pytests/TestReleaseNotes.py
           OPENGRADS_TEST_BASH=/bin/bash python3 pytests/TestLaunchers.py
           python3 pytests/TestPackageRunner.py
+          python3 pytests/TestTryScripts.py
           python3 pytests/check_function_catalog.py
 
       - name: Build, test, and package

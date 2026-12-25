@@ -263,18 +263,24 @@ tar -xzf opengrads-hpc-1.0.18-linux-x86_64.tar.gz
 ./opengrads-hpc-1.0.18-linux-x86_64/opengrads --version
 ```
 
-Then run scripts of your own with both, each in a folder of its own. `diff` tells which
-pictures are not the same; the date in the corner is one reason, without `set grads off`
-in the script:
+Then run scripts of your own with both. This tells which of their pictures are not the
+same, and leaves all of them in `trial/old` and `trial/new`:
 
 ```bash
-old=~/opengrads-hpc-1.0.17-linux-x86_64/opengrads
-new=~/opengrads-hpc-1.0.18-linux-x86_64/opengrads
-mkdir try-old try-new
-(cd try-old && "$old" -blxc "run $HOME/scripts/plot.gs")
-(cd try-new && "$new" -blxc "run $HOME/scripts/plot.gs")
-diff -rq try-old try-new
+python3 release/try-scripts.py ~/opengrads-hpc-1.0.17-linux-x86_64 ~/opengrads-hpc-1.0.18-linux-x86_64 ~/scripts/*.gs
 ```
+
+```text
+plot.gs
+  line.png                     the same
+  map.png                      the same but for the time in the corner
+levels.gs
+  levels.png                   DIFFERENT: 6688 of 494400 points, from 35,115 to 764,515
+
+1 changed. Look at trial/old and trial/new.
+```
+
+A picture that differs is no mistake if the release notes say why.
 
 ### Changing the text of a release
 
