@@ -7,6 +7,7 @@ model.*      five days of a global model, from pytests/data
 cloud.*      an hour of small cumulus clouds over 6 x 6 km, made up
 monthly.*    ten years of monthly surface temperature, made up
 stations.*   temperature and wind at places in Taiwan, made up
+storm/       a run of the model VVMex, as it writes it; see vvmex.py
 
 Needs numpy and netCDF4. The numbers are the same every time.
 """
@@ -18,6 +19,8 @@ import sys
 
 import netCDF4
 import numpy as np
+
+import vvmex
 
 HERE = Path(__file__).resolve().parent
 RD, CP, G, P0, EPS, LV = 287.0, 1004.0, 9.81, 1.0e5, 0.622, 2.5e6
@@ -175,10 +178,15 @@ def stations(out):
         'v 0 99 northward wind [m/s]\nendvars\n')
 
 
+def runs(out):
+    for run in sorted(HERE.glob('*.xz')):
+        vvmex.unpack(run, out/run.stem)
+
+
 if __name__ == '__main__':
     directory = Path(sys.argv[1] if len(sys.argv) > 1 else 'samples')
     directory.mkdir(parents=True, exist_ok=True)
-    for make in model, cloud, monthly, stations:
+    for make in model, cloud, monthly, stations, runs:
         make(directory)
     for file in sorted(directory.iterdir()):
-        print('%9d  %s' % (file.stat().st_size, file.name))
+        print('%9d  %s' % (sum(part.stat().st_size for part in file.glob('*')) if file.is_dir() else file.stat().st_size, file.name))

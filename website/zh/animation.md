@@ -34,7 +34,7 @@ draw title Cloud water path and rising air
 animate
 ```
 
-![最後一張：雲水路徑加垂直風等值線](img/animation-whole.webp){ width="640" loading=lazy }
+![雲水路徑加垂直風等值線，所有時間](img/animation-whole.webp){ width="640" loading=lazy }
 
 | 指令 | 播放範圍 |
 | --- | --- |
@@ -73,7 +73,7 @@ while (t <= 7)
 endwhile
 ```
 
-把自己的指令加進 `frame` 就好，例如再畫一張小圖，或會變的標題：函數最後時間已經放在變數 `label`，在 `return` 前加一行 `'draw title Cloud water at 'label`，標題就會跟著時間變。改過的請另存檔名，因為 `animate` 會覆蓋它自己寫的腳本。
+把自己的指令加進 `frame` 就好，例如再畫一張小圖，或會變的標題。`set` 設定也要放在 `frame` 裡，因為每一張都從 `reset settings` 開始，會先回到預設值。函數最後時間已經放在變數 `label`，在 `return` 前加一行 `'draw title Cloud water at 'label`，標題就會跟著時間變。改過的請另存檔名，因為 `animate` 會覆蓋它自己寫的腳本。
 
 ## 存成影片 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> {#as-a-movie data-toc-label="存成影片"}
 

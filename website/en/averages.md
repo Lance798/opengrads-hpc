@@ -150,6 +150,8 @@ d aave(sst-clim,lon=190,lon=240,lat=-5,lat=5)
 draw title Anomaly, 170W-120W, 5S-5N [K]
 ```
 
+<!-- gallery: open monthly.ctl ; set t 1 12 ; define clim=ave(sst,t+0,t=120,1yr) ; modify clim seasonal -->
+
 ![Bars of the anomaly from 2011 to 2020](img/averages-index.webp){ width="640" loading=lazy }
 
 ## Running mean

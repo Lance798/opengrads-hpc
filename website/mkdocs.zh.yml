@@ -34,6 +34,8 @@ extra:
 
 nav:
   - 總覽: index.md
+  - 圖庫: gallery.md
+  - VVMex 輸出: vvmex.md
   - 開始使用:
       - install.md
       - quickstart.md

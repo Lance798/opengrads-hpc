@@ -11,6 +11,7 @@ docs_dir: en
 site_dir: site
 hooks: [hooks.py]
 extra_css: [assets/extra.css]
+extra_javascript: [assets/gallery.js]
 
 theme:
   name: material
@@ -73,8 +74,13 @@ validation:
   links:
     anchors: warn
 
+not_in_nav: |
+  /gallery/
+
 nav:
   - Overview: index.md
+  - Gallery: gallery.md
+  - VVMex output: vvmex.md
   - Getting started:
       - install.md
       - quickstart.md

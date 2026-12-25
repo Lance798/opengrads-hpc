@@ -96,7 +96,7 @@ d ta-273.15
 
 <div class="gallery" markdown>
 <figure markdown>
-![More in [Vectors](vectors.md)](img/plots-vector.webp){ loading=lazy }
+![One arrow for each grid point](img/plots-vector.webp){ loading=lazy }
 <figcaption markdown>
 **Arrows** More in [Vectors](vectors.md).
 
