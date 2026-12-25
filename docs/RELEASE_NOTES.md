@@ -53,6 +53,7 @@ The GrADS baseline remains `2.2.1.oga.1`.
 
 ### Fixed
 
+- NetCDF variables whose `missing_value` has more than one number could end GrADS.
 - A mistake in the first argument of `lterp` or `stnave`, behind another field, as
   in `d ts-lterp(tss,ps)`, ended GrADS.
 - Text in font 4, which has no file, and in fonts of your own, 6 to 9, was missing,
@@ -131,6 +132,9 @@ The GrADS baseline remains `2.2.1.oga.1`.
   level, such as `plev = 50000`, had it at 500.99 hPa instead of 500, so that everything
   drawn from it was undefined; evenly spaced levels, such as 1000, 900, and 800 hPa, were
   at -8900, -18900, and -28900. Unevenly spaced ones were right.
+- **An attribute `missing_value` with several numbers** could end GrADS as soon as the
+  variable was used, as there was room in memory for one of them only. The
+  first two of them count now; the original program knew the first at best.
 - **Levels without units with `sdfopen`** were upside down at random, as was the vertical
   axis then. They now go up.
 - **`lterp` and `stnave` with a mistake in an argument** behind another operand, such

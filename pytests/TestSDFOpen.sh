@@ -181,6 +181,15 @@ output="$(
 )"
 check_text '1 7 13 1 7 13 '
 
+# An attribute missing_value with two numbers was written past the end of one.
+output="$(
+  printf 'sdfopen %s/two_missing.nc\nset gxout print\nset prnopts %%g 3 1\nd v\nq undef\nquit\n' "$sdf_fixtures" |
+    OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 "$launcher" -bl -d gxdummy -h gxdummy 2>&1
+)"
+check_text '2 -9.99e+08 6 '
+check_text '-9.99e+08 10 12 '
+check_text 'Output undef value'
+
 # The number types that came with NetCDF-4, in the data, in the missing value,
 # and in "q attr"; a long list of whole numbers used to overrun its memory.
 commands="sdfopen $sdf_fixtures/netcdf4_types.nc
