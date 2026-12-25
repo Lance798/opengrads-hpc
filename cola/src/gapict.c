@@ -2511,8 +2511,7 @@ gaint i;
     s = fgets(head,sizeof(head),f);
     fclose(f);
     if (s==NULL || strncmp(head,PICHEAD,strlen(PICHEAD))) {
-      snprintf(pout,1255,"GXPRINT error: %.1000s exists, and gxprint did not write it; give another name\n",name);
-      gaprnt(0,pout);
+      gaprntf (0,"GXPRINT error: %.1000s exists, and gxprint did not write it; give another name\n",name);
       return (1);
     }
   }
@@ -2538,8 +2537,7 @@ gaint i;
     gaprnt(0,"GXPRINT error: output error\n");
     return (1);
   }
-  snprintf(pout,1255,"Created GS file %.1000s\n",name);
-  gaprnt(2,pout);
+  gaprntf (2,"Created GS file %.1000s\n",name);
   if (*msg) gaprnt(1,msg);
   return (0);
 }

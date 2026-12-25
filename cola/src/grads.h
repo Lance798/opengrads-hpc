@@ -896,6 +896,7 @@ void setupba(struct gaupb *);
     gaopen: Open a data file from a descriptor file
     cleanup: Clean up an input record
     gaprnt: Process output messages
+    gaprntf: The same, written as printf does (in gautil.c)
     prntgaattr: Print out a descriptor attribute 
     gagsdo: Execute command for a script
     getpst: Allocate and initialize a gastat block              */
@@ -937,6 +938,11 @@ void cleanup (char *);
 void mygreta(char *);
 struct gastat *getpst (struct gacmn *);
 void gaprnt (gaint, const char *);
+#ifdef __GNUC__
+void gaprntf (gaint, const char *, ...) __attribute__ ((format (printf, 2, 3)));
+#else
+void gaprntf (gaint, const char *, ...);
+#endif
 void gaopnote (const char *);
 void gaopnotes (struct gafile *);
 gaint prntgaattr (struct gafile *, const char *, gaint, gaint);

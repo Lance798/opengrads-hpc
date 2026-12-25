@@ -123,8 +123,7 @@ static gaint sdf_index_axis(struct gafile *pfi, gaint dim, gaint dimid) {
     first = 1.0;
   }
   if ((vals = (gadouble *)galloc(sizeof(gadouble)*6,"indexvals")) == NULL) {
-    snprintf(pout,1255,"gadsdf: Unable to allocate memory for %s coordinate axis values\n",axis);
-    gaprnt(0,pout);
+    gaprntf (0,"gadsdf: Unable to allocate memory for %s coordinate axis values\n",axis);
     return Failure;
   }
   *(vals)   = 1.0;
@@ -171,8 +170,7 @@ static gaint sdf_calendar(struct gafile *pfi, struct gavar *Tcoord) {
   if ((!strncasecmp(val,"360_day",     7)) ||
       (!strncasecmp(val,"366_day",     7)) ||
       (!strncasecmp(val,"all_leap",    8))) {
-    snprintf(pout,1255,"SDF Error: the %s calendar is not supported; GrADS has the standard and 365-day calendars.\n",val);
-    gaprnt(0,pout);
+    gaprntf (0,"SDF Error: the %s calendar is not supported; GrADS has the standard and 365-day calendars.\n",val);
     return -1;
   }
   return 0;
@@ -394,8 +392,7 @@ gaint gasdfopen (char *args, struct gacmn *pcm) {
     pcm->pfid = pcm->pfi1; 
     pcm->dfnum = 1;
   }
-  snprintf(pout,1255,"SDF file %s is open as file %i\n",pfi->name,pcm->fnum);
-  gaprnt (2,pout);
+  gaprntf (2,"SDF file %s is open as file %i\n",pfi->name,pcm->fnum);
 
   /* If first file open, set up some default dimension ranges for the user */
   if (pcm->fnum==1) {
@@ -493,8 +490,7 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
   /* get remaining required metadata */
   rc = gadsdf(pfi, parms) ;
   if (rc==Failure) {
-    snprintf(pout,1255, "SDF Descriptor file %s was not successfully opened & parsed.\n", pfi->dnam) ;
-    gaprnt(0, pout) ;
+    gaprntf (0,"SDF Descriptor file %s was not successfully opened & parsed.\n", pfi->dnam);
     frepfi (pfi, 0) ;
     freeparms(&parms);
     if (pcm->fnum <= 1) { 
@@ -514,8 +510,7 @@ gaint gaxdfopen (char *args, struct gacmn *pcm) {
     return Failure;
   } 
   else {
-    snprintf(pout,1255, "SDF file %s is open as file %i\n", pfi->name, pcm->fnum);
-    gaprnt(2, pout);
+    gaprntf (2,"SDF file %s is open as file %i\n", pfi->name, pcm->fnum);
   }
 
   /* If SDF is first file open, set up some default dimension ranges for the user */
@@ -722,8 +717,7 @@ utUnit timeunit ;
       /* find the axis named in the descriptor file */
       Xcoord = find_var(pfi, parms.xdimname) ;
       if (!Xcoord) {
-	snprintf(pout,1255, "gadsdf: Can't find variable %s for X coordinate.\n",parms.xdimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Can't find variable %s for X coordinate.\n",parms.xdimname);
 	return Failure ;
       }
     } 
@@ -748,8 +742,7 @@ utUnit timeunit ;
   if (parms.isxdf && (!parms.xsrch)) {
     xdimid = find_dim(pfi, parms.xdimname) ;
     if (xdimid == -1) {
-      snprintf(pout,1255, "gadsdf: Lon dimension %s is not an SDF dimension.\n",parms.xdimname);
-      gaprnt(0,pout);
+      gaprntf (0,"gadsdf: Lon dimension %s is not an SDF dimension.\n",parms.xdimname);
       return Failure;
     }
   } else {
@@ -779,8 +772,7 @@ utUnit timeunit ;
       /* find the axis named in the descriptor file */
       Ycoord = find_var(pfi, parms.ydimname) ;
       if (!Ycoord) {
-	snprintf(pout,1255, "gadsdf: Can't find variable %s for Y coordinate.\n",parms.ydimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Can't find variable %s for Y coordinate.\n",parms.ydimname);
 	return Failure ;
       }
     } 
@@ -823,8 +815,7 @@ utUnit timeunit ;
   if (parms.isxdf && (!parms.ysrch)) {
     ydimid = find_dim(pfi, parms.ydimname) ;
     if (ydimid == -1) {
-      snprintf(pout,1255,"gadsdf: Lat dimension %s is not an SDF dimension.\n",parms.ydimname);
-      gaprnt(0,pout);
+      gaprntf (0,"gadsdf: Lat dimension %s is not an SDF dimension.\n",parms.ydimname);
       return Failure;
     }
   } 
@@ -861,8 +852,7 @@ utUnit timeunit ;
       /* find the axis named in the descriptor file */
       Zcoord = find_var(pfi, parms.zdimname) ;
       if (!Zcoord) {
-	snprintf(pout,1255,"gadsdf: Can't find variable %s for Z coordinate.\n",parms.zdimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Can't find variable %s for Z coordinate.\n",parms.zdimname);
 	return Failure ;
       }
     }
@@ -939,8 +929,7 @@ utUnit timeunit ;
   if (parms.isxdf && (!parms.zsrch)) {
     zdimid = find_dim(pfi, parms.zdimname) ;
     if (zdimid == -1) {
-      snprintf(pout,1255, "gadsdf: Lev dimension %s is not an SDF dimension.\n",parms.zdimname);
-      gaprnt(0,pout);
+      gaprntf (0,"gadsdf: Lev dimension %s is not an SDF dimension.\n",parms.zdimname);
       return Failure;
     }
   } else {
@@ -961,8 +950,7 @@ utUnit timeunit ;
       /* find the axis named in the descriptor file */
       Tcoord = find_var(pfi, parms.tdimname) ;
       if (!Tcoord) {
-	snprintf(pout,1255, "gadsdf: Can't find variable %s for T coordinate.\n",parms.tdimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Can't find variable %s for T coordinate.\n",parms.tdimname);
 	return Failure ;
       }
     }
@@ -1336,8 +1324,7 @@ utUnit timeunit ;
     if (parms.tdimname != NULL) {
       tdimid = find_dim(pfi, parms.tdimname) ;
       if (tdimid == -1) {
-	snprintf(pout,1255, "gadsdf: Time dimension %s is not an SDF dimension.\n",parms.tdimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Time dimension %s is not an SDF dimension.\n",parms.tdimname);
 	return Failure;
       }
     }
@@ -1353,9 +1340,8 @@ utUnit timeunit ;
 
   /* GrADS keeps one calendar for every open file */
   if (mfcmn.cal365 >= 0 && mfcmn.cal365 != pfi->calendar) {
-    snprintf(pout,1255,"SDF Error: this file uses the %s calendar, but the open files use the %s one.\n",
+    gaprntf (0,"SDF Error: this file uses the %s calendar, but the open files use the %s one.\n",
 	     pfi->calendar ? "365-day" : "standard", mfcmn.cal365 ? "365-day" : "standard");
-    gaprnt(0,pout);
     gaprnt(0,"  GrADS has one calendar at a time; close the open files first.\n");
     return Failure;
   }
@@ -1372,8 +1358,7 @@ utUnit timeunit ;
       /* find the axis named in the descriptor file */
       Ecoord = find_var(pfi, parms.edimname) ;
       if (!Ecoord) {
-	snprintf(pout,1255,"gadsdf: Can't find variable %s for Ensemble coordinate.\n",parms.edimname);
-	gaprnt(0,pout);
+	gaprntf (0,"gadsdf: Can't find variable %s for Ensemble coordinate.\n",parms.edimname);
 	return Failure ;
       }
     } 
@@ -1534,8 +1519,7 @@ utUnit timeunit ;
   if (parms.isxdf && (!parms.esrch)) {
     edimid = find_dim(pfi, parms.edimname) ;
     if (edimid == -1) {
-      snprintf(pout,1255,"gadsdf: Ensemble dimension %s is not an SDF dimension.\n",parms.edimname);
-      gaprnt(0,pout);
+      gaprntf (0,"gadsdf: Ensemble dimension %s is not an SDF dimension.\n",parms.edimname);
       return Failure;
     }
   } else {
@@ -1580,8 +1564,7 @@ utUnit timeunit ;
       /* get filename for initial time of current ensemble member  */
       ch = gafndt(pfi->name,&tdefe,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,ens->gt,e,&flag);   
       if (ch==NULL) {
-	snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
-	gaprnt(0,pout);
+	gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
 	goto err2;
       }
       pfi->fnums[(e-1)*pfi->dnum[3]+t-1] = j;                                                    
@@ -1591,8 +1574,7 @@ utUnit timeunit ;
 	gr2t(pfi->grvals[3],(gadouble)t,&tdef);
 	pos = gafndt(pfi->name,&tdef,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,e,&flag);  
 	if (pos==NULL) {
-	  snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
-	  gaprnt(0,pout);
+	  gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
 	  goto err2;
 	}
 	if (strcmp(ch,pos)!=0) {    /* filename has changed */
@@ -1961,8 +1943,7 @@ uint32 *uidata=NULL;
       break;
       
     default:
-      snprintf(pout,1255,"HDF coordinate axis data type %d not handled\n",dtype);
-      gaprnt(0,pout);
+      gaprntf (0,"HDF coordinate axis data type %d not handled\n",dtype);
       goto err1;
     };
     
@@ -2675,8 +2656,7 @@ char dimname[H4_MAX_NC_NAME+1];
       sds_id = SDselect(pfi->sdid, i);
       status = SDgetinfo(sds_id, sdsname, &rank, dim_sizes, &dtype, &natts);
       if (status == -1) {
-	snprintf(pout,1255,"read_metadata: SDgetinfo failed for sds_id=%d\n",sds_id);
-	gaprnt(0,pout);
+	gaprntf (0,"read_metadata: SDgetinfo failed for sds_id=%d\n",sds_id);
 	goto err3;
       }
       /* coordinate variables must have only 1 dimension */
@@ -2684,8 +2664,7 @@ char dimname[H4_MAX_NC_NAME+1];
 	dim_id = SDgetdimid(sds_id,0);                                  
 	status = SDdiminfo(dim_id, dimname, &dimsize, &dtype, &ndatts); 
 	if (status == -1) {
-	  snprintf(pout,1255,"read_metadata: SDdiminfo failed for sds_id=%d, dimid=%d\n",sds_id,dim_id);
-	  gaprnt(0,pout);
+	  gaprntf (0,"read_metadata: SDdiminfo failed for sds_id=%d, dimid=%d\n",sds_id,dim_id);
 	  goto err3;
 	}
 	/* name of dimension must match name of variable */
@@ -2787,20 +2766,17 @@ char dimname[H4_MAX_NC_NAME+1];
       /* get info about the current data set */
       sds_id = SDselect(pfi->sdid, i);
       if (sds_id==FAIL) {
-	snprintf(pout,1255,"read_metadata: SDselect failed for varid %d\n",i);
-	gaprnt(0,pout);
+	gaprntf (0,"read_metadata: SDselect failed for varid %d\n",i);
 	goto err3;
       }
       status = SDgetinfo(sds_id, name, &(pvar->nvardims), dim_sizes, &dtype, &natts);
       if (status == -1) {
-	snprintf(pout,1255,"read_metadata: SDgetinfo failed for varid %d\n",i);
-	gaprnt(0,pout);
+	gaprntf (0,"read_metadata: SDgetinfo failed for varid %d\n",i);
 	goto err3;
       }
       status = SDnametoindex(pfi->sdid, name);
       if (status == -1) {
-	snprintf(pout,1255,"read_metadata: SDnametoindex failed for varid %d\n",i);
-	gaprnt(0,pout);
+	gaprntf (0,"read_metadata: SDnametoindex failed for varid %d\n",i);
 	goto err3;
       }
       pvar->sdvid = status;
@@ -2821,8 +2797,7 @@ char dimname[H4_MAX_NC_NAME+1];
       else if (status == NC_NOERR)
 	status = nc_inq_var(pfi->ncid, i, name, NULL, NULL, pvar->vardimids, &natts);
       if (status != NC_NOERR) {
-	snprintf(pout,1255,"read_metadata: nc_inq_var failed to retrieve variable info for varid %d\n",i);
-	gaprnt(0,pout);
+	gaprntf (0,"read_metadata: nc_inq_var failed to retrieve variable info for varid %d\n",i);
 	handle_error(status);
 	goto err3;
       }
@@ -3040,8 +3015,7 @@ size_t sz;
       return(Failure);
     }
     if (SDattrinfo(sds_id, i, attname, &attr_dtype, &attr_count) == -1) {
-      snprintf(pout,1255,"SDattrinfo failed for variable %s, attribute number %d\n", varname, i);
-      gaprnt(2,pout);
+      gaprntf (2,"SDattrinfo failed for variable %s, attribute number %d\n", varname, i);
     }
     else {
       if (attr_count > 0) {
@@ -3162,16 +3136,14 @@ size_t sz;
 	    }
 	    break;
 	  default:
-	    snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", i, attr_dtype);
-	    gaprnt(2,pout);
+	    gaprntf (2,"Failed to retrieve attribute %d of type %d \n", i, attr_dtype);
 	  };
 	
 	if (gotatt) {
 	  /* Successfully extracted the attribute, so add a link to the list */
 	  sz = sizeof(struct gaattr);
 	  if ((newattrib = (struct gaattr *) galloc(sz,"newathdf")) == NULL) {
-	    snprintf(pout,1255,"read_hdfatts error: memory allocation failed when adding attribute number %d\n",i);
-	    gaprnt(2,pout);
+	    gaprntf (2,"read_hdfatts error: memory allocation failed when adding attribute number %d\n",i);
 	    if (cval)   { gree(cval,"f145");   cval=NULL;   }
 	    if (ucval)  { gree(ucval,"f146");  ucval=NULL;  }
 	    if (icval)  { gree(icval,"f147");  icval=NULL;  }
@@ -3306,8 +3278,7 @@ nc_type type;
     status = nc_inq_attname(cdfid, varid, i, attname);
     if (status != NC_NOERR) { 
       handle_error(status); 
-      snprintf(pout,1255,"read_ncatts: ncattname failed for varid %d attribute number %d\n",varid,i);
-      gaprnt(2,pout);
+      gaprntf (2,"read_ncatts: ncattname failed for varid %d attribute number %d\n",varid,i);
     }
     else {
       attlen=0; type=0;
@@ -3315,8 +3286,7 @@ nc_type type;
       status = nc_inq_att(cdfid, varid, attname, &type, &attlen);
       if (status != NC_NOERR) { 
 	handle_error(status); 
-	snprintf(pout,1255,"read_ncatts: nc_inq_att failed for varid %d attribute number %d\n",varid,i);
-	gaprnt(2,pout);
+	gaprntf (2,"read_ncatts: nc_inq_att failed for varid %d attribute number %d\n",varid,i);
       }
       else {
         if (attlen > 0) {
@@ -3332,8 +3302,7 @@ nc_type type;
 		gree(bval,"f22"); 
 		bval = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type BYTE\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type BYTE\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3348,8 +3317,7 @@ nc_type type;
 		gree(cval,"f24");
 		cval = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type CHAR\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type CHAR\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3363,8 +3331,7 @@ nc_type type;
               if (status != NC_NOERR) { 
 		gree(strval,"f24b"); strval = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type STRING\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type STRING\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3386,8 +3353,7 @@ nc_type type;
 		gree(sval,"f26");
 		sval=NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type SHORT\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type SHORT\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3401,8 +3367,7 @@ nc_type type;
 		gree(ival,"f28");
 		ival = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type LONG\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type LONG\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3416,8 +3381,7 @@ nc_type type;
 		gree(fval,"f30");
 		fval = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type FLOAT\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type FLOAT\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
@@ -3440,24 +3404,21 @@ nc_type type;
 		gree(dval,"f32");
 		dval = NULL;
 		handle_error(status); 
-		snprintf(pout,1255,"read_ncatts: failed to get %s attribute %d type DOUBLE\n",varname,i);
-		gaprnt(2,pout);
+		gaprntf (2,"read_ncatts: failed to get %s attribute %d type DOUBLE\n",varname,i);
 	      }
 	      else { 
 		gotatt=1; 
 	      }
             break;
 	    default:
-	      snprintf(pout,1255,"read_ncatts: %s attribute %d type %d not supported\n",varname,i,type);
-	      gaprnt(2,pout);
+	      gaprntf (2,"read_ncatts: %s attribute %d type %d not supported\n",varname,i,type);
 	    };
 	  
 	  if (gotatt) {
 	    /* Successfully extracted the attribute, so add a link to the list */
 	    sz = sizeof(struct gaattr);
 	    if ((newattrib = (struct gaattr *) galloc(sz,"newattr")) == NULL) {
-	      snprintf(pout,1255,"read_ncatts: memory allocation failed when adding attribute number %d\n",i);
-	      gaprnt(2,pout);
+	      gaprntf (2,"read_ncatts: memory allocation failed when adding attribute number %d\n",i);
 	      if (bval) { gree(bval,"f33"); bval = NULL; }
 	      if (cval) { gree(cval,"f34"); cval = NULL; }
 	      if (sval) { gree(sval,"f35"); sval = NULL; }
@@ -3568,8 +3529,7 @@ gaint read_one_dimension (struct gafile *pfi, struct gavar *coord,
       *data = ddata;
       break;
     default:
-      snprintf(pout,1255,"SDF coordinate axis data type %d not handled\n",dtype);
-      gaprnt(0,pout);
+      gaprntf (0,"SDF coordinate axis data type %d not handled\n",dtype);
       return Failure;
     };
   }
@@ -3897,9 +3857,8 @@ size_t sz;
       else {
         if ((pos = intprs(ch,&(pfi->dnum[0])))==NULL) goto err1;
 	if (pfi->dnum[0]<1) {
-	  snprintf(pout,1255,"Warning: Invalid XDEF syntax in %s -- Changing size of X axis from %d to 1 \n",
+	  gaprntf (1,"Warning: Invalid XDEF syntax in %s -- Changing size of X axis from %d to 1 \n",
 		  pfi->dnam,pfi->dnum[0]);
-	  gaprnt (1,pout);
 	  pfi->dnum[0] = 1;
 	}
         if (*pos != ' ') goto err1;
@@ -3943,9 +3902,8 @@ size_t sz;
       else {
         if ((pos = intprs(ch,&(pfi->dnum[1])))==NULL) goto err1 ;
 	if (pfi->dnum[1]<1) {
-	  snprintf(pout,1255,"Warning: Invalid YDEF syntax in %s -- Changing size of Y axis from %d to 1 \n",
+	  gaprntf (1,"Warning: Invalid YDEF syntax in %s -- Changing size of Y axis from %d to 1 \n",
 		  pfi->dnam,pfi->dnum[1]);
-	  gaprnt (1,pout);
 	  pfi->dnum[1] = 1;
 	}
         if (*pos!=' ') goto err1;
@@ -4026,9 +3984,8 @@ size_t sz;
       else {
         if ((pos = intprs(ch,&(pfi->dnum[2])))==NULL) goto err1 ;
 	if (pfi->dnum[2]<1) {
-	  snprintf(pout,1255,"Warning: Invalid ZDEF syntax in %s -- Changing size of Z axis from %d to 1 \n",
+	  gaprntf (1,"Warning: Invalid ZDEF syntax in %s -- Changing size of Z axis from %d to 1 \n",
 		  pfi->dnam,pfi->dnum[2]);
-	  gaprnt (1,pout);
 	  pfi->dnum[2] = 1;
 	}
         if (*pos!=' ') goto err1;
@@ -4095,9 +4052,8 @@ size_t sz;
  	  }
 	}
 	else if (pfi->dnum[3]<1) {
-	  snprintf(pout,1255,"Warning: Invalid TDEF syntax in %s -- Changing size of T axis from %d to 1 \n",
+	  gaprntf (1,"Warning: Invalid TDEF syntax in %s -- Changing size of T axis from %d to 1 \n",
 		  pfi->dnam,pfi->dnum[3]);
-	  gaprnt (1,pout);
 	  pfi->dnum[3] = 1;
 	}
         if (*pos!=' ') goto err1;
@@ -4151,9 +4107,8 @@ size_t sz;
       if ((ch = nxtwrd(ch)) != NULL) {
 	if ((pos = intprs(ch,&(pfi->dnum[EINDEX]))) == NULL) goto err1;
 	if (pfi->dnum[EINDEX]<1) {
-	  snprintf(pout,1255,"Warning: Invalid EDEF syntax in %s -- Changing size of E axis from %d to 1 \n",
+	  gaprntf (1,"Warning: Invalid EDEF syntax in %s -- Changing size of E axis from %d to 1 \n",
 		  pfi->dnam,pfi->dnum[EINDEX]);
-	  gaprnt (1,pout);
 	  pfi->dnum[EINDEX] = 1;
 	}
 	/* set up linear scaling */
@@ -4224,8 +4179,7 @@ size_t sz;
       while (i<pfi->vnum) {
         if (NEXTREC) {
           gaprnt (0,"gadxdf error: Unexpected EOF reading variables\n");
-          snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          gaprnt (2,pout);
+          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           goto retrn;
         }
 	/* Allow comments between VARS and ENDVARS */
@@ -4239,8 +4193,7 @@ size_t sz;
 	}
         if (cmpwrd("endvars",rec)) {
           gaprnt (0,"gadxdf error: Unexpected ENDVARS record\n");
-          snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          gaprnt (2,pout);
+          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           goto err9;
         }
 	/* Get the compound variable name (longnm=>abbrv). */
@@ -4261,8 +4214,7 @@ size_t sz;
 	  if ((ddfattr(mrec,pfi)) == -1) goto retrn;
 	}
         else {
-	  snprintf(pout,1255,"gadxdf error: Looking for \"endvars\", found \"%s\" instead.\n",rec);
-	  gaprnt (0,pout);
+	  gaprntf (0,"gadxdf error: Looking for \"endvars\", found \"%s\" instead.\n",rec);
 	  goto err9;
 	}
   	if (NEXTREC) {
@@ -4383,8 +4335,7 @@ size_t sz;
       /* get filename for initial time of current ensemble member  */
       ch = gafndt(pfi->name,&tdefe,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,ens->gt,e,&flag);   
       if (ch==NULL) {
-	snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
-	gaprnt(0,pout);
+	gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
 	goto err2;
       }
       /* set the pfi->tmplat flag to the flag returned by gafndt */
@@ -4402,8 +4353,7 @@ size_t sz;
 	gr2t(pfi->grvals[3],(gadouble)t,&tdef);
 	pos = gafndt(pfi->name,&tdef,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,e,&flag);  
 	if (pos==NULL) {
-	  snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
-	  gaprnt(0,pout);
+	  gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
 	  goto err2;
 	}
 	if (strcmp(ch,pos)!=0) {    /* filename has changed */

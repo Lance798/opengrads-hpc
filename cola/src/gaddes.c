@@ -82,8 +82,7 @@ void garecshow (struct garec *line) {
 char *rec;
   rec = line->first ? line->first : line->mrec;
   if (rec==NULL) return;
-  snprintf (pout,1255,"  --> %.1000s%s\n",rec,strlen(rec)>1000 ? " ..." : "");
-  gaprnt (0,pout);
+  gaprntf (0,"  --> %.1000s%s\n",rec,strlen(rec)>1000 ? " ..." : "");
 }
 
 /* The next line, as rec and mrec; not 0 at the end */
@@ -904,8 +903,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	/* open the pdef file */
         pdfi = fopen(pdefnm,"rb");
         if (pdfi==NULL) {
-          snprintf(pout,1255, "  Error opening pdef file:  %s\n",pdefnm);
-          gaprnt (0,pout);
+          gaprntf (0,"  Error opening pdef file:  %s\n",pdefnm);
           goto errm;
         }
       }
@@ -925,9 +923,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch = nxtwrd(rec)) == NULL) goto err1;
       if ( (pos = intprs(ch,&(pfi->dnum[0])))==NULL) goto err1;
       if (pfi->dnum[0]<1) {
-	snprintf(pout,1255,"Warning: Invalid XDEF syntax in %s -- Changing size of X axis from %d to 1 \n",
+	gaprntf (1,"Warning: Invalid XDEF syntax in %s -- Changing size of X axis from %d to 1 \n",
 		pfi->dnam,pfi->dnum[0]);
-        gaprnt (1,pout);
 	pfi->dnum[0] = 1;
       }
       if (*pos!=' ') goto err1;
@@ -954,9 +951,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch = nxtwrd(rec)) == NULL) goto err1;
       if ( (pos = intprs(ch,&(pfi->dnum[1])))==NULL) goto err1;
       if (pfi->dnum[1]<1) {
-	snprintf(pout,1255,"Warning: Invalid YDEF syntax in %s -- Changing size of Y axis from %d to 1 \n",
+	gaprntf (1,"Warning: Invalid YDEF syntax in %s -- Changing size of Y axis from %d to 1 \n",
 		pfi->dnam,pfi->dnum[1]);
-        gaprnt (1,pout);
 	pfi->dnum[1] = 1;
       }
       if (*pos!=' ') goto err1;
@@ -1031,9 +1027,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch = nxtwrd(rec)) == NULL) goto err1;
       if ( (pos = intprs(ch,&(pfi->dnum[2])))==NULL) goto err1;
       if (pfi->dnum[2]<1) {
-	snprintf(pout,1255,"Warning: Invalid ZDEF syntax in %s -- Changing size of Z axis from %d to 1 \n",
+	gaprntf (1,"Warning: Invalid ZDEF syntax in %s -- Changing size of Z axis from %d to 1 \n",
 		pfi->dnam,pfi->dnum[2]);
-        gaprnt (1,pout);
 	pfi->dnum[2] = 1;
       }
       if (*pos!=' ') goto err1;
@@ -1054,9 +1049,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ( (ch = nxtwrd(rec)) == NULL) goto err1;
       if ( (pos = intprs(ch,&(pfi->dnum[3])))==NULL) goto err1;
       if (pfi->dnum[3]<1) {
-	snprintf(pout,1255,"Warning: Invalid TDEF syntax in %s -- Changing size of T axis from %d to 1 \n",
+	gaprntf (1,"Warning: Invalid TDEF syntax in %s -- Changing size of T axis from %d to 1 \n",
 		pfi->dnam,pfi->dnum[3]);
-        gaprnt (1,pout);
 	pfi->dnum[3] = 1;
       }
       if (*pos!=' ') goto err1;
@@ -1095,9 +1089,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       if ((ch = nxtwrd(mrec)) == NULL) goto err1;
       if ((pos = intprs(ch,&(pfi->dnum[4])))==NULL) goto err1;
       if (pfi->dnum[4]<1) {
-	snprintf(pout,1255,"Warning: Invalid EDEF syntax in %s -- Changing size of E axis from %d to 1 \n",
+	gaprntf (1,"Warning: Invalid EDEF syntax in %s -- Changing size of E axis from %d to 1 \n",
 		pfi->dnam,pfi->dnum[4]);
-        gaprnt (1,pout);
 	pfi->dnum[4] = 1;
       }
       /* ensemble dimension is always linear -- set up linear scaling */
@@ -1173,8 +1166,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	  }
 	  if (cmpwrd("endedef",rec)) {
 	    gaprnt (0,"Open Error:  Unexpected ENDEDEF record\n");
-	    snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->dnum[4], j);
-	    gaprnt (2,pout);
+	    gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->dnum[4], j);
 	    goto err9;
 	  }
 	  /* get the ensemble name */
@@ -1222,8 +1214,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	      if ((ddfattr(mrec,pfi)) == -1) goto retrn;
 	    }
 	  } else {
-	    snprintf(pout,1255,"Open Error:  Looking for \"ENDEDEF\", found \"%s\" instead.\n",mrec);
-	    gaprnt (0,pout);
+	    gaprntf (0,"Open Error:  Looking for \"ENDEDEF\", found \"%s\" instead.\n",mrec);
 	    goto err9;
 	  }
 	  /* get a new record */
@@ -1277,8 +1268,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	/* get the complete variable declaration */
         if (NEXTREC) {
           gaprnt (0,"Open Error:  Unexpected EOF reading variables\n");
-          snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          gaprnt (2,pout);
+          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           goto retrn;
         }
 
@@ -1298,8 +1288,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 
         if (cmpwrd("endvars",rec)) {
           gaprnt (0,"Open Error:  Unexpected ENDVARS record\n");
-          snprintf(pout,1255, "Was expecting %i records.  Found %i.\n", pfi->vnum, i);
-          gaprnt (2,pout);
+          gaprntf (2,"Was expecting %i records.  Found %i.\n", pfi->vnum, i);
           goto err9;
         }
 	
@@ -1419,8 +1408,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	  }
 	}
         else {
-	  snprintf(pout,1255,"Open Error:  Looking for \"endvars\", found \"%s\" instead.\n",rec);
-	  gaprnt (0,pout);
+	  gaprntf (0,"Open Error:  Looking for \"endvars\", found \"%s\" instead.\n",rec);
 	  goto err9;
 	}
 	/* get a new record */
@@ -1442,8 +1430,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   err=0;
   for (i=0; i<7; i++) {
     if (flgs[i]) {
-      snprintf(pout,1255,"Open Error:  missing %s record \n",errs[i]);
-      gaprnt (0,pout);
+      gaprntf (0,"Open Error:  missing %s record \n",errs[i]);
       err=1;
     }
   }
@@ -1503,8 +1490,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       ens->gt = t2gr(pfi->abvals[3],&(ens->tinit));
       /* make sure time axis spans all ensemble members */
       if (ens->gt - 1 + ens->length > pfi->dnum[3]) {
-	snprintf(pout,1255,"Open Error:  ensemble %d (%s) extends beyond the time axis limits\n",j,ens->name);
-	gaprnt(0,pout);
+	gaprntf (0,"Open Error:  ensemble %d (%s) extends beyond the time axis limits\n",j,ens->name);
 	goto retrn;
       }
       j++; ens++;
@@ -1527,8 +1513,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   if (pfi->idxflg && mflag) {
     mfile = fopen (pfi->mnam, "rb");
     if (mfile==NULL) {
-      snprintf(pout,1255,"Open Error:  Can't open Station/Index map file %s \n",pfi->mnam);
-      gaprnt (0,pout); goto retrn;
+      gaprntf (0,"Open Error:  Can't open Station/Index map file %s \n",pfi->mnam); goto retrn;
     }
     if (mflag==2) goto skipread;
     
@@ -1591,8 +1576,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    for (i=0; i<pindx->hinum; i++) {
 	      rc = fread(urec,sizeof(unsigned char),4,mfile);
 	      if (rc!=4) { 
-		snprintf(pout,1255,"Error reading integer %d from header of GRIB1 index file\n",i); 
-		gaprnt(0,pout); goto retrn; 
+		gaprntf (0,"Error reading integer %d from header of GRIB1 index file\n",i); goto retrn; 
 	      }
 	      idum = gagby(urec,0,4);
 	      if (gagbb(urec,0,1)) idum = -idum;
@@ -1613,8 +1597,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    for (i=0; i<pindx->intnum; i++) {
 	      rc = fread(urec,sizeof(unsigned char),4,mfile);
 	      if (rc!=4) { 
-		snprintf(pout,1255,"Error reading integer %d from GRIB1 index file\n",i); 
-		gaprnt(0,pout); goto retrn; 
+		gaprntf (0,"Error reading integer %d from GRIB1 index file\n",i); goto retrn; 
 	      }
 	      idum = gagby(urec,0,4);
 	      if (gagbb(urec,0,1)) idum = -gagbb(urec,1,31);
@@ -1627,8 +1610,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    for (i=0; i<pindx->fltnum; i++) {
 	      rc = fread(urec,sizeof(unsigned char),4,mfile);
 	      if (rc!=4) { 
-		snprintf(pout,1255,"Error reading float %d from GRIB1 index file\n",i); 
-		gaprnt(0,pout); goto retrn; 
+		gaprntf (0,"Error reading float %d from GRIB1 index file\n",i); goto retrn; 
 	      }
 	      fdum = ibm2flt(urec);
 	      *(pindx->fltpnt+i) = fdum;
@@ -1762,8 +1744,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    if ((g2indx->g2intpnt = (gaint *)galloc(sz,"g2intpnt"))==NULL) goto err8;
 	    rc = fread(g2indx->g2intpnt,sizeof(gaint),g2indx->g2intnum,mfile);
 	    if (rc!=g2indx->g2intnum) {
-	      snprintf(pout,1255,"Error reading int array from GRIB2 index file, rc=%d\n",rc);
-	      gaprnt(0,pout); goto retrn;
+	      gaprntf (0,"Error reading int array from GRIB2 index file, rc=%d\n",rc); goto retrn;
 	    }
 	    if (swpflg) gabswp(g2indx->g2intpnt,g2indx->g2intnum);
 	    /* read the off_t index data */
@@ -1772,16 +1753,14 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	      if ((g2indx->g2bigpnt = (off_t *)galloc(sz,"g2bigpnt"))==NULL) goto err8;
 	      rc = fread(g2indx->g2bigpnt,sizeof(off_t),g2indx->g2intnum,mfile);
 	      if (rc!=g2indx->g2intnum) {
-	        snprintf(pout,1255,"Error reading off_t array from GRIB2 index file, rc=%d\n",rc);
-	        gaprnt(0,pout); goto retrn;
+	        gaprntf (0,"Error reading off_t array from GRIB2 index file, rc=%d\n",rc); goto retrn;
 	      }
 	      if (swpflg) gabswp8(g2indx->g2bigpnt,g2indx->g2intnum);
             }
 	  }
 	}
 	else {     
-	  snprintf(pout,1255,"Unknown GRIB2 index version number: %d\n",g2indx->version);
-	  gaprnt(0,pout); goto retrn;
+	  gaprntf (0,"Unknown GRIB2 index version number: %d\n",g2indx->version); goto retrn;
 	}
 	/* everything parsed OK, so hang the pindx off the gafile structure */
 	pfi->g2indx = g2indx;
@@ -1884,8 +1863,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	i=0;
 	while (1) {
 	  if (*(pair+i)=='\0') {
-	    snprintf(pout,1255,"Warning: VECTORPAIRS entry %s is not a pair, such as u,v without a blank\n",pair);
-	    gaprnt(1,pout);
+	    gaprntf (1,"Warning: VECTORPAIRS entry %s is not a pair, such as u,v without a blank\n",pair);
 	    break;
 	  }
 	  if (*(pair+i)==',') {
@@ -1907,8 +1885,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	      pu->isu = 1;
 	    }
 	    else {
-	      snprintf(pout,1255,"Warning: VECTORPAIRS variables %s,%s were not found \n",var1,var2);
-	      gaprnt(1,pout);
+	      gaprntf (1,"Warning: VECTORPAIRS variables %s,%s were not found \n",var1,var2);
 	    }
 	    break;
 	  }
@@ -2007,10 +1984,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       err=1;
     } else if (mcnt != pfi->dnum[3]) {
       gaprnt (0,"Open Error: Inconsistent time count\n");
-      snprintf(pout,1255,"  Count in station map file = %i\n",mcnt);
-      gaprnt (0,pout);
-      snprintf(pout,1255,"  Count in descriptor file = %i\n",pfi->dnum[3]);
-      gaprnt (0,pout);
+      gaprntf (0,"  Count in station map file = %i\n",mcnt);
+      gaprntf (0,"  Count in descriptor file = %i\n",pfi->dnum[3]);
       err=1;
     }
   }
@@ -2054,9 +2029,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   if (pfi->type==1) {
     if ((gadouble)pfi->dnum[0]*pfi->dnum[1] > 2147483647.0 && pfi->ncflg==0 && !pfi->adios2flg) {
       /* the places of the grids in the file count from this product */
-      snprintf(pout,1255,"Open Error: A grid of %d x %d points is too large for this kind of file\n",
+      gaprntf (0,"Open Error: A grid of %d x %d points is too large for this kind of file\n",
 	       pfi->dnum[0],pfi->dnum[1]);
-      gaprnt(0,pout);
       err=1;
       goto retrn;
     }
@@ -2293,8 +2267,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       /* get filename for initial time of current ensemble member  */
       ch = gafndt(pfi->name,&tdefe,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,ens->gt,e,&flag);   
       if (ch==NULL) {
-	snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
-	gaprnt(0,pout);
+	gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,ens->gt);
 	goto err8;
       }
       /* set the pfi->tmplat flag to the flag returned by gafndt */
@@ -2334,8 +2307,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	gr2t(pfi->grvals[3],(gadouble)t,&tdef);
 	pos = gafndt(pfi->name,&tdef,&tdefe,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,e,&flag);  
 	if (pos==NULL) {
-	  snprintf(pout,1255,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
-	  gaprnt(0,pout);
+	  gaprntf (0,"Open Error: couldn't determine data file name for e=%d t=%d\n",e,t);
 	  goto err8;
 	}
 	if (strcmp(ch,pos)!=0) {    /* filename has changed */
@@ -2808,8 +2780,7 @@ struct gaattr *parseattr (char *ch) {
     }
   } 
   else {
-    snprintf(pout,1255,"Error: attribute data type not handled: nctype = %d \n",nctype);
-    gaprnt(0,pout);
+    gaprntf (0,"Error: attribute data type not handled: nctype = %d \n",nctype);
     goto err;
   }
   

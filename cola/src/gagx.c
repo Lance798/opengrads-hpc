@@ -313,11 +313,11 @@ void gawgdsval(FILE* outfile, gafloat *val) {
 }
 
 void gawgdstime(FILE* outfile, gadouble *val) {
-  snprintf(pout,1255, "pre-byteswapped time: %g", *val); gaprnt(0, pout);
+  gaprntf (0,"pre-byteswapped time: %g", *val);
   if (BYTEORDER != 1) {  /* always write big endian for the GDS */
     ganbswp((char*)val, sizeof(gadouble));
   }
-  snprintf(pout,1255, "byteswapped time: %g", *val); gaprnt(0, pout);
+  gaprntf (0,"byteswapped time: %g", *val);
   fwrite(val, sizeof(gadouble), 1, outfile);
 }
 
@@ -416,22 +416,22 @@ void gaoutgds (struct gacmn *pcm) {
     gaprnt(0, ">>\t");
 
     if (sendstnid) {
-      snprintf(pout,1255, "stnid: %.8s  ", ref->stid); gaprnt(0, pout);
+      gaprntf (0,"stnid: %.8s  ", ref->stid);
       fwrite(stnidlen, sizeof(char), 4, outfile);
       fwrite(&(ref->stid), sizeof(char), 8, outfile);
     }
     if (sendlon) {
-      snprintf(pout,1255, "lon: %f  ", ref->lon); gaprnt(0, pout);
+      gaprntf (0,"lon: %f  ", ref->lon);
       outFloat = ref->lon;
       gawgdsval(outfile, &outFloat);
     } 
     if (sendlat) {
-      snprintf(pout,1255, "lat: %f  ", ref->lat); gaprnt(0, pout);
+      gaprntf (0,"lat: %f  ", ref->lat);
       outFloat = ref->lat;
       gawgdsval(outfile, &outFloat);
     }
     if (sendtime) {
-      snprintf(pout,1255, "time: %f  ", coardstime); gaprnt(0, pout);
+      gaprntf (0,"time: %f  ", coardstime);
       gawgdstime(outfile, &coardstime);
     }
     gaprnt(0, "\n\t");
@@ -449,9 +449,8 @@ void gaoutgds (struct gacmn *pcm) {
 	goto cleanup;
       }
       if (sendind) {
-	snprintf(pout,1255, "[%s: %f]  ", 
-		pcm->result[i].stn->pvar->abbrv, currpt[i]->val); 
-	gaprnt(0, pout);
+	gaprntf (0,"[%s: %f]  ", 
+		pcm->result[i].stn->pvar->abbrv, currpt[i]->val);
 	outFloat = currpt[i]->val;
 	gawgdsval(outfile, &outFloat);
       }
@@ -472,7 +471,7 @@ void gaoutgds (struct gacmn *pcm) {
 	fwrite(startrec, sizeof(char), 4, outfile);
 	
 	if (sendlev) {
-	  snprintf(pout,1255, "lev: %f  ", levelref->lev); gaprnt(0, pout);
+	  gaprntf (0,"lev: %f  ", levelref->lev);
 	  outFloat = levelref->lev;
 	  gawgdsval(outfile, &outFloat);
 	}
@@ -489,8 +488,8 @@ void gaoutgds (struct gacmn *pcm) {
 	    goto cleanup;
 	  }
 	  if (senddep) {
-	    snprintf(pout,1255, "[%s: %f]  ", pcm->result[i].stn->pvar->abbrv, 
-		    currpt[i]->val); gaprnt(0, pout);
+	    gaprntf (0,"[%s: %f]  ", pcm->result[i].stn->pvar->abbrv, 
+		    currpt[i]->val);
 	    outFloat = currpt[i]->val;
 	    gawgdsval(outfile, &outFloat);
 	  }
@@ -510,8 +509,8 @@ void gaoutgds (struct gacmn *pcm) {
   /*    gaprnt(0, "EOS\n"); */
   /*    fwrite(endrec, sizeof(char), 4, outfile); */
 
-  snprintf(pout,1255, "WRITEGDS: %d reports x %d vars written as %d records\n",
-	  pcm->result[0].stn->rnum, numvars, numreps); gaprnt(0, pout);
+  gaprntf (0,"WRITEGDS: %d reports x %d vars written as %d records\n",
+	  pcm->result[0].stn->rnum, numvars, numreps);
 
 cleanup:
   fclose(outfile);
@@ -533,8 +532,7 @@ char *gru;
     /* Data type grid */
     pgr = pcm->result[0].pgr;
     siz = pgr->isiz*pgr->jsiz;
-    snprintf(pout,1255,"Printing Grid -- %i Values -- Undef = %g\n", siz, pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Printing Grid -- %i Values -- Undef = %g\n", siz, pcm->undef);
     gr  = pgr->grid;
     gru = pgr->umask;
     lnum = 0;
@@ -580,15 +578,13 @@ char *gru;
   else {                           
     /* Data type station */
     stn = pcm->result[0].stn;
-    snprintf(pout,1255,"Printing Stations -- %i Reports -- Undef = %g\n", stn->rnum, pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Printing Stations -- %i Reports -- Undef = %g\n", stn->rnum, pcm->undef);
     rpt = stn->rpt;
     while (rpt && !gaqsig()) {
-	snprintf(pout,1255,"%c%c%c%c%c%c%c%c %-9.4g %-9.4g %-9.4g \n",
+	gaprntf (2,"%c%c%c%c%c%c%c%c %-9.4g %-9.4g %-9.4g \n",
 	   rpt->stid[0], rpt->stid[1], rpt->stid[2], rpt->stid[3],
            rpt->stid[4], rpt->stid[5], rpt->stid[6], rpt->stid[7],
            rpt->lon,rpt->lat,rpt->lev);
-      gaprnt(2,pout);
       if (pcm->prstr) {
         if (rpt->umask==0 && pcm->prudef) {
           pout[0]='U'; pout[1]='n'; pout[2]='d'; pout[3]='e'; pout[4]='f'; pout[5]='\0';
@@ -631,11 +627,9 @@ char lab[20];
   if (pcm->type[0] == 1) {          
     pgr = pcm->result[0].pgr;
     gaprnt(2,"Data Type = grid\n");
-    snprintf(pout,1255,"Dimensions = %i %i\n", pgr->idim, pgr->jdim);
-    gaprnt(2,pout);
+    gaprntf (2,"Dimensions = %i %i\n", pgr->idim, pgr->jdim);
     if (pgr->idim>-1) {
-      snprintf(pout,1255,"I Dimension = %i to %i", pgr->dimmin[pgr->idim], pgr->dimmax[pgr->idim]);
-      gaprnt(2,pout);
+      gaprntf (2,"I Dimension = %i to %i", pgr->dimmin[pgr->idim], pgr->dimmax[pgr->idim]);
       /* Linear scaling info */
       if (pgr->idim>-1 && pgr->ilinr==1) {     
         gaprnt(2," Linear");
@@ -653,8 +647,7 @@ char lab[20];
           gaprnt (2,pout);
         } else {
           conv = pgr->igrab;
-          snprintf(pout,1255," %g %g\n",conv(pgr->ivals,pgr->dimmin[pgr->idim]),*(pgr->ivals));
-          gaprnt (2,pout);
+          gaprntf (2," %g %g\n",conv(pgr->ivals,pgr->dimmin[pgr->idim]),*(pgr->ivals));
         }
       }
       /* Levels scaling info */
@@ -662,8 +655,7 @@ char lab[20];
         gaprnt(2," Levels");
         conv = pgr->igrab;
         for (i=pgr->dimmin[pgr->idim]; i<=pgr->dimmax[pgr->idim]; i++) {
-          snprintf(pout,1255," %g",conv(pgr->ivals,i));
-          gaprnt (2,pout);
+          gaprntf (2," %g",conv(pgr->ivals,i));
         }
         gaprnt (2,"\n");
       }
@@ -671,8 +663,7 @@ char lab[20];
       gaprnt(2,"I Dimension = -999 to -999\n");
     }
     if (pgr->jdim>-1) {
-      snprintf(pout,1255,"J Dimension = %i to %i",pgr->dimmin[pgr->jdim],pgr->dimmax[pgr->jdim]);
-      gaprnt(2,pout);
+      gaprntf (2,"J Dimension = %i to %i",pgr->dimmin[pgr->jdim],pgr->dimmax[pgr->jdim]);
       /* Linear scaling info */
       if (pgr->jdim>-1 && pgr->jlinr==1) {     
         gaprnt(2," Linear");
@@ -690,8 +681,7 @@ char lab[20];
           gaprnt (2,pout);
         } else {
           conv = pgr->jgrab;
-          snprintf(pout,1255," %g %g\n",conv(pgr->jvals,pgr->dimmin[pgr->jdim]),*(pgr->jvals));
-          gaprnt (2,pout);
+          gaprntf (2," %g %g\n",conv(pgr->jvals,pgr->dimmin[pgr->jdim]),*(pgr->jvals));
         }
       }
       /* Levels scaling info */
@@ -699,8 +689,7 @@ char lab[20];
         gaprnt(2," Levels");
         conv = pgr->jgrab;
         for (i=pgr->dimmin[pgr->jdim]; i<=pgr->dimmax[pgr->jdim]; i++) {
-          snprintf(pout,1255," %g",conv(pgr->jvals,i));
-          gaprnt (2,pout);
+          gaprntf (2," %g",conv(pgr->jvals,i));
         }
         gaprnt (2,"\n");
       }
@@ -708,10 +697,8 @@ char lab[20];
       gaprnt(2,"J Dimension = -999 to -999\n");
     }
     siz = pgr->isiz*pgr->jsiz;
-    snprintf(pout,1255,"Sizes = %i %i %i\n",pgr->isiz,pgr->jsiz,siz);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Undef value = %g\n",pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Sizes = %i %i %i\n",pgr->isiz,pgr->jsiz,siz);
+    gaprntf (2,"Undef value = %g\n",pcm->undef);
     ucnt = 0;  gcnt = 0; sum=0; sumsqr=0; 
     gr = pgr->grid;
     grumask = pgr->umask;
@@ -724,12 +711,10 @@ char lab[20];
 	gcnt++;
       }
     }
-    snprintf(pout,1255,"Undef count = %i  Valid count = %i\n",ucnt,gcnt);
-    gaprnt(2,pout);
+    gaprntf (2,"Undef count = %i  Valid count = %i\n",ucnt,gcnt);
     if (pgr->idim>-1) {
       gamnmx (pgr);
-      snprintf(pout,1255,"Min, Max = %g %g\n",pgr->rmin,pgr->rmax);
-      gaprnt(2,pout);
+      gaprntf (2,"Min, Max = %g %g\n",pgr->rmin,pgr->rmax);
       cint = 0.0;
       gacsel (pgr->rmin,pgr->rmax,&cint,&cmin,&cmax);
 
@@ -745,21 +730,17 @@ char lab[20];
         cmax = pgr->rmax+dum;
         cint = dum/5.0;
       }
-      snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
-      gaprnt(2,pout);
+      gaprntf (2,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
       gcntm1=gcnt-1;
       if(gcntm1<=0) gcntm1=1;
       gcnto=gcnt;
       if(gcnt<=0) gcnt=1;
-      snprintf(pout,1255,"Stats[sum,sumsqr,root(sumsqr),n]:     %g %g %g %d\n",
+      gaprntf (2,"Stats[sum,sumsqr,root(sumsqr),n]:     %g %g %g %d\n",
 	       sum,sumsqr,sqrt(sumsqr),gcnto);
-      gaprnt(2,pout);
-      snprintf(pout,1255,"Stats[(sum,sumsqr,root(sumsqr))/n]:     %g %g %g\n",
+      gaprntf (2,"Stats[(sum,sumsqr,root(sumsqr))/n]:     %g %g %g\n",
 	       sum/gcnt,sumsqr/gcnt,sqrt(sumsqr/gcnt));
-      gaprnt(2,pout);
-      snprintf(pout,1255,"Stats[(sum,sumsqr,root(sumsqr))/(n-1)]: %g %g %g\n",
+      gaprntf (2,"Stats[(sum,sumsqr,root(sumsqr))/(n-1)]: %g %g %g\n",
 	       sum/gcntm1,sumsqr/gcntm1,sqrt(sumsqr/gcntm1));
-      gaprnt(2,pout);
       dum=(sumsqr/gcnt)-((sum/gcnt)*(sum/gcnt));
       if(dum>0){
 	snprintf(pout,1255,"Stats[(sigma,var)(n)]:     %g %g\n",sqrt(dum),dum);
@@ -776,41 +757,33 @@ char lab[20];
       gaprnt(2,pout);
     } else {
       dum = gcnt ? pgr->rmin : pgr->undef;   /* as for a grid without values */
-      snprintf(pout,1255,"Min, Max = %g %g\n",dum,dum);
-      gaprnt(2,pout);
+      gaprntf (2,"Min, Max = %g %g\n",dum,dum);
     }
 
   } else {                           /* Data type station */
     gaprnt(2,"Data Type = station\n");
     stn = pcm->result[0].stn;
-    snprintf(pout,1255,"Dimensions = %i %i\n",stn->idim,stn->jdim);
-    gaprnt(2,pout);
+    gaprntf (2,"Dimensions = %i %i\n",stn->idim,stn->jdim);
     if (stn->idim>-1) {
       if (stn->idim!=3) {
-        snprintf(pout,1255,"I Dimension = %g to %g\n",stn->dmin[stn->idim],stn->dmax[stn->idim]);
-        gaprnt(2,pout);
+        gaprntf (2,"I Dimension = %g to %g\n",stn->dmin[stn->idim],stn->dmax[stn->idim]);
       } else {
-        snprintf(pout,1255,"I Dimension = %i to %i\n",stn->tmin, stn->tmax);
-        gaprnt(2,pout);
+        gaprntf (2,"I Dimension = %i to %i\n",stn->tmin, stn->tmax);
       }
     } else {
       gaprnt(2,"I Dimension = -999 to -999\n");
     }
     if (stn->jdim>-1) {
       if (stn->jdim!=3) {
-        snprintf(pout,1255,"J Dimension = %g to %g\n",stn->dmin[stn->jdim],stn->dmax[stn->jdim]);
-        gaprnt(2,pout);
+        gaprntf (2,"J Dimension = %g to %g\n",stn->dmin[stn->jdim],stn->dmax[stn->jdim]);
       } else {
-        snprintf(pout,1255,"J Dimension = %i to %i\n",stn->tmin, stn->tmax);
-        gaprnt(2,pout);
+        gaprntf (2,"J Dimension = %i to %i\n",stn->tmin, stn->tmax);
       }
     } else {
       gaprnt(2,"J Dimension = -999 to -999\n");
     }
-    snprintf(pout,1255,"Stn count = %i\n",stn->rnum);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Undef value = %g\n",pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Stn count = %i\n",stn->rnum);
+    gaprntf (2,"Undef value = %g\n",pcm->undef);
     ucnt = 0;  gcnt = 0; sum=0; sumsqr=0;  
     rmin = 9e33;
     rmax = -9e33;
@@ -835,10 +808,8 @@ char lab[20];
       rmax = pcm->undef;
     }
 
-    snprintf(pout,1255,"Undef count = %i  Valid count = %i \n",ucnt,gcnt);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Min, Max = %g %g\n",rmin,rmax);
-    gaprnt(2,pout);
+    gaprntf (2,"Undef count = %i  Valid count = %i \n",ucnt,gcnt);
+    gaprntf (2,"Min, Max = %g %g\n",rmin,rmax);
     cint = 0.0;
 
     gacsel (rmin,rmax,&cint,&cmin,&cmax);
@@ -852,22 +823,18 @@ char lab[20];
       cmax = rmax+dum;
       cint = dum/5.0;
     }
-    snprintf(pout,1255,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
-    gaprnt(2,pout);
+    gaprntf (2,"Cmin, cmax, cint = %g %g %g\n",cmin,cmax,cint);
 
     gcntm1 = gcnt-1;
     if(gcntm1 <= 0) gcntm1=1;
     gcnto = gcnt;
     if(gcnt <= 0) gcnt=1;
-    snprintf(pout,1255,"Stats[sum,sumsqr,root(sumsqr),n]:     %g %g %g %d\n",
+    gaprntf (2,"Stats[sum,sumsqr,root(sumsqr),n]:     %g %g %g %d\n",
 	     sum,sumsqr,sqrt(sumsqr),gcnto);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Stats[(sum,sumsqr,root(sumsqr))/n)]:     %g %g %g\n",
+    gaprntf (2,"Stats[(sum,sumsqr,root(sumsqr))/n)]:     %g %g %g\n",
 	     sum/gcnt,sumsqr/gcnt,sqrt(sumsqr/gcnt));
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Stats[(sum,sumsqr,root(sumsqr))/(n-1))]: %g %g %g\n",
+    gaprntf (2,"Stats[(sum,sumsqr,root(sumsqr))/(n-1))]: %g %g %g\n",
 	     sum/gcntm1,sumsqr/gcntm1,sqrt(sumsqr/gcntm1));
-    gaprnt(2,pout);
     dum=(sumsqr/gcnt)-((sum/gcnt)*(sum/gcnt));
     if(dum>0){
       snprintf(pout,1255,"Stats[(sigma,var)(n)]:     %g %g\n",sqrt(dum),dum);
@@ -884,20 +851,17 @@ char lab[20];
     gaprnt(2,pout);
 
     if(pcm->stnprintflg) {
-      snprintf(pout,1255,"Printing station values:  #obs = %d\n",gcnt);
-      gaprnt(2,pout);
+      gaprntf (2,"Printing station values:  #obs = %d\n",gcnt);
       gcnt=0;
       ucnt=0;
       rpt = stn->rpt;
-      snprintf(pout,1255,"OB    ID       LON      LAT      LEV      VAL\n");
-      gaprnt(2,pout);
+      gaprntf (2,"OB    ID       LON      LAT      LEV      VAL\n");
       while (rpt && !gaqsig()) {
 	if (rpt->umask==0) ucnt++;
 	else {
 	  gcnt++;
-	  snprintf(pout,1255,"%-5i %.8s %-8.6g %-8.6g %-8.6g %-8.6g\n",
+	  gaprntf (2,"%-5i %.8s %-8.6g %-8.6g %-8.6g %-8.6g\n",
 		   gcnt,rpt->stid,rpt->lon,rpt->lat,rpt->lev,rpt->val);
-	  gaprnt(2,pout);
 	}
 	rpt = rpt->rpt;
       }
@@ -942,8 +906,7 @@ gadouble x,y,r,d,xpos,ypos,rlon;
   }
   if (srpt) {
     srpt->stid[7] = '\0';
-    snprintf(pout,1255,"%s %g %g %g\n",srpt->stid,srpt->lon,srpt->lat,r);
-    gaprnt(2,pout);
+    gaprntf (2,"%s %g %g %g\n",srpt->stid,srpt->lon,srpt->lat,r);
   } else gaprnt (2,"No stations found\n");
   gagsav (21,pcm,NULL);
 }
@@ -3587,8 +3550,7 @@ char *r1mask, *r2mask, *cmask=NULL;
       cmax2 = cmax2 + 2.0*cint2;
     }
   }
-  snprintf(pout,1255,"%g %g %g %g \n",cmin1,cmax1,cmin2,cmax2);
-  gaprnt(2,pout);
+  gaprntf (2,"%g %g %g %g \n",cmin1,cmax1,cmin2,cmax2);
   gxscal (pcm->xsiz1,pcm->xsiz2,pcm->ysiz1,pcm->ysiz2,
           cmin1,cmax1,cmin2,cmax2);
   pass = pcm->gpass[3];
@@ -3902,8 +3864,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
       goto cleanup;
     }
     if (dequal(stn->smin,stn->smax,1e-12)==0) {
-      snprintf(pout,1255,"Warning from gashpwrt: all reports have the same value = %g\n",stn->smin);
-      gaprnt(2,pout);
+      gaprntf (2,"Warning from gashpwrt: all reports have the same value = %g\n",stn->smin);
     }
     /* Do map level scaling (copied from gasmrk) */
     gamscl (pcm);
@@ -4117,8 +4078,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	    rc = SHPWriteObject (sfid,-1,shp);
 	    SHPDestroyObject (shp);
 	    if (rc!=shpid) {
-	      snprintf(pout,1255,"Error in gashpwrt: SHPWriteObject returned %d, shpid=%d\n",rc,shpid);
-	      gaprnt (0,pout);
+	      gaprntf (0,"Error in gashpwrt: SHPWriteObject returned %d, shpid=%d\n",rc,shpid);
 	      error = 1; goto cleanup;
 	    }
 	    /* write out the attribute fields for this shape */
@@ -4152,8 +4112,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	}
       }
       if (gacut()) goto cleanup;
-      snprintf(pout,1255,"%d grid point values written to shapefile %s\n",shpid,fnroot);
-      gaprnt(2,pout);
+      gaprntf (2,"%d grid point values written to shapefile %s\n",shpid,fnroot);
     }
     else {
       /* Loop over all reports */
@@ -4178,8 +4137,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	    rc = SHPWriteObject (sfid,-1,shp);
 	    SHPDestroyObject (shp);
 	    if (rc!=shpid) {
-	      snprintf(pout,1255,"Error in gashpwrt: SHPWriteObject returned %d, shpid=%d\n",rc,shpid);
-	      gaprnt (0,pout);
+	      gaprntf (0,"Error in gashpwrt: SHPWriteObject returned %d, shpid=%d\n",rc,shpid);
 	      error = 1; goto cleanup;
 	    }
 	    /* write out the attribute fields for this shape */
@@ -4215,8 +4173,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
 	rpt = rpt->rpt;
       }
       if (gacut()) goto cleanup;
-      snprintf(pout,1255,"%d station reports written to shapefile %s\n",shpid,fnroot);
-      gaprnt(2,pout);
+      gaprntf (2,"%d station reports written to shapefile %s\n",shpid,fnroot);
     }
 
   }
@@ -4231,8 +4188,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     rc = gxshplin(sfid,dbfid,dbanch);
     if (gacut()) goto cleanup;
     if (rc>0) {
-      snprintf(pout,1255,"%d contours written to shapefile %s\n",rc,fnroot);
-      gaprnt(2,pout);
+      gaprntf (2,"%d contours written to shapefile %s\n",rc,fnroot);
     }
     else if (rc==-1) {
       error = 1;
@@ -4253,8 +4209,7 @@ struct dbfld *fld=NULL,*newfld=NULL,*nextfld;
     rc = s2shpwrt(sfid,dbfid,dbanch);
     if (gacut()) goto cleanup;
     if (rc>0) {
-      snprintf(pout,1255,"%d polygons written to shapefile %s\n",rc,fnroot);
-      gaprnt(2,pout);
+      gaprntf (2,"%d polygons written to shapefile %s\n",rc,fnroot);
     }
     else if (rc==-1) {
       error = 1;
@@ -4901,8 +4856,7 @@ void gagtif (struct gacmn *pcm, gaint kmlflg) {
        rc = TIFFWriteScanline(tif, dbuf0+i, j, 0);
    }
    if (rc!=1) {
-     snprintf(pout,1255,"Error: TIFFWriteScanline failed at row %d\n",j);
-     gaprnt(0,pout); goto cleanup; 
+     gaprntf (0,"Error: TIFFWriteScanline failed at row %d\n",j); goto cleanup; 
    }
  }
 
@@ -5110,14 +5064,12 @@ gadouble *gr;
     if (pcm->fwappend) {
       strcpy(fmode,"ab");
       if (fexists) {
-	snprintf(pout,1255,"Appending data to file %s.\n",pcm->fwname);
-	gaprnt (2,pout);
+	gaprntf (2,"Appending data to file %s.\n",pcm->fwname);
       }
     } else {
       strcpy(fmode,"wb");
       if (fexists) {
-	snprintf(pout,1255,"Replacing file %s.\n",pcm->fwname);
-	gaprnt (2,pout);
+	gaprntf (2,"Replacing file %s.\n",pcm->fwname);
       }
     }
 
@@ -5225,8 +5177,7 @@ gadouble *gr;
       write = fwrite (fval+goff, sizeof(gafloat), xsiz, pcm->ffile);
       ret = ferror(pcm->ffile);
       if (ret || (write != xsiz)) {
-        snprintf(pout,1255,"Error writing data for fwrite: %s\n", strerror(errno) ); 
-        gaprnt(0, pout);
+        gaprntf (0,"Error writing data for fwrite: %s\n", strerror(errno));
       }
       written = written + write;
       goff = goff + incr;
@@ -5238,20 +5189,17 @@ gadouble *gr;
     written = fwrite (fval, sizeof(gafloat), size, pcm->ffile);
     ret = ferror(pcm->ffile);
     if (ret || (written != size)) {
-      snprintf(pout,1255,"Error writing data for fwrite: %s\n", strerror(errno) ); 
-      gaprnt(0, pout);
+      gaprntf (0,"Error writing data for fwrite: %s\n", strerror(errno));
     }
     if (pcm->fwsqflg) fwrite(&rdw,sizeof(gaint),1,pcm->ffile);
   }
 
   if (pcm->ffile != stdout) {
     if (pcm->fwname) {
-      snprintf(pout,1255,"Wrote %ld of %i elements to ", written, exsz);
-      gaprnt (2,pout);
+      gaprntf (2,"Wrote %ld of %i elements to ", written, exsz);
       gaprnt (2,pcm->fwname);
     } else {
-      snprintf(pout,1255,"Wrote %ld of %i elements to grads.fwrite", written, exsz);
-      gaprnt (2,pout);
+      gaprntf (2,"Wrote %ld of %i elements to grads.fwrite", written, exsz);
     }
   
     if (pcm->fwsqflg) gaprnt(2," as Sequential");
@@ -5496,12 +5444,10 @@ size_t sz;
         gaplot (pcm);
         pcm->gout2a = isav;
         pcm->fgcnt = 0;
-        snprintf(pout,1255,"Constant field.  Value = %g\n",pgr->rmin);
-        gaprnt (1,pout);
+        gaprntf (1,"Constant field.  Value = %g\n",pgr->rmin);
       } else {
 	/* just print the message */
-        snprintf(pout,1255,"Constant field.  Value = %g\n",pgr->rmin);
-        gaprnt (1,pout);
+        gaprntf (1,"Constant field.  Value = %g\n",pgr->rmin);
       }
       return 1;
     }
@@ -5605,13 +5551,11 @@ size_t sz;
   if (pcm->cflag) {
     gaprnt (2,"Contouring at clevs = ");
     for (i=0; i<pcm->cflag; i++) {
-      snprintf(pout,1255," %g",pcm->clevs[i]);
-      gaprnt (2,pout);
+      gaprntf (2," %g",pcm->clevs[i]);
     }
     gaprnt (2,"\n");
   } else {
-    snprintf(pout,1255,"Contouring: %g to %g interval %g \n",cmin,cmax,cint);
-    gaprnt (2,pout);
+    gaprntf (2,"Contouring: %g to %g interval %g \n",cmin,cmax,cint);
   }
 
   gxclip (pcm->xsiz1,pcm->xsiz2,pcm->ysiz1,pcm->ysiz2);

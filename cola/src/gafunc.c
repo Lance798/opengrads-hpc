@@ -246,8 +246,7 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
 
   if (upb==NULL && fpntr==NULL) {           /* Didn't find it....      */
     gaprnt (0,"Syntax Error:  Invalid Operand \n");
-    snprintf(pout,1255,"  '%s' not a variable or function name\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  '%s' not a variable or function name\n",name);
     gahelpnote(1,name);
     return (NULL);
   }
@@ -321,13 +320,11 @@ gaint (*fpntr)(struct gafunc *, struct gastat *);
   }
 
   if (rc==-1) {
-    snprintf(pout,1255,"Error in %s : Arg was stn data type\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Error in %s : Arg was stn data type\n",name);
   }
 
   if (rc) {                                /* If an error occurred... */
-    snprintf(pout,1255,"Operation Error:  Error from %s function\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Operation Error:  Error from %s function\n",name);
     gahelpnote(2,name);
     goto err;
   }
@@ -403,8 +400,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from SQRT:  Data has %i values < zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from SQRT:  Data has %i values < zero \n",ecnt);
     gaprnt (1,"                    These were set to the undefined value \n");
   }
   return (0);
@@ -756,8 +752,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from LOG:  Data has %i values <= zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from LOG:  Data has %i values <= zero \n",ecnt);
     gaprnt (1,"                   These were set to the undefined value \n");
   }
 
@@ -812,8 +807,7 @@ char *valu;
     }
   }
   if (ecnt>0) {
-    snprintf(pout,1255,"Warning from LOG10:  Data has %i values <= zero \n",ecnt);
-    gaprnt (1,pout);
+    gaprntf (1,"Warning from LOG10:  Data has %i values <= zero \n",ecnt);
     gaprnt (1,"                     These were set to the undefined value \n");
   }
 
@@ -1903,8 +1897,7 @@ struct gastn *stn;
    have none, and their conversion pointers are not set. */
 static gaint station_default (struct gastat *pst, const char *name) {
   if (pst->pfid && (pst->pfid->type==2 || pst->pfid->type==3)) {
-    snprintf(pout,1255,"Error from %s:  The default file holds station data; this function needs a grid\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  The default file holds station data; this function needs a grid\n",name);
     return (1);
   }
   return (0);
@@ -2154,11 +2147,9 @@ char *ch;
     if (ch!=NULL && wflag!=2 && dim==r->dim && gr>=r->gr1 && (!times || dim==3)) continue;
 
     if (fnam==NULL) return (i+1);
-    snprintf(pout,1255,"Error from %s:  %s dimension expression invalid\n",fnam,i==0 ? "1st" : "2nd");
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  %s dimension expression invalid\n",fnam,i==0 ? "1st" : "2nd");
     if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
     } else if (ch!=NULL) {
       if (times && dim!=3) gaprnt (0,"  expr does not describe time dimension\n");
       else if (dim!=r->dim) gaprnt (0,"  start and end points have different dimensions\n");
@@ -2212,10 +2203,8 @@ static gaint area_global (struct gafunc *pfc, gaint n) {
 static gaint area_args (struct gafunc *pfc, struct gastat *pst, const char *fnam, gaint n) {
   if (station_default(pst,fnam)) return (1);
   if (pfc->argnum==n+4 || area_global(pfc,n)) return (0);
-  snprintf(pout,1255,"Error from %s:  Too many or too few args\n",fnam);
-  gaprnt (0,pout);
-  snprintf(pout,1255,"                  %d arguments expected \n",n+4);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Too many or too few args\n",fnam);
+  gaprntf (0,"                  %d arguments expected \n",n+4);
   return (1);
 }
 
@@ -2227,8 +2216,7 @@ gadouble box[4];
   if (area_global(pfc,n)) globe_limits (pfc->argpnt[0],n>1 ? pfc->argpnt[1] : NULL,pst,edge);
   else {
     if (box_parse(pfc,n,pst,edge,box)) {
-      snprintf(pout,1255,"Error from %s:  Invalid dimension expression \n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"Error from %s:  Invalid dimension expression \n",fnam);
       return (1);
     }
     box_limits (pst,box);
@@ -2328,8 +2316,7 @@ gaint i,j,k,rc;
       (pgr->idim==0 && pgr->isiz!=pst2.result.pgr->isiz) ||
       (pgr->idim==1 && pgr->isiz!=pst2.result.pgr->jsiz)) {
     if (!rc) gafree (&pst2);
-    snprintf(pout,1255,"Error from %s:  The expression does not fit the region\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  The expression does not fit the region\n",fnam);
     gafree (pst);
     return (1);
   }
@@ -2487,8 +2474,7 @@ char *gr1u,*gr2u,*grid3u,*gr3u,s1u,s2u,mn1u,mn2u,resu,covu;
 
   /* Verify that the grids are compatible for operations */
   if (gagchk(pgr,pgr2,0) || gagchk(pgr,pgr2,1)) {
-    snprintf(pout,1255,"Error from %s:  Incompatable grids\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Incompatable grids\n",fnam);
     gafree (&pst2);
     gafree (pst);
     return (1);
@@ -2539,8 +2525,7 @@ char *gr1u,*gr2u,*grid3u,*gr3u,s1u,s2u,mn1u,mn2u,resu,covu;
       if (grid3u) gree(grid3u,"f408b");
       gafree (pst);
       gafree (&pst2);
-      snprintf(pout,1255,"Error from %s:  Memory Allocation \n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"Error from %s:  Memory Allocation \n",fnam);
       return (1);
     }
     gr1 = pgr->grid;
@@ -2879,8 +2864,7 @@ size_t sz;
   fnam = tmnam[sel-1];
   /* Check for valid number of args       */
   if (pfc->argnum!=4) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args\n",fnam);
     gaprnt (0,"                   4 arguments expected \n");
     return (1);
   }
@@ -2891,8 +2875,7 @@ size_t sz;
   if (pst->jdim==3) pst->jdim = -1;
   d1 = r.first;
   d2 = r.last;
-  snprintf(pout,1255,"%s:  dim = %i, start = %i, end = %i\n", fnam, r.dim, d1, d2);
-  gaprnt (2,pout);
+  gaprntf (2,"%s:  dim = %i, start = %i, end = %i\n", fnam, r.dim, d1, d2);
 
   rc = 0;
   mn1 = NULL;
@@ -2908,8 +2891,7 @@ size_t sz;
     }
     pgr = pst->result.pgr;
     if (pgr->idim != -1 || pgr->isiz!=1 || pgr->jsiz!=1) {
-      snprintf(pout,1255,"Error from %s:  1st arg must be 0-D\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"Error from %s:  1st arg must be 0-D\n",fnam);
       gafree (pst);
       goto err2;
     }
@@ -3131,20 +3113,17 @@ size_t sz;
   return (0);
 
 err1:
-  snprintf(pout,1255,"Error from %s:  Memory allocation error\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Memory allocation error\n",fnam);
   if (mn1) gree(mn1,"f411");
   if (mn1u) gree(mn1u,"f412");
   return (1);
 err2:
-  snprintf(pout,1255,"Error from %s:  Error getting grids\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Error getting grids\n",fnam);
   if (mn1) gree(mn1,"f413");
   if (mn1u) gree(mn1u,"f414");
   return (1);
 err3:
-  snprintf(pout,1255,"Error from %s:  Args must be grid data\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Args must be grid data\n",fnam);
   if (mn1) gree(mn1,"f415");
   if (mn1u) gree(mn1u,"416");
   return (1);
@@ -3736,8 +3715,7 @@ char *ch,*arg;
 
   if (station_default(pst,fnam)) return (1);
   if (pfc->argnum<3 || pfc->argnum>5) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",fnam);
-    gaprnt(0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args \n",fnam);
     gaprnt (0,"                 3 to 5 arguments expected \n");
     return (1);
   }
@@ -3748,16 +3726,14 @@ char *ch,*arg;
     arg = pfc->argpnt[i];
     if (*arg=='-' || i>3) {
       if (strncmp(arg,"-b",2)!=0 || i<pfc->argnum-1) {
-        snprintf(pout,1255,"Error from %s: Invalid option flags\n",fnam);
-        gaprnt(0,pout);
+        gaprntf (0,"Error from %s: Invalid option flags\n",fnam);
         return (1);
       }
       r->bounds = 1;
       continue;
     }
     if (r->dim!=3) {
-      snprintf(pout,1255,"Error from %s: Invalid usage of increment value\n",fnam);
-      gaprnt(0,pout);
+      gaprntf (0,"Error from %s: Invalid usage of increment value\n",fnam);
       gaprnt (0,"                Can only be used with time averaging\n");
       return (1);
     }
@@ -3788,8 +3764,7 @@ char *ch,*arg;
   return (0);
 
 err:
-  snprintf(pout,1255,"Error from %s: Invalid time increment argument\n",fnam);
-  gaprnt(0,pout);
+  gaprntf (0,"Error from %s: Invalid time increment argument\n",fnam);
   return (1);
 }
 
@@ -4049,8 +4024,7 @@ char *fnam=avenam[sel-1];
   if (sect) gagfre(sect);
   if (rc) {
     gagfre(sum);
-    snprintf(pout,1255,zero ? "Error from %s:  The weights are zero\n" : "Error from %s:  Error getting grids \n",fnam);
-    gaprnt(0,pout);
+    gaprntf (0,zero ? "Error from %s:  The weights are zero\n" : "Error from %s:  Error getting grids \n",fnam);
     return (rc);
   }
   pst->type = 1;
@@ -4514,8 +4488,7 @@ char *ch,*sumu,*valu;
   d2 = floor(gr2+0.001);
 
   if(mfcmn.warnflg > 0) {
-    snprintf(pout,1255,"Integrating.  dim = %i, start = %i, end = %i\n", dim, d1, d2);
-    gaprnt (2,pout);
+    gaprntf (2,"Integrating.  dim = %i, start = %i, end = %i\n", dim, d1, d2);
   }
   gaprogtotal(d2-d1+1);
 
@@ -5967,8 +5940,7 @@ char *name;
 
   name = (dim==3) ? "TLOOP" : "ELOOP";
   if (pfc->argnum != 1) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args \n",name);
     gaprnt (0,"                   1 argument expected \n");
     return (1);
   }
@@ -6016,8 +5988,7 @@ char *name;
     pgr = pst->result.pgr;
     if (res==NULL) {
       if (pgr->jdim!=-1 || pgr->idim==dim) {
-        snprintf(pout,1255,"Error from %s: Internal logic check 36\n",name);
-        gaprnt (0,pout);
+        gaprntf (0,"Error from %s: Internal logic check 36\n",name);
         gagfre (pgr);
         goto err;
       }
@@ -6644,8 +6615,7 @@ gaint ffclgr (struct gafunc *pfc, struct gastat *pst) {
   clct0 = *(pst->pclct+clnm);
   clct = clct0;
   if (clct==NULL) {
-     snprintf(pout,1255,"Error from COLL2GR:  Collection %i empty\n",clnm);
-     gaprnt (0,pout);
+     gaprntf (0,"Error from COLL2GR:  Collection %i empty\n",clnm);
      return (1);
   }
 
@@ -7586,9 +7556,8 @@ size_t sz;
   gr2t (pfi->grvals[3],d2,&tend);
   gat2ch (&tstrt,5,chs,20);
   gat2ch (&tend,5,che,20);
-  snprintf(pout,1255,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %i\n",
+  gaprntf (2,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %i\n",
 	   dim, chs, che, mos, mns);
-  gaprnt (2,pout);
 
   rc = 0;
   fflg = 1;
@@ -7723,8 +7692,7 @@ err:
   gasfre(stnr);
   return(1);
 err3:
-  snprintf(pout,1255,"Error from STNAVE: Invalid time increment argument\n");
-  gaprnt(0,pout);
+  gaprntf (0,"Error from STNAVE: Invalid time increment argument\n");
   return (1);
 }
 
@@ -7961,15 +7929,13 @@ size_t sz;
 
   /* Check for X, Y varying environment */
   if (pst->idim!=0 || pst->jdim!=1) {
-    snprintf(pout,1255,"Error from %s:  X, Y varying environment required\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  X, Y varying environment required\n",fnam);
     return(1);
   }
 
   /* Check for valid number of args */
   if (pfc->argnum<3 || pfc->argnum>4) {
-    snprintf(pout,1255,"Error from %s:  Too many or too few args \n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  Too many or too few args \n",fnam);
     gaprnt (0,"                    3 or 4 arguments expected \n");
     return (1);
   }
@@ -7978,11 +7944,9 @@ size_t sz;
   pfi = pst->pfid;
   ch = dimprs (pfc->argpnt[1], pst, pfi, &dim, &gr1, 1, &wflag);
   if (ch==NULL || dim!=3 || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  1st dimension expression invalid\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  1st dimension expression invalid\n",fnam);
     if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
     }
     return (1);
   }
@@ -7990,11 +7954,9 @@ size_t sz;
   /* Now parse the 2nd dimension expression. */
   ch = dimprs (pfc->argpnt[2], pst, pfi, &dim2, &gr2, 1, &wflag);
   if (ch==NULL || dim2!=dim || wflag==2) {
-    snprintf(pout,1255,"Error from %s:  2nd dimension expression invalid\n",fnam);
-    gaprnt (0,pout);
+    gaprntf (0,"Error from %s:  2nd dimension expression invalid\n",fnam);
     if (wflag==2) {
-      snprintf(pout,1255,"  offt expression not supported as an arg to %s\n",fnam);
-      gaprnt (0,pout);
+      gaprntf (0,"  offt expression not supported as an arg to %s\n",fnam);
     }
     return (1);
   }
@@ -8094,8 +8056,7 @@ size_t sz;
   return(0);
 
 err:
-  snprintf(pout,1255,"Error from %s:  Unable to evaluate expression\n",fnam);
-  gaprnt (0,pout);
+  gaprntf (0,"Error from %s:  Unable to evaluate expression\n",fnam);
   gafree(pst);
   gasfre(stnr);
   return(1);
@@ -8726,15 +8687,13 @@ gaint (*pfunc)(struct gafunc *, struct gastat *, struct gaudpinfo *);
   if (upb->pfunc == NULL) {
     handle = dlopen(upb->fname,RTLD_LAZY);
     if (handle==NULL) {
-      snprintf (pout,1255,"Error: dlopen failed to get a handle on %s \n",upb->fname);
-      gaprnt (0,pout);
+      gaprntf (0,"Error: dlopen failed to get a handle on %s \n",upb->fname);
       return (1);
     }
     dlerror();
     pfunc = dlsym(handle,upb->alias);
     if ((error=dlerror()) != NULL) {
-      snprintf (pout,1255,"Error: dlsym failed to load %s \n%s \n",upb->alias,error);
-      gaprnt (0,pout);
+      gaprntf (0,"Error: dlsym failed to load %s \n%s \n",upb->alias,error);
       return (1);
     }
     /* save the function pointer */

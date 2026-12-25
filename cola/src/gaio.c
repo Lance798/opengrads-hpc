@@ -453,11 +453,9 @@ static gaint gagsize (gadouble ni, gadouble nj, gaint nx, gaint ny) {
 gadouble n = ni*nj;
   if (n<=(gadouble)INT_MAX &&
       (n<1e8 || n*(sizeof(gadouble)+sizeof(char))<=ga_available_memory())) return (0);
-  snprintf(pout,1255,"Data Request Error:  The range has %.0f x %.0f grid points, too many for %s\n",
+  gaprntf (0,"Data Request Error:  The range has %.0f x %.0f grid points, too many for %s\n",
            ni,nj, n<=(gadouble)INT_MAX ? "the memory of this computer" : "a grid");
-  gaprnt (0,pout);
-  snprintf(pout,1255,"  The file has %d x %d points in longitude and latitude.\n",nx,ny);
-  gaprnt (0,pout);
+  gaprntf (0,"  The file has %d x %d points in longitude and latitude.\n",nx,ny);
   return (1);
 }
 
@@ -510,8 +508,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   if (pgr->idim < -1 || pgr->idim > 4 ||
       pgr->jdim < -1 || pgr->jdim > 4 ||
       (pgr->idim == -1 && pgr->jdim!=-1)) {
-    snprintf(pout,1255,"Internal logic check 16:  %i %i  \n", pgr->idim, pgr->jdim);
-    gaprnt (0,pout);
+    gaprntf (0,"Internal logic check 16:  %i %i  \n", pgr->idim, pgr->jdim);
     return (16);
   }
 
@@ -667,8 +664,7 @@ gaint gaggrd (struct gagrid *pgrid) {
       rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
       if (rc) {
 	pvr->h5vid = -888;
-	snprintf(pout,1255,"Error: Variable %s not in HDF5 file\n",vname);
-	gaprnt(0,pout);
+	gaprntf (0,"Error: Variable %s not in HDF5 file\n",vname);
 	return (rc); 
       }
       /* No errors, so continue with variable set up */
@@ -760,16 +756,14 @@ nodatmsg:
   if(mfcmn.warnflg>0) {
     gaprnt (1,"Data Request Warning:  Request is completely outside file limits\n");
     gaprnt (2,"  Entire grid contents are set to missing data \n");
-    snprintf(pout,1255,"  Grid limits of file:     X = 1 %i  Y = 1 %i  Z = 1 %i  T = 1 %i  E = 1 %i \n",
+    gaprntf (2,"  Grid limits of file:     X = 1 %i  Y = 1 %i  Z = 1 %i  T = 1 %i  E = 1 %i \n",
 	     pfi->dnum[0],pfi->dnum[1],pfi->dnum[2],pfi->dnum[3],pfi->dnum[4]);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  Grid limits of request:  X = %i %i  Y = %i %i  Z = %i %i  T = %i %i  E = %i %i \n",
+    gaprntf (2,"  Grid limits of request:  X = %i %i  Y = %i %i  Z = %i %i  T = %i %i  E = %i %i \n",
 	     pgr->dimmin[0],pgr->dimmax[0],
 	     pgr->dimmin[1],pgr->dimmax[1],
 	     pgr->dimmin[2],pgr->dimmax[2],
 	     pgr->dimmin[3],pgr->dimmax[3],
 	     pgr->dimmin[4],pgr->dimmax[4]);
-    gaprnt (2,pout);
   }
   return (-1);
 
@@ -1089,9 +1083,8 @@ static gaint gah5zslice(struct gagrid *grid, const gaint *indices,
     gaprogstep((gaint)++groups);
   }
   if (getenv("GA_ZSLICE_TRACE")) {
-    snprintf(pout,1255,"ZSLICE I/O: HDF5 chunks=%lu, selected points=%lu\n",
+    gaprntf (2,"ZSLICE I/O: HDF5 chunks=%lu, selected points=%lu\n",
              (unsigned long)groups,(unsigned long)n);
-    gaprnt(2,pout);
   }
   rc=0;
 cleanup:
@@ -1152,9 +1145,8 @@ gaint gagrdzslice(struct gagrid *grid, const gaint *indices,
     gaprogstep(row+1);
   }
   if (getenv("GA_ZSLICE_TRACE")) {
-    snprintf(pout,1255,"ZSLICE I/O: indexed row runs=%lu, output points=%lu\n",
+    gaprntf (2,"ZSLICE I/O: indexed row runs=%lu, output points=%lu\n",
              (unsigned long)count,(unsigned long)((size_t)width*rows));
-    gaprnt(2,pout);
   }
   return 0;
 }
@@ -1409,9 +1401,8 @@ static gaint gah5zintparallel(struct gagrid *grid,struct gazint *integral,hid_t 
     gaprogstep((int)last);
   }
   if(getenv("GA_ZINT_TRACE")) {
-    snprintf(pout,1255,"ZINT I/O: HDF5 parallel chunks=%lu, native values=%lu, decode budget=%lu MiB\n",
+    gaprntf (2,"ZINT I/O: HDF5 parallel chunks=%lu, native values=%lu, decode budget=%lu MiB\n",
              (unsigned long)n,(unsigned long)total,(unsigned long)(H5_ZINT_DECODE_BUDGET/(1024*1024)));
-    gaprnt(2,pout);
   }
   rc=0;
 cleanup:
@@ -1575,8 +1566,7 @@ static gaint gah5zint(struct gagrid *grid, struct gazint *integral) {
     if (d<0) finished=1;
   }
   if (getenv("GA_ZINT_TRACE")) {
-    snprintf(pout,1255,"ZINT I/O: HDF5 chunks=%lu, native values=%lu\n",(unsigned long)reads,(unsigned long)total);
-    gaprnt(2,pout);
+    gaprntf (2,"ZINT I/O: HDF5 chunks=%lu, native values=%lu\n",(unsigned long)reads,(unsigned long)total);
   }
   rc=0;
 cleanup:
@@ -1675,8 +1665,7 @@ gaint gagrdzint(struct gagrid *grid, struct gazint *integral) {
 	rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
 	if (rc) {
 	  pvr->h5vid = -888;
-	  snprintf(pout,1255,"Error: Variable %s not in HDF5 file\n",vname);
-	  gaprnt(0,pout);
+	  gaprntf (0,"Error: Variable %s not in HDF5 file\n",vname);
 	  return (rc); 
 	}
 	/* No errors, so continue with variable set up */
@@ -1846,12 +1835,9 @@ size_t sz;
   rc = fseeko(pfi->infile, ffpos, 0);
   if (rc!=0) {
     gaprnt (0,"Low Level I/O Error:  Seek error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"%d rc=%d fpos=%ld pfi->fhdr=%ld\n",__LINE__,rc,(long)fpos,pfi->fhdr);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error occurred when seeking to byte %ld \n",(long)ffpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"%d rc=%d fpos=%ld pfi->fhdr=%ld\n",__LINE__,rc,(long)fpos,pfi->fhdr);
+    gaprntf (0,"  Error occurred when seeking to byte %ld \n",(long)ffpos);
     return (1);
   }
 
@@ -1953,10 +1939,8 @@ size_t sz;
 
 readerr:
   gaprnt (0,"Low Level I/O Error:  Read error on data file \n");
-  snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-  gaprnt (0,pout);
-  snprintf(pout,1255,"  Error reading %ld bytes at location %ld \n",sz,(long)ffpos);
-  gaprnt (0,pout);
+  gaprntf (0,"  Data file name = %s \n",pfi->name);
+  gaprntf (0,"  Error reading %ld bytes at location %ld \n",sz,(long)ffpos);
   return (1);
 
 }
@@ -2144,8 +2128,7 @@ size_t sz;
       /* Determine size of the data portion of this report */
       if (hdr->nlev<0 || hdr->nlev>10000) {              /* the limit of stnmap */
         gaprnt (0,"Low Level I/O Error:  Invalid station report header\n");
-        snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-        gaprnt (0,pout);
+        gaprntf (0,"  Data file name = %s \n",pfi->name);
         gaprnt (0,"  If the file has changed since stnmap was run, run it again\n");
         goto err;
       }
@@ -2194,8 +2177,7 @@ size_t sz;
             if (rtot>nsiz) {
               gaprnt (0,"Low Level I/O Error:  Sequential read error\n");
               gaprnt (0,"  Record size exceeds report size\n");
-              snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-              gaprnt (0,pout);
+              gaprntf (0,"  Data file name = %s \n",pfi->name);
               goto err;
             }
 
@@ -2253,8 +2235,7 @@ size_t sz;
           if (rtot>sizf) {
             gaprnt (0,"Low Level I/O Error:  Sequential read error\n");
             gaprnt (0,"  Record size exceeds report size\n");
-            snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-            gaprnt (0,pout);
+            gaprntf (0,"  Data file name = %s \n",pfi->name);
             goto err;
           }
         } else {
@@ -2418,12 +2399,9 @@ gaint rc;
   rc = fseeko(pfi->infile, fpos, 0);
   if (rc!=0) {
     gaprnt (0,"Low Level I/O Error:  Seek error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"%d  rc=%d pos=%ld pfi->fhdr =%ld \n",__LINE__,rc,(long)fpos,pfi->fhdr);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error occurred when seeking to byte %ld \n",(long)fpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"%d  rc=%d pos=%ld pfi->fhdr =%ld \n",__LINE__,rc,(long)fpos,pfi->fhdr);
+    gaprntf (0,"  Error occurred when seeking to byte %ld \n",(long)fpos);
     return (1);
   }
   return (0);
@@ -2438,10 +2416,8 @@ gaint rc;
   rc = fread (val, siz, 1, pfi->infile);
   if (rc<1) {
     gaprnt (0,"Low Level I/O Error:  Read error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error reading %i bytes at location %ld \n", siz, (long)fpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"  Error reading %i bytes at location %ld \n", siz, (long)fpos);
     return (1);
   }
   return (0);
@@ -2773,8 +2749,7 @@ gaint g2off,ng2elems=2;
   irec = (e-1)*pfi->dnum[3]*pfi->trecs + (t-1)*pfi->trecs + pvr->recoff + z - 1;
   if (pfi->g2indx->bigflg==0) irec = irec * ng2elems;
   if (irec > pfi->g2indx->g2intnum) {
-    snprintf(pout,1255,"GRIB2 I/O error: irec=%d is greater than g2intnum=%d\n",irec,pfi->g2indx->g2intnum);
-    gaprnt(0,pout);
+    gaprntf (0,"GRIB2 I/O error: irec=%d is greater than g2intnum=%d\n",irec,pfi->g2indx->g2intnum);
     return(1);
   }
 
@@ -2787,8 +2762,7 @@ gaint g2off,ng2elems=2;
     ifld = *(pfi->g2indx->g2intpnt+irec+1);
   }
   if (debug==2) {
-    snprintf(pout,1255,"gairow debug: seek,ifld = %ld %ld\n",(long)seek,(long)ifld);
-    gaprnt(0,pout);
+    gaprntf (0,"gairow debug: seek,ifld = %ld %ld\n",(long)seek,(long)ifld);
   }
 
   if (seek<(off_t)-900 && ifld<-900) {             /* grid is missing */
@@ -2907,8 +2881,7 @@ gaint diag=0;
     if (diag) printf("Sec1   %d\n",gagby(s1,0,4));
     roff += gagby(s1,0,4);     
   } else {
-    snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 1 expected, found %i\n",i);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: reading header, section 1 expected, found %i\n",i);
     goto g2err;
   }
   field=1;
@@ -2933,8 +2906,7 @@ gaint diag=0;
       roff += gagby(s3,0,4);  
     } 
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 3 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 3 expected, found %i\n",i);
       goto g2err;
     } 
     else if (field>1) {
@@ -2949,8 +2921,7 @@ gaint diag=0;
       roff += gagby(s4,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 4 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 4 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -2965,8 +2936,7 @@ gaint diag=0;
       roff += gagby(s5,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 5 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 5 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -2993,8 +2963,7 @@ gaint diag=0;
       roff += gagby(s7,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 7 expected, found %i\n",i);
-      gaprnt(0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 7 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -3020,8 +2989,7 @@ gaint diag=0;
     case 90: soct = 63; break;
     case 204: soct = 71; break; 
     default: 
-      snprintf(pout,1255,"g2read error: Grid Definition Template %d not handled\n",gdt);
-      gaprnt (0,pout);
+      gaprntf (0,"g2read error: Grid Definition Template %d not handled\n",gdt);
       goto g2err;
   };
   sbit1 = gagbb(s3+soct,0,1);
@@ -3037,8 +3005,7 @@ gaint diag=0;
   expand=1;
   ierr=g2_getfld(cgrib,ifld,unpack,expand,&gfld);
   if (ierr) {
-    snprintf(pout,1255,"GRIB2 I/O Error: g2_getfld failed, ierr=%d\n",ierr);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: g2_getfld failed, ierr=%d\n",ierr);
     goto g2err;
   }
   /* set up a new block to add to the grib2 cache */
@@ -3079,8 +3046,7 @@ gaint diag=0;
 
   /* create the undef mask */
   if (gfld->ibmap!=0 && gfld->ibmap!=254 && gfld->ibmap!=255) {
-    snprintf(pout,1255,"GRIB2 I/O Error: Predefined bitmap applies (ibmap=%ld) \n",gfld->ibmap);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: Predefined bitmap applies (ibmap=%ld) \n",gfld->ibmap);
     goto g2err1;
   }
   else if (gfld->ibmap==255) {  
@@ -3361,8 +3327,7 @@ size_t sz;
       rc = fseeko(pfi->infile, fpos, 0);
       rc = fread(cache,sizeof(char),siz,pfi->infile);
       if (rc==0) {
-        snprintf(pout,1255,"GRIB I/O Error reading %i bytes at %ld\n",siz,(long)fpos);
-        gaprnt (0,pout);
+        gaprntf (0,"GRIB I/O Error reading %i bytes at %ld\n",siz,(long)fpos);
         gaprnt (0,"  File name is: ");
         if (pfi->tempname) gaprnt(0,pfi->tempname);
         else gaprnt(0,pfi->name);
@@ -3378,8 +3343,7 @@ size_t sz;
     rc = fseeko(pfi->infile, fpos+cstrt, 0);
     rc = fread (pfi->pbuf, sizeof(char), clen, pfi->infile);
     if (rc==0) {
-      snprintf(pout,1255,"GRIB I/O Error reading %i bytes at %ld\n",clen,(long)fpos+cstrt);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB I/O Error reading %i bytes at %ld\n",clen,(long)fpos+cstrt);
       gaprnt (0,"  File name is: ");
       if (pfi->tempname) gaprnt(0,pfi->tempname);
       else gaprnt(0,pfi->name);
@@ -3620,16 +3584,12 @@ static void chunkwarning (const size_t *chunk, gaint rank, size_t width, size_t 
   gaprnt(1,"*** WARNING! ***\n");
   gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
   gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
-  snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)bytes);
-  gaprnt(1,pout);
+  gaprntf (1,"*** chunk size = %ld bytes  (",(long)bytes);
   for (i=rank-1; i>=0; i--) { 
-    snprintf(pout,1255,"%ld * ",(long)chunk[i]);
-    gaprnt(1,pout); 
+    gaprntf (1,"%ld * ",(long)chunk[i]); 
   }
-  snprintf(pout,1255,"%ld bytes)\n",(long)width);
-  gaprnt(1,pout);
-  snprintf(pout,1255,"*** cache size = %ld bytes \n",(long)cache);
-  gaprnt(1,pout);
+  gaprntf (1,"%ld bytes)\n",(long)width);
+  gaprntf (1,"*** cache size = %ld bytes \n",(long)cache);
   gaprnt(1,"*** There are two ways to control the cache size: \n");
   gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
   gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
@@ -3715,8 +3675,7 @@ gaint gancsetup (void) {
     if (rc != NC_NOERR) error=1;
     if (error) {
       pvr->ncvid = -888;  /* set flag so we won't try this variable ever again */
-      snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",ganameinfile(pvr));
-      gaprnt (0,pout);
+      gaprntf (0,"Error: Variable %s not in netcdf file\n",ganameinfile(pvr));
       ncopts = oldncopts ;
       return (1);
     }
@@ -3727,9 +3686,8 @@ gaint gancsetup (void) {
     d = galisted(pvr->ngiven ? pvr->given : pvr->units);
     if (rc==NC_NOERR && ndims<d) gancaxes(ndims,ids,axis);
     if (rc!=NC_NOERR || !gafitdims(ndims,len,ndims<d ? axis : NULL)) {
-      snprintf(pout,1255,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
+      gaprntf (0,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
 	       ganameinfile(pvr),ndims,pvr->nvardims);
-      gaprnt (0,pout);
       pvr->ncvid = -888;
       ncopts = oldncopts ;
       return (1);
@@ -4130,18 +4088,16 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   grtmp = (gadouble *)galloc(sz,"grtmp");
   if (grtmp==NULL) {
     gaprnt (0,"gancgrid error: unable to allocate memory for grtmp grid storage \n");
-    snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+    gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 	    xlen,ylen,zlen,tlen,elen);
-    gaprnt (0,pout);
     rtrn=1; goto cleanup;
   }
   sz = grsize * sizeof(char);
   grutmp = (char *)galloc(sz,"grutmp");
   if (grutmp==NULL) {
     gaprnt (0,"gancgrid error: unable to allocate memory for grutmp grid storage \n");
-    snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+    gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 	    xlen,ylen,zlen,tlen,elen);
-    gaprnt (0,pout);
     rtrn=1; goto cleanup;
   }
 
@@ -4230,9 +4186,8 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
       grtmp2 = (gadouble *)galloc(sz,"grtmp2");
       if (grtmp2==NULL) {
 	gaprnt (0,"gancgrid error: unable to allocate memory for grtmp2 grid storage \n");
-	snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+	gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 		xlen,ylen,zlen,tlen,elen);
-	gaprnt (0,pout);
 	rtrn=1; goto cleanup;
       }
     } 
@@ -4243,8 +4198,7 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
     /* Do the I/O into temporary grid grtmp2 */
     rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp2, 'r');
     if (rc != NC_NOERR) {
-      snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       rtrn=1; goto cleanup;
     }
     /* pos moves through the data in grtmp2 by rows, we populate grtmp by columns */
@@ -4263,8 +4217,7 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
     /* Do the I/O and put data directly into grtmp */
     rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp, 'r');
     if (rc != NC_NOERR) {
-      snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       rtrn=1; goto cleanup;
     }
   }
@@ -4424,8 +4377,7 @@ gaint gancrow (gaint x, gaint y, gaint z, gaint t, gaint e, gaint len, gadouble 
   /* Now we are ready to do the I/O  */
   rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, gr);
   if (rc != NC_NOERR) {
-    snprintf(pout,1255,"NetCDF Error (gancrow, nc_get_vara_double): %s\n",nc_strerror(rc));
-    gaprnt(0,pout);
+    gaprntf (0,"NetCDF Error (gancrow, nc_get_vara_double): %s\n",nc_strerror(rc));
     ncopts = oldncopts ;
     return (1);
   }
@@ -4503,8 +4455,7 @@ size_t sz;
     v_id = SDnametoindex(sd_id, (char *)ganameinfile(pvr));
     if (v_id==FAIL) {
       pvr->sdvid = -888;
-      snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",ganameinfile(pvr));
-      gaprnt(0,pout);
+      gaprntf (0,"Error: Variable %s not in HDF-SDS file\n",ganameinfile(pvr));
       return (1);
     }
     pvr->sdvid = v_id; 
@@ -4516,14 +4467,12 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
-	gaprnt(0,pout);
+	gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	return (1);
       }
       /* Retrieve the primary HDF undef attribute value */
       if (hdfattr(sds_id, pfi->undefattr, &val) != 0) {
-	snprintf(pout,1255,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
-	gaprnt(1,pout);
+	gaprntf (1,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
 	pvr->undef = pfi->undef;
       }
       else {
@@ -4532,8 +4481,7 @@ size_t sz;
       /* Retrieve the secondary HDF undef attribute value */
       if (pfi->undefattrflg==2) {
         if (hdfattr(sds_id, pfi->undefattr2, &val) != 0) {
-	  snprintf(pout,1255,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
-  	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
 	  pvr->undef2 = pfi->undef;
         }
         else {
@@ -4557,23 +4505,20 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
-	gaprnt(0,pout);
+	gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	return (1);
       }
       /* Retrieve the scale factor attribute value */
       if (pfi->packflg == 1 || pfi->packflg == 2) {
 	if (hdfattr(sds_id, pfi->scattr, &pvr->scale) != 0) {
-	  snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
-	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
 	  pvr->scale = 1.0;
 	}
       }
       /* Retrieve the add offset attribute value if required */
       if (pfi->packflg == 2 || pfi->packflg == 3) {
 	if (hdfattr(sds_id, pfi->ofattr, &pvr->add) != 0) {
-	  snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
-	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
 	  pvr->add = 0.0;
 	}
       }
@@ -4585,8 +4530,7 @@ size_t sz;
   sds_id = SDselect(sd_id,v_id);
 
   if (sds_id==FAIL) {
-    snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
-    gaprnt(0,pout);
+    gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
     return (1);
   }
 
@@ -4771,8 +4715,7 @@ size_t sz;
       break;
 
     default:
-      snprintf(pout,1255,"HDF-SDS Error: Data type %d not handled\n", data_dtype);
-      gaprnt(0,pout);
+      gaprntf (0,"HDF-SDS Error: Data type %d not handled\n", data_dtype);
       return(1);
   };
 
@@ -4964,8 +4907,7 @@ static gaint h5opencache (gah5id h5id, const char *vname, hid_t *dataspace, hid_
   fid = (hid_t)h5id;
   vid = H5Dopen2 (fid, vname, plid);
   if (vid<0) {
-    snprintf(pout,1255,"Error: H5Dopen2 failed for variable %s \n",vname);
-    gaprnt(0,pout);
+    gaprntf (0,"Error: H5Dopen2 failed for variable %s \n",vname);
     return (1); 
   }
 
@@ -4992,16 +4934,14 @@ gaint h5closevar (hid_t dsid, hid_t vid) {
   /* release variable dataspace */
   if (dsid > (hid_t)0) {
     if ((H5Sclose(dsid))<0) {
-      snprintf(pout,1255,"H5Sclose failed to close dataspace %d\n",(gaint)dsid);
-      gaprnt(1,pout);
+      gaprntf (1,"H5Sclose failed to close dataspace %d\n",(gaint)dsid);
       return (1);
     }
   }
   /* close variable */
   if (vid > (hid_t)0) {
     if ((H5Dclose(vid))<0) {
-      snprintf(pout,1255,"H5Dclose failed to close varid %d\n",(gaint)vid);
-      gaprnt(1,pout);
+      gaprntf (1,"H5Dclose failed to close varid %d\n",(gaint)vid);
       return (1);
     }
   }
@@ -5114,8 +5054,7 @@ gafloat *fval;
       } 
     }
     else {
-      snprintf(pout,1255,"H5T_FLOAT of size %d not handled\n",(int)datasize);
-      gaprnt(0,pout);
+      gaprntf (0,"H5T_FLOAT of size %d not handled\n",(int)datasize);
       return (1);
     }
   }
@@ -5257,14 +5196,12 @@ gafloat *fval;
       }
     }
     else {
-      snprintf(pout,1255,"H5T_INTEGER of size %d not handled\n",(int)datasize);
-      gaprnt(2,pout);
+      gaprntf (2,"H5T_INTEGER of size %d not handled\n",(int)datasize);
       return (1);
     }
   }
   else {
-    snprintf(pout,1255,"HDF5 Error: Data class %d not handled\n", dataclass);
-    gaprnt(0,pout);
+    gaprntf (0,"HDF5 Error: Data class %d not handled\n", dataclass);
     return(1);
   }
 
@@ -5373,8 +5310,7 @@ size_t sz;
   /* Get the attribute index number from its name */
   attr_index = SDfindattr(sds_id, attr_name);
   if (attr_index == -1) {
-    snprintf(pout,1255,"Warning: HDF attribute named \"%s\" does not exist\n",attr_name);
-    gaprnt(1,pout);
+    gaprntf (1,"Warning: HDF attribute named \"%s\" does not exist\n",attr_name);
     return(1);
   } 
 
@@ -5385,8 +5321,7 @@ size_t sz;
   } 
   else {
     if (attr_count != 1) {
-      snprintf(pout,1255,"Warning: HDF attribute named \"%s\" has more than one value\n",attr_name);
-      gaprnt(1,pout);
+      gaprntf (1,"Warning: HDF attribute named \"%s\" has more than one value\n",attr_name);
       return(1);
     }
 
@@ -5498,9 +5433,8 @@ size_t sz;
 	break;
 	
       default:
-	snprintf(pout,1255,"Warning: HDF Attribute \"%s\" is not a numeric data type (%d)\n", 
+	gaprntf (1,"Warning: HDF Attribute \"%s\" is not a numeric data type (%d)\n", 
 		attr_name, attr_dtype);
-	gaprnt(1,pout);
 	return(1);
       };
   }
@@ -5537,12 +5471,10 @@ size_t i;
   else if (type==NC_DOUBLE) rc = nc_get_att_double(ncid, varid, name, v.d);
   else                      rc = nc_get_att_longlong(ncid, varid, name, v.i);
   if (rc!=NC_NOERR) {
-    snprintf(pout,1255,"Unable to read attribute %s of %s: %s\n",name,abbrv,nc_strerror(rc));
-    gaprnt(2,pout);
+    gaprntf (2,"Unable to read attribute %s of %s: %s\n",name,abbrv,nc_strerror(rc));
   }
   else {
-    snprintf(pout,1255,"%s %s %s ",abbrv,kinds[k].label,name);
-    gaprnt(2,pout);
+    gaprntf (2,"%s %s %s ",abbrv,kinds[k].label,name);
     for (i=0; i<n; i++) {
       if      (type==NC_UINT64) snprintf(pout,1255,"%llu",v.u[i]);
       else if (type==NC_FLOAT)  snprintf(pout,1255,"%g",v.f[i]);
@@ -5582,8 +5514,7 @@ size_t i,asize;
 
   /* Print out the header */
   if (hdrflg && n_atts > 0) {
-    snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-    gaprnt(2,pout);
+    gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
   }
 
   /* Loop through list of attributes, print the name, type, and value of each one */
@@ -5591,8 +5522,7 @@ size_t i,asize;
     rc = nc_inq_attname(ncid, varid, aindx, attr_name);
     if (rc == NC_NOERR) rc = nc_inq_att(ncid, varid, attr_name, &attr_dtype, &asize);
     if (rc != NC_NOERR) {
-      snprintf(pout,1255,"Unable to retrieve attribute number %d for variable %s: %s\n",aindx,abbrv,nc_strerror(rc));
-      gaprnt(2,pout);
+      gaprntf (2,"Unable to retrieve attribute number %d for variable %s: %s\n",aindx,abbrv,nc_strerror(rc));
       continue;
     }
     if (asize==0) continue;
@@ -5601,8 +5531,7 @@ size_t i,asize;
       cattr_val = (char *)galloc(asize+1,"cattrval1");
       if (cattr_val!=NULL && nc_get_att_text(ncid, varid, attr_name, cattr_val) == NC_NOERR) {
         cattr_val[asize] = '\0';
-        snprintf(pout,1255,"%s String %s ",abbrv,attr_name);
-        gaprnt(2,pout);
+        gaprntf (2,"%s String %s ",abbrv,attr_name);
         prntwrap(abbrv, attr_name, cattr_val);
       }
       if (cattr_val!=NULL) gree(cattr_val,"f140");
@@ -5612,8 +5541,7 @@ size_t i,asize;
       strattr_val = (char **)galloc(asize*sizeof(char *),"strattrval1");
       if (strattr_val!=NULL && nc_get_att_string(ncid, varid, attr_name, strattr_val) == NC_NOERR) {
         for (i=0; i<asize; i++) {
-          snprintf(pout,1255,"%s String %s ",abbrv,attr_name);
-          gaprnt(2,pout);
+          gaprntf (2,"%s String %s ",abbrv,attr_name);
           prntwrap(abbrv, attr_name, strattr_val[i]!=NULL ? strattr_val[i] : "");
         }
         nc_free_string(asize, strattr_val);
@@ -5621,8 +5549,7 @@ size_t i,asize;
       if (strattr_val!=NULL) gree(strattr_val,"f140a");
     }
     else if (!ncpnumbers(ncid, varid, abbrv, attr_name, attr_dtype, asize)) {
-      snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
-      gaprnt(2,pout);
+      gaprntf (2,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
     }
   }
   return(n_atts);
@@ -5672,8 +5599,7 @@ size_t sz;
   if (!error) {
     if (hdrflg) {
       if (n_atts > 0) {
-	snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-	gaprnt(2,pout);
+	gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
       }
     }
   }
@@ -5686,8 +5612,7 @@ size_t sz;
 	 
     /* Get info about the current attribute and then print out Name, Type, and Value */
     if (SDattrinfo(sds_id, attr_index, attr_name, &attr_dtype, &attr_count) == -1) {
-      snprintf(pout,1255,"SDattrinfo failed for variable %s, attribute number %d\n", abbrv, attr_index);
-      gaprnt(2,pout);
+      gaprntf (2,"SDattrinfo failed for variable %s, attribute number %d\n", abbrv, attr_index);
     }
     else {
       switch (attr_dtype) 
@@ -5700,8 +5625,7 @@ size_t sz;
 	  }
 	  else {
 	    cattr_val[attr_count]='\0';
-	    snprintf(pout,1255,"%s String %s ",abbrv,attr_name); 
-	    gaprnt(2,pout);
+	    gaprntf (2,"%s String %s ",abbrv,attr_name);
 	    prntwrap(abbrv, attr_name, cattr_val);
 	  }
 	  gree(cattr_val,"f145");
@@ -5734,8 +5658,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", (gaint)(icattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", (gaint)(icattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5753,8 +5676,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", (gauint)(uicattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", (gauint)(uicattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5772,8 +5694,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", (gaint)(sattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", (gaint)(sattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5791,8 +5712,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", (gauint)(usattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", (gauint)(usattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5810,8 +5730,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", iattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", iattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5829,8 +5748,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", uiattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", uiattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5848,8 +5766,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%g ", fattr_val[i]);
-	      gaprnt(2,pout);
+	      gaprntf (2,"%g ", fattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -5867,16 +5784,14 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%g ", dattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%g ", dattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
 	  gree(dattr_val,"f154");
 	  break;
 	default:
-	  snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", attr_index, attr_dtype);
-	  gaprnt(2,pout);
+	  gaprntf (2,"Failed to retrieve attribute %d of type %d \n", attr_index, attr_dtype);
 	};
     }  /* end of if-else statment following call to SDattrinfo */
   } 
@@ -5926,8 +5841,7 @@ gadouble *dval=NULL;
   n_atts = (gaint)oinfo.num_attrs;
   if (hdrflg) {
     if (n_atts > 0) {
-      snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-      gaprnt(2,pout);
+      gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
     }
   }
 
@@ -5952,8 +5866,7 @@ gadouble *dval=NULL;
     if (!err) aclass = H5Tget_class(atype); if (aclass<0) err=1;
     if (!err) asize  = H5Tget_size(atype); if (asize==0) err=1;
     if (err) {
-      snprintf(pout,1255,"Unable to retrieve required info for attribute number %d for variable %s \n",aindex,abbrv);
-      gaprnt(2,pout);
+      gaprntf (2,"Unable to retrieve required info for attribute number %d for variable %s \n",aindex,abbrv);
       if (aname) gree(aname,"f153m");
       if (atype>=0) H5Tclose(atype);
       if (aspace>=0) H5Sclose(aspace);
@@ -5968,9 +5881,9 @@ gadouble *dval=NULL;
 	  sz = rank*sizeof(gafloat);
 	  if ((fval = (gafloat*)galloc(sz,"fval"))!=NULL) {
 	    if ((rc = H5Aread(aid,H5T_NATIVE_FLOAT,fval))>=0) {
-	      snprintf(pout,1255,"%s Float32 %s ",abbrv,aname); gaprnt(2,pout);
+	      gaprntf (2,"%s Float32 %s ",abbrv,aname);
 	      for (i=0; i<rank; i++) {
-		snprintf(pout,1255,"%g ", fval[i]); gaprnt(2,pout);
+		gaprntf (2,"%g ", fval[i]);
 	      }
 	      gaprnt(2,"\n");
 	    }
@@ -5982,9 +5895,9 @@ gadouble *dval=NULL;
 	  sz = rank*sizeof(gadouble);
 	  if ((dval = (gadouble*)galloc(sz,"dval"))!=NULL) {
 	    if ((rc = H5Aread(aid,H5T_NATIVE_DOUBLE,dval))>=0) {
-	      snprintf(pout,1255,"%s Float64 %s ",abbrv,aname); gaprnt(2,pout);
+	      gaprntf (2,"%s Float64 %s ",abbrv,aname);
 	      for (i=0; i<rank; i++) {
-		snprintf(pout,1255,"%g ", dval[i]); gaprnt(2,pout);
+		gaprntf (2,"%g ", dval[i]);
 	      }
 	      gaprnt(2,"\n");
 	    }
@@ -6001,10 +5914,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned char);
 	      if ((ucval = (unsigned char*)galloc(sz,"ucval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_UCHAR,(void*)ucval))>=0) {
-		  snprintf(pout,1255,"%s Byte %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Byte %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", (gaint)ucval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", (gaint)ucval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6015,10 +5927,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(char);
 	      if ((cval = (char*)galloc(sz,"cval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_CHAR,(void*)cval))>=0) {
-		  snprintf(pout,1255,"%s Byte %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Byte %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", (gaint)cval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", (gaint)cval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6032,10 +5943,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned short);
 	      if ((usval = (unsigned short*)galloc(sz,"usval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_USHORT,(void*)usval))>=0) {
-		  snprintf(pout,1255,"%s UInt16 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt16 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", (gaint)usval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", (gaint)usval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6046,10 +5956,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(short);
 	      if ((sval = (short*)galloc(sz,"sval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_SHORT,(void*)sval))>=0) {
-		  snprintf(pout,1255,"%s Int16 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int16 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", (gaint)sval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", (gaint)sval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6063,10 +5972,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(gauint);
 	      if ((uival = (gauint*)galloc(sz,"uival"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_UINT,(void*)uival))>=0) {
-		  snprintf(pout,1255,"%s UInt32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt32 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", uival[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", uival[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6077,10 +5985,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(gaint);
 	      if ((ival = (gaint*)galloc(sz,"ival"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_INT,(void*)ival))>=0) {
-		  snprintf(pout,1255,"%s Int32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int32 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", ival[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", ival[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6094,10 +6001,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned long);
 	      if ((ulval = (unsigned long*)galloc(sz,"ulval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_ULONG,(void*)ulval))>=0) {
-		  snprintf(pout,1255,"%s UInt64 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt64 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%lu ", ulval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%lu ", ulval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6108,10 +6014,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(long);
 	      if ((lval = (long*)galloc(sz,"lval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_LONG,(void*)lval))>=0) {
-		  snprintf(pout,1255,"%s Int64 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int64 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%ld ", lval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%ld ", lval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -6120,8 +6025,7 @@ gadouble *dval=NULL;
 	    }
 	  }
 	  else {
-	    snprintf(pout,1255,"HDF5 class H5T_INTEGER of size %d not handled\n",(gaint)asize);
-	    gaprnt(2,pout);
+	    gaprntf (2,"HDF5 class H5T_INTEGER of size %d not handled\n",(gaint)asize);
 	  }
 	}
       }
@@ -6130,8 +6034,7 @@ gadouble *dval=NULL;
 	  char **strs = (char **)calloc(rank>0 ? rank : 1,sizeof(char *));
 	  if (strs) {
 	    if ((rc = H5Aread(aid,atype,(void*)strs))>=0) {
-	      snprintf(pout,1255,"%s String %s ",abbrv,aname);
-	      gaprnt(2,pout);
+	      gaprntf (2,"%s String %s ",abbrv,aname);
 	      prntwrap(abbrv,aname,rank>0 && strs[0] ? strs[0] : "");
 	      H5Dvlen_reclaim(atype,aspace,H5P_DEFAULT,strs);
 	    }
@@ -6142,8 +6045,7 @@ gadouble *dval=NULL;
 	  stosize = asize*(rank>0 ? rank : 1);
 	  if ((string = (char*)calloc(stosize+1,sizeof(char)))!=NULL) {
 	    if ((rc = H5Aread(aid,atype,(void*)string))>=0) {
-	      snprintf(pout,1255,"%s String %s ",abbrv,aname);
-	      gaprnt(2,pout);
+	      gaprntf (2,"%s String %s ",abbrv,aname);
 	      prntwrap(abbrv,aname,string);
 	    }
 	    free(string);
@@ -6177,8 +6079,7 @@ void prntwrap(const char *vname, const char *aname, const char *str ) {
       gree (line,"attline");
     }
     /* add varname, attr_type, and attr_name after carriage return */
-    snprintf(pout,1255," \n%s String %s ",vname,aname); 
-    gaprnt(2,pout);
+    gaprntf (2," \n%s String %s ",vname,aname);
     str = end+1;
   }
   gaprnt(2,str);
@@ -6372,10 +6273,8 @@ char *filename;
   rc = nc_open(filename, NC_NOWRITE, &i);
   if (rc != NC_NOERR) {
     if (eflag) {
-      snprintf(pout,1255,"Error: nc_open failed to open file %s\n",filename);
-      gaprnt(0,pout);
-      snprintf(pout,1255,"%s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"Error: nc_open failed to open file %s\n",filename);
+      gaprntf (0,"%s\n",nc_strerror(rc));
     }
     return (1);
   }
@@ -6404,8 +6303,7 @@ gaint gaophdf (struct gafile *pfil, gaint tflag, gaint eflag) {
   /* open the file, set the file id in the gafile structure */
   if ((sd_id = SDstart(filename, DFACC_READ))==FAIL) {
     if (eflag) {
-      snprintf(pout,1255,"gaophdf error: SDstart failed to open hdf-sds file %s\n",filename);
-      gaprnt(0,pout);
+      gaprntf (0,"gaophdf error: SDstart failed to open hdf-sds file %s\n",filename);
     }
     return (1);
   }
@@ -6448,8 +6346,7 @@ gaint gaoph5 (struct gafile *pfil, gaint tflag, gaint eflag) {
   }
   else {
     if (eflag) {
-      snprintf(pout,1255,"Error: Unable to open HDF5 file %s \n",filename);
-      gaprnt(0,pout);
+      gaprntf (0,"Error: Unable to open HDF5 file %s \n",filename);
     }
     return (1);
   }
@@ -6468,8 +6365,7 @@ gaint gaclosenc (struct gafile *pfi) {
     rc = nc_close(pfi->ncid);
     if (rc != NC_NOERR) {
       gaprnt(0,"Error: nc_close failed\n");
-      snprintf(pout,1255,"%s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"%s\n",nc_strerror(rc));
       return (1);
     }
     pfi->ncid = -999;

@@ -1051,8 +1051,7 @@ FILE *pdefid=NULL;
       for (i=0; i<fnum-2 && pfi; i++) pfi = pfi->pforw;  /* move to end of chain */
       pfi->pforw = NULL;                                 /* set last link to null */
     }
-    snprintf(pout,1255,"File %i has been closed\n",fnum);
-    gaprnt (2,pout);
+    gaprntf (2,"File %i has been closed\n",fnum);
     goto retrn;
   }
   else if (cmpwrd("clear",cmd) || cmpwrd("c",cmd) || cmpwrd("cc",cmd) || cmpwrd("x",cmd)) {
@@ -1172,9 +1171,8 @@ FILE *pdefid=NULL;
     if (rc==0) gaprnt (1,"Nothing to undo\n");
     else {
       gxhundoq (&fnum,&j,NULL);
-      snprintf(pout,1255,"Undid %i step%s; %i more can be undone (up to %i kept)\n",
+      gaprntf (2,"Undid %i step%s; %i more can be undone (up to %i kept)\n",
                rc,rc==1?"":"s",j,fnum);
-      gaprnt (2,pout);
     }
     goto retrn;
   }
@@ -1426,9 +1424,8 @@ FILE *pdefid=NULL;
     /* Image size specs are incompatible with non-image formats */
     if (fmtflg==1 || fmtflg==2 || fmtflg==3 || fmtflg==4) {
       if (xin>0 || yin>0) {
-	snprintf(pout,1255,"GXPRINT Warning: Image size specifications are incompatible with the %s format and will be ignored\n",
+	gaprntf (1,"GXPRINT Warning: Image size specifications are incompatible with the %s format and will be ignored\n",
 		 formats[fmtflg-1]);
-	gaprnt (1,pout);
 	xin = -999;
 	yin = -999;
       }
@@ -1437,9 +1434,8 @@ FILE *pdefid=NULL;
     /* fgImage and bgImage options are incompatible with non-image formats */
     if (fmtflg==1 || fmtflg==2 || fmtflg==3 || fmtflg==4) {
       if (*bgImage || *fgImage) {
-	snprintf(pout,1255,"GXPRINT Warning: Background/Foreground images are incompatible with the %s format and will be ignored\n",
+	gaprntf (1,"GXPRINT Warning: Background/Foreground images are incompatible with the %s format and will be ignored\n",
 		 formats[fmtflg-1]);
-	gaprnt (1,pout);
 	bgImage[0]='\0';
 	fgImage[0]='\0';
       }
@@ -1474,9 +1470,9 @@ FILE *pdefid=NULL;
     if (rc) retcod = 1;
     else {
       retcod = 0;
-      snprintf(pout,1255,"Created %s file %s",formats[fmtflg-1], cc); gaprnt(2,pout); 
-      if (*bgImage) { snprintf(pout,1255," ; bgImage = %s",bgImage); gaprnt(2,pout); }
-      if (*fgImage) { snprintf(pout,1255," ; fgImage = %s",fgImage); gaprnt(2,pout); }
+      gaprntf (2,"Created %s file %s",formats[fmtflg-1], cc); 
+      if (*bgImage) { gaprntf (2," ; bgImage = %s",bgImage); }
+      if (*fgImage) { gaprntf (2," ; fgImage = %s",fgImage); }
       gaprnt(2,"\n");
     }
     goto retrn;
@@ -1661,16 +1657,14 @@ FILE *pdefid=NULL;
     rc = fwrite(rvals, sizeof(gafloat), size, pdefid); if (rc!=size) {retcod=1; goto retrn;}
 
     fclose(pdefid);
-    snprintf(pout,1255,"pdef %d %d bilin stream binary-",pcm->pfid->ppisiz,pcm->pfid->ppjsiz);
-    gaprnt(2,pout);
+    gaprntf (2,"pdef %d %d bilin stream binary-",pcm->pfid->ppisiz,pcm->pfid->ppjsiz);
 #if BYTEORDER==1
     snprintf(pout,1255,"big");
 #else
     snprintf(pout,1255,"little");
 #endif
     gaprnt(2,pout);
-    snprintf(pout,1255," ^%s\n",pdefname);
-    gaprnt(2,pout);
+    gaprntf (2," ^%s\n",pdefname);
 
     if (ival!=NULL) gree(ival,"f194a");
     if (jval!=NULL) gree(jval,"f194a");
@@ -2391,8 +2385,7 @@ char shparg[4096];
       }
       /* The only type that should get trapped here is a MultiPatch (value 31) */
       else {
-	snprintf(pout,1255,"Warning: shape type %d is not supported \n",shp->nSHPType);
-	gaprnt(2,pout);
+	gaprntf (2,"Warning: shape type %d is not supported \n",shp->nSHPType);
       }
       
       /* release memory for this shape */
@@ -2795,8 +2788,7 @@ gaint i,j,len,rc,savflg,ret=1;
   efile = fopen(ename,"r");
   if (efile==NULL) {
     gaprnt (0,"EXEC error:  Can't open file\n");
-    snprintf(pout,1255,"  File name is: %s\n",ename);
-    gaprnt (0,pout);
+    gaprntf (0,"  File name is: %s\n",ename);
     goto retrn;
   }
 
@@ -2849,14 +2841,12 @@ gaint i,j,len,rc,savflg,ret=1;
     gaprnt (0,out);
     rc = gacmd(out,pcm,1);
     if (rc) {
-      snprintf(pout,1255,"EXEC error:  error in %s.  EXEC stopped.\n",ename);
-      gaprnt (0,pout);
+      gaprntf (0,"EXEC error:  error in %s.  EXEC stopped.\n",ename);
       ret = rc;
       goto retrn;
     }
   }
-  snprintf(pout,1255,"EOF EXECuting %s \n",ename);
-  gaprnt (0,pout);
+  gaprntf (0,"EOF EXECuting %s \n",ename);
   ret = 0;
   goto retrn;
 
@@ -2909,8 +2899,7 @@ gaint i;
     }
     gree(pfi,"f163");
     gree(pdf,"f164");
-    snprintf(pout,1255,"%s UNDEFINEd and storage released\n",name);
-    gaprnt (2,pout);
+    gaprntf (2,"%s UNDEFINEd and storage released\n",name);
   }
   return (0);
 }
@@ -2985,8 +2974,7 @@ char *gru;
       gru = pfi->ubuf;
       gru = gru + (grj*pfi->dnum[0]+gri);
       if (*gru == 1) {
-	snprintf(pout,1255,"DEFVAL is %g\n",*gr);
-	gaprnt (2,pout);
+	gaprntf (2,"DEFVAL is %g\n",*gr);
       }
       else {
 	gaprnt(2,"DEFVAL is missing\n");
@@ -3422,16 +3410,14 @@ const char *name;
     pfiv->rbuf = (gadouble *)galloc(sz,"defnrbuf");
     if (pfiv->rbuf==NULL) {
       gaprnt (0,"Define Error:  Unable to allocate data memory\n");
-      snprintf(pout,1255,"  Size of request was %ld grid elements\n",siz);
-      gaprnt (0,pout);
+      gaprntf (0,"  Size of request was %ld grid elements\n",siz);
       goto retrn;
     }
     sz = siz * sizeof(char);
     pfiv->ubuf = (char *)galloc(sz,"defnubuf");
     if (pfiv->ubuf==NULL) {
       gaprnt (0,"Define Error:  Unable to allocate memory for undef mask\n");
-      snprintf(pout,1255,"  Size of request was %ld grid elements\n",siz);
-      gaprnt (0,pout);
+      gaprntf (0,"  Size of request was %ld grid elements\n",siz);
       goto retrn;
     }
 
@@ -3555,8 +3541,7 @@ const char *name;
 
 time_define_done:
   siz = siz * sizeof(gadouble);
-  snprintf(pout,1255,"Define memory allocation size = %ld bytes\n",siz);
-  gaprnt (2,pout);
+  gaprntf (2,"Define memory allocation size = %ld bytes\n",siz);
 
   /* Now we will chain our new object to the chain of define blocks
      hung off the common area */
@@ -3669,8 +3654,7 @@ gaint j;
     else if (units[j] == -103) gaprnt(2,"t");
     else if (units[j] == -104) gaprnt(2,"e");
     else {
-      snprintf(pout,1255,"%g",units[j]);
-      gaprnt(2,pout);
+      gaprntf (2,"%g",units[j]);
     }
     if (units[j+1] != -999) gaprnt(2,",");    /* add a comma if we've got more */
   }
@@ -3683,18 +3667,15 @@ static void gaprntaxis (struct gafile *pfi, gaint dim, const char *def, const ch
 gadouble (*conv) (gadouble *, gadouble)=pfi->gr2ab[dim];
 gaint i,cnt;
 
-  snprintf(pout,1255,"%s %i",def,pfi->dnum[dim]);
-  gaprnt (2,pout);
+  gaprntf (2,"%s %i",def,pfi->dnum[dim]);
   if (pfi->linear[dim] && *(pfi->grvals[dim])>0.0) {
-    snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[dim],1.0+pfi->dimoff[dim]),*(pfi->grvals[dim]));
-    gaprnt (2,pout);
+    gaprntf (2," linear %g %g\n",conv(pfi->grvals[dim],1.0+pfi->dimoff[dim]),*(pfi->grvals[dim]));
     return;
   }
   gaprnt (2," levels");
   cnt = 3;
   for (i=1; i<=pfi->dnum[dim]; i++) {
-    snprintf(pout,1255," %g",conv(pfi->grvals[dim],(gadouble)(i+pfi->dimoff[dim])));
-    gaprnt (2,pout);
+    gaprntf (2," %g",conv(pfi->grvals[dim],(gadouble)(i+pfi->dimoff[dim])));
     cnt++;
     if (cnt>10 && i!=pfi->dnum[dim]) {
       gaprnt (2,more);
@@ -3796,18 +3777,14 @@ gadouble minvals[4], maxvals[4],dval;
     glook();
   }
   else if (cmpwrd(arg,"bcol")) {
-    snprintf(pout,1255,"Background color is %d\n",gxdbkq());
-    gaprnt(2,pout);
+    gaprntf (2,"Background color is %d\n",gxdbkq());
   }
   else if (cmpwrd(arg,"lcol")) {
-    snprintf(pout,1255,"Current line color is %d\n",gxqclr());
-    gaprnt(2,pout);
-    snprintf(pout,1255,"pcm->lincol is %d\n",pcm->lincol);
-    gaprnt(2,pout);
+    gaprntf (2,"Current line color is %d\n",gxqclr());
+    gaprntf (2,"pcm->lincol is %d\n",pcm->lincol);
   }
   else if (cmpwrd(arg,"undef")) {
-    snprintf(pout,1255,"Output undef value is set to %12f\n",pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Output undef value is set to %12f\n",pcm->undef);
   }
   else if (cmpwrd(arg,"undo")) {
     gxhundoq (&i,&j,&cnt);
@@ -3862,7 +3839,7 @@ gadouble minvals[4], maxvals[4],dval;
         return (1);
       }
     }
-    snprintf(pout,1255,"Font %d: ",fn); gaprnt(2,pout);
+    gaprntf (2,"Font %d: ",fn);
 
     /* get font info from graphics database */
     gxdbqfont (fn, &dbq);
@@ -3876,7 +3853,7 @@ gadouble minvals[4], maxvals[4],dval;
 	} else {
 	  gaprnt(2,"hershey ");
 	}
-	snprintf(pout,1255,"%s ",dbq.fname); gaprnt(2,pout);
+	gaprntf (2,"%s ",dbq.fname);
 	if (dbq.fbold) gaprnt(2,"bold ");
 	if (dbq.fitalic) gaprnt(2,"italic ");
 	gaprnt(2,"\n");
@@ -3886,12 +3863,11 @@ gadouble minvals[4], maxvals[4],dval;
       gaprnt(2,"user-defined \n");
     } 
     else  {
-      snprintf(pout,1255,"%s \n",dbq.fname); gaprnt(2,pout);
+      gaprntf (2,"%s \n",dbq.fname);
     }
   }
   else if (cmpwrd(arg,"cachesf")) {
-    snprintf(pout,1255,"Global cache scale factor is %ld\n",pcm->cachesf);
-    gaprnt(2,pout);
+    gaprntf (2,"Global cache scale factor is %ld\n",pcm->cachesf);
   }
   else if (cmpwrd(arg,"cache")) {
     if (pcm->pfi1==NULL) {
@@ -3912,14 +3888,12 @@ gadouble minvals[4], maxvals[4],dval;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY CACHE Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY CACHE Error: file %i not open\n",fnum);
           return(1);
         }
       }
     }
-    snprintf(pout,1255,"File %i cache size in bytes: %ld \n",fnum,pfi->cachesize);
-    gaprnt(2,pout);
+    gaprntf (2,"File %i cache size in bytes: %ld \n",fnum,pfi->cachesize);
   }
   else if (cmpwrd(arg,"dialog")) {
     if ((arg = nxtwrd (arg)) == NULL) goto errdl;
@@ -4006,16 +3980,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY ENS argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY ENS argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY ENS Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY ENS Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -4024,9 +3996,8 @@ gadouble minvals[4], maxvals[4],dval;
     i=0;
     while (i<pfi->dnum[4]) {
       gat2ch(&(ens->tinit),4,lab,20);
-      snprintf(pout,1255,"Ensemble %d named %s has %d timesteps and begins at %s (t=%d) ",
-	     i+1, ens->name, ens->length, lab, ens->gt );
-      gaprnt(2,pout);
+      gaprntf (2,"Ensemble %d named %s has %d timesteps and begins at %s (t=%d) ",
+	     i+1, ens->name, ens->length, lab, ens->gt);
       if (ens->grbcode[0]>-900) {
 	if (ens->grbcode[1]>-900) 
 	  snprintf(pout,1255,"grbcode=%d,%d",ens->grbcode[0],ens->grbcode[1]);
@@ -4057,16 +4028,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY ENS_NAME argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY ENS_NAME argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY ENS_NAME Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY ENS_NAME Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -4099,16 +4068,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY ENS_LENGTH argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY ENS_LENGTH argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY ENS_LENGTH Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY ENS_LENGTH Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -4117,8 +4084,7 @@ gadouble minvals[4], maxvals[4],dval;
     i=0;
     gaprnt(2,"ens String grads_length ");
     while (i<pfi->dnum[4]) {
-      snprintf(pout,1255,"%d",ens->length);
-      gaprnt(2,pout);
+      gaprntf (2,"%d",ens->length);
       if (i<pfi->dnum[4]-1) gaprnt(2,",");
       i++; ens++;
     }
@@ -4142,16 +4108,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY ENS_TINIT argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY ENS_TINIT argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY ENS_TINIT Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY ENS_TINIT Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -4160,8 +4124,7 @@ gadouble minvals[4], maxvals[4],dval;
     i=0;
     gaprnt(2,"ens String grads_tinit ");
     while (i<pfi->dnum[4]) {
-      snprintf(pout,1255,"%d",ens->gt);
-      gaprnt(2,pout);
+      gaprntf (2,"%d",ens->gt);
       if (i<pfi->dnum[4]-1) gaprnt(2,",");
       i++; ens++;
     }
@@ -4184,16 +4147,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY VARS argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY VARS argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY VARS Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY VARS Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -4228,12 +4189,9 @@ gadouble minvals[4], maxvals[4],dval;
 #if USESHP==1
     snprintf(pout,1255,"Settings for drawing shapefiles:\n polygon fill color: %i \n",pcm->fillpoly);
     gaprnt (2,pout);
-    snprintf(pout,1255," mark type: %i \n",pcm->marktype);
-    gaprnt (2,pout);
-    snprintf(pout,1255," mark size: %g \n",pcm->marksize);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"Settings for writing shapefiles:\n");
-    gaprnt (2,pout);
+    gaprntf (2," mark type: %i \n",pcm->marktype);
+    gaprntf (2," mark size: %g \n",pcm->marksize);
+    gaprntf (2,"Settings for writing shapefiles:\n");
     if (pcm->shpfname)
       snprintf(pout,1255," output filename root: %s\n",pcm->shpfname);
     else 
@@ -4241,15 +4199,13 @@ gadouble minvals[4], maxvals[4],dval;
     gaprnt (2,pout);
     if (pcm->shptype==1) gaprnt(2," output type: point\n");
     if (pcm->shptype==2) gaprnt(2," output type: line\n");
-    snprintf(pout,1255," format string: \%%%d.%df\n",pcm->dblen,pcm->dbprec);
-    gaprnt(2,pout);
+    gaprntf (2," format string: \%%%d.%df\n",pcm->dblen,pcm->dbprec);
     /* print the user-provided fields that are linked off of gacmn  */
     if (pcm->dbfld) { 
       gaprnt(2," attributes:\n");
       fld = pcm->dbfld;  
       while (fld) {
-	snprintf(pout,1255,"  %s: ",fld->name);
-	gaprnt(2,pout);
+	gaprntf (2,"  %s: ",fld->name);
 	if (fld->type == FTInteger) {
 	  intprs(fld->value,&ival);
 	  snprintf(pout,1255,"%d \n",ival); 
@@ -4280,19 +4236,17 @@ gadouble minvals[4], maxvals[4],dval;
       shpid = gaopshp(shparg);
       if (shpid) {
 	SHPGetInfo (shpid, &shpcnt, &shptype, minvals, maxvals);
-	snprintf(pout,1255,"Shapefile Type=%s #Shapes=%d XBounds=%g:%g YBounds=%g:%g\n", 
+	gaprntf (2,"Shapefile Type=%s #Shapes=%d XBounds=%g:%g YBounds=%g:%g\n", 
 		SHPTypeName(shptype),shpcnt,minvals[0],maxvals[0],minvals[1],maxvals[1]);
-	gaprnt(2,pout);
 	for (i=0; i<shpcnt; i++) {
 	  shp = NULL;
 	  if ((shp = SHPReadObject (shpid,i))!=NULL) { 
-	    snprintf(pout,1255,"%d:  %s  parts=%d  vertices=%d  ",
+	    gaprntf (2,"%d:  %s  parts=%d  vertices=%d  ",
 		    shp->nShapeId,SHPTypeName(shp->nSHPType),shp->nParts,shp->nVertices);
-	    gaprnt(2,pout);
-	    snprintf(pout,1255,"XBounds=%g:%g  ",shp->dfXMin,shp->dfXMax); gaprnt(2,pout);
-	    snprintf(pout,1255,"YBounds=%g:%g  ",shp->dfYMin,shp->dfYMax); gaprnt(2,pout);
-	    snprintf(pout,1255,"ZBounds=%g:%g  ",shp->dfZMin,shp->dfZMax); gaprnt(2,pout);
-	    snprintf(pout,1255,"MBounds=%g:%g \n",shp->dfMMin,shp->dfMMax); gaprnt(2,pout);
+	    gaprntf (2,"XBounds=%g:%g  ",shp->dfXMin,shp->dfXMax);
+	    gaprntf (2,"YBounds=%g:%g  ",shp->dfYMin,shp->dfYMax);
+	    gaprntf (2,"ZBounds=%g:%g  ",shp->dfZMin,shp->dfZMax);
+	    gaprntf (2,"MBounds=%g:%g \n",shp->dfMMin,shp->dfMMax);
 	    SHPDestroyObject (shp);
 	  }
 	}
@@ -4321,8 +4275,7 @@ gadouble minvals[4], maxvals[4],dval;
       if (dbfid) {
 	fcnt = DBFGetFieldCount (dbfid);
 	rcnt = DBFGetRecordCount (dbfid);
-	snprintf(pout,1255,"RECORD#%s",delimiter);
-	gaprnt(2,pout);
+	gaprntf (2,"RECORD#%s",delimiter);
 	fld = NULL;
 	if ((fld = (struct dbfld *)galloc(fcnt*sizeof(struct dbfld),"dbfld"))==NULL) {
 	  gaprnt(0,"failed to allocate memory for dbf fields \n");
@@ -4333,8 +4286,7 @@ gadouble minvals[4], maxvals[4],dval;
 	  /* print out the attribute names */
 	  while (i<fcnt) {
 	    fld->type = DBFGetFieldInfo (dbfid, i, fld->name, &fld->len, &fld->prec);
-	    snprintf(pout,1255,"%s",fld->name);
-	    gaprnt(2,pout);
+	    gaprntf (2,"%s",fld->name);
 /* 	    if (i<fcnt-1) gaprnt(2,","); */
             snprintf(pout,1255,"%s",delimiter);
 	    if (i<fcnt-1) gaprnt(2,pout);
@@ -4345,15 +4297,13 @@ gadouble minvals[4], maxvals[4],dval;
 	  /* print out the attribute values for each record */
 	  for (i=0; i<rcnt; i++) {
 /* 	    snprintf(pout,1255,"%d,",i); */
-	    snprintf(pout,1255,"%d%s",i,delimiter);
-	    gaprnt(2,pout);
+	    gaprntf (2,"%d%s",i,delimiter);
 	    for (j=0; j<fcnt; j++) {
 	      if (DBFIsAttributeNULL(dbfid,i,j)) {
 		gaprnt(2,"(NULL)");
 	      }
 	      else {
-		snprintf(pout,1255,"%s",DBFReadStringAttribute(dbfid,i,j));
-		gaprnt(2,pout);
+		gaprntf (2,"%s",DBFReadStringAttribute(dbfid,i,j));
 	      }
 /* 	      if (j<fcnt-1) gaprnt(2,","); */
               snprintf(pout,1255,"%s",delimiter);
@@ -4377,8 +4327,7 @@ gadouble minvals[4], maxvals[4],dval;
       while (*(arg+i)!='\0' && *(arg+i)!='\n') i++;
       v = 0.2;
       gxchln (ccc+(arg-cmd),i,pcm->strhsz,&v);
-      snprintf(pout,1255,"String Width = %g\n",v);
-      gaprnt (2,pout);
+      gaprntf (2,"String Width = %g\n",v);
     }
   }
   else if (cmpwrd(arg,"fwrite")) {
@@ -4399,8 +4348,7 @@ gadouble minvals[4], maxvals[4],dval;
     } else {
       gaprnt (2,"; machine byte order is big_endian\n");
     }
-    snprintf(pout,1255,"Fwrite output undef value is set to %12f\n",pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"Fwrite output undef value is set to %12f\n",pcm->undef);
   }
   else if (cmpwrd(arg,"sdfwrite")) {
     if (pcm->sdfwname) {
@@ -4423,15 +4371,11 @@ gadouble minvals[4], maxvals[4],dval;
       if (pcm->ychunk) snprintf(pout,1255,"%d ",pcm->ychunk);
       else snprintf(pout,1255,"Ysize ");
       gaprnt(2,pout);
-      snprintf(pout,1255,"%d ",pcm->zchunk ? pcm->zchunk : 1 );
-      gaprnt(2,pout);
-      snprintf(pout,1255,"%d ",pcm->tchunk ? pcm->echunk : 1 );
-      gaprnt(2,pout);
-      snprintf(pout,1255,"%d\n",pcm->echunk ? pcm->echunk : 1 );
-      gaprnt(2,pout);
+      gaprntf (2,"%d ",pcm->zchunk ? pcm->zchunk : 1);
+      gaprntf (2,"%d ",pcm->tchunk ? pcm->echunk : 1);
+      gaprntf (2,"%d\n",pcm->echunk ? pcm->echunk : 1);
     }
-    snprintf(pout,1255,"SDFwrite output undef value is set to %12f\n",pcm->undef);
-    gaprnt(2,pout);
+    gaprntf (2,"SDFwrite output undef value is set to %12f\n",pcm->undef);
     /* information about dimensions */
     if (pcm->sdfwpad==0)
       gaprnt (2,"SDFwrite file will have the same number of dimensions as the defined variable\n");
@@ -4461,13 +4405,11 @@ gadouble minvals[4], maxvals[4],dval;
       while (attr) {
 	/* print strings */
 	if (attr->nctype <= 2) {
-	  snprintf(pout,1255,"  %s %s %s %s\n",
+	  gaprntf (2,"  %s %s %s %s\n",
 		  attr->varname,attr->type,attr->name,(char*)attr->value);
-	    gaprnt(2,pout);
 	} 
 	else {
-	  snprintf(pout,1255,"  %s %s %s ",attr->varname,attr->type,attr->name);
-	  gaprnt(2,pout);
+	  gaprntf (2,"  %s %s %s ",attr->varname,attr->type,attr->name);
 	  if      (attr->nctype == 3) sptr = (short*)attr->value;
 	  else if (attr->nctype == 4) lptr = (long*)attr->value;
 	  else if (attr->nctype == 5) fptr = (gafloat*)attr->value;
@@ -4475,29 +4417,23 @@ gadouble minvals[4], maxvals[4],dval;
 	  for (i=0; i<attr->len; i++) {
 	    /* print numbers */
 	    if (attr->nctype == 3) {
-	      snprintf(pout,1255,"%i",(gaint)*(sptr));
-	      gaprnt(2,pout);
+	      gaprntf (2,"%i",(gaint)*(sptr));
 	      sptr++;
 	    } else if (attr->nctype == 4) {
-	      snprintf(pout,1255,"%li",*(lptr));
-	      gaprnt(2,pout);
+	      gaprntf (2,"%li",*(lptr));
 	      lptr++;
 	    } else if (attr->nctype == 5) {
-	      snprintf(pout,1255,"%f",*(fptr));
-	      gaprnt(2,pout);
+	      gaprntf (2,"%f",*(fptr));
 	      fptr++;
 	    } else { 
-	      snprintf(pout,1255,"%g",*(dptr));
-	      gaprnt(2,pout);
+	      gaprntf (2,"%g",*(dptr));
 	      dptr++;
 	    }
 	    if (i != attr->len-1) {
-	      snprintf(pout,1255,",");
-	      gaprnt(2,pout);
+	      gaprntf (2,",");
 	    }
 	  }
-	  snprintf(pout,1255,"\n");
-	  gaprnt(2,pout);
+	  gaprntf (2,"\n");
 	}
 	attr=attr->next;
       }
@@ -4518,8 +4454,7 @@ gadouble minvals[4], maxvals[4],dval;
       return (1);
     }
     pfi = pcm->pfid;
-    snprintf(pout,1255,"Default file number is: %i \n",pcm->dfnum);
-    gaprnt (2,pout);
+    gaprntf (2,"Default file number is: %i \n",pcm->dfnum);
     /* Longitude */
     if (pfi->type==2) {
       v1 = pcm->dmin[0];
@@ -4624,12 +4559,10 @@ gadouble minvals[4], maxvals[4],dval;
       conv = pcm->yab2gr;
       y = lat;
       if (conv && pcm->ydim!=3) y = conv(pcm->yabval, lat);
-      snprintf(pout,1255,"%s = %g  %s = %g\n", ccdims[pcm->xdim], x, ccdims[pcm->ydim], y);
-      gaprnt(2,pout);
+      gaprntf (2,"%s = %g  %s = %g\n", ccdims[pcm->xdim], x, ccdims[pcm->ydim], y);
     } else {
       gxconv (lon,lat,&x,&y,2);
-      snprintf(pout,1255,"X = %g  Y = %g\n",x,y);
-      gaprnt(2,pout);
+      gaprntf (2,"X = %g  Y = %g\n",x,y);
     }
     return (0);
     errw:
@@ -4662,24 +4595,20 @@ gadouble minvals[4], maxvals[4],dval;
       if (pcm->xdim==3) {
         gr2t (pcm->xgrval, lon, &dtim);
         gat2ch (&dtim, 5, lab, 20);
-        snprintf(pout,1255,"%s = %s  %s = %g\n",cdims[pcm->xdim+1],lab,
+        gaprntf (2,"%s = %s  %s = %g\n",cdims[pcm->xdim+1],lab,
                     cdims[pcm->ydim+1],lat);
-        gaprnt(2,pout);
       } else if (pcm->ydim==3) {
         gr2t (pcm->ygrval, lat, &dtim);
         gat2ch (&dtim, 5, lab, 20);
-        snprintf(pout,1255,"%s = %g  %s = %s\n",cdims[pcm->xdim+1],lon,
+        gaprntf (2,"%s = %g  %s = %s\n",cdims[pcm->xdim+1],lon,
                     cdims[pcm->ydim+1],lab);
-        gaprnt(2,pout);
       } else {
-        snprintf(pout,1255,"%s = %g  %s = %g\n",cdims[pcm->xdim+1],lon,
+        gaprntf (2,"%s = %g  %s = %g\n",cdims[pcm->xdim+1],lon,
                     cdims[pcm->ydim+1],lat);
-        gaprnt(2,pout);
       }
     } else {
       gxconv (lon,lat,&x,&y,2);
-      snprintf(pout,1255,"X = %g  Y = %g\n",x,y);
-      gaprnt(2,pout);
+      gaprntf (2,"X = %g  Y = %g\n",x,y);
     }
     return (0);
     errgr:
@@ -4697,8 +4626,7 @@ gadouble minvals[4], maxvals[4],dval;
     if ((arg = nxtwrd (arg)) == NULL) goto errpp;
     if (getdbl(arg,&y) == NULL ) goto errpp;
     gxppvp (x, y, &x, &y);
-    snprintf(pout,1255,"X = %g  Y = %g\n",x,y);
-    gaprnt(2,pout);
+    gaprntf (2,"X = %g  Y = %g\n",x,y);
     return (0);
     errpp:
     gaprnt (0,"Query Error: Syntax is QUERY PP2XY ppx ppy\n");
@@ -4727,22 +4655,18 @@ gadouble minvals[4], maxvals[4],dval;
         if (lat>-999.0) {
           if (conv && pcm->ydim!=3) y = conv(pcm->yabval, lat);
         }
-        snprintf(pout,1255,"%s = %g  %s = %g\n",ccdims[pcm->xdim],x,ccdims[pcm->ydim],y);
-        gaprnt(2,pout);
+        gaprntf (2,"%s = %g  %s = %g\n",ccdims[pcm->xdim],x,ccdims[pcm->ydim],y);
       } else {
         if (pcm->xdim==3) {
           gr2t (pcm->xgrval, lon, &dtim);
           gat2ch (&dtim, 5, lab, 20);
-          snprintf(pout,1255,"%s = %s  %s = %g\n",cdims[pcm->xdim+1],lab,cdims[pcm->ydim+1],lat);
-          gaprnt(2,pout);
+          gaprntf (2,"%s = %s  %s = %g\n",cdims[pcm->xdim+1],lab,cdims[pcm->ydim+1],lat);
         } else if (pcm->ydim==3) {
           gr2t (pcm->ygrval, lat, &dtim);
           gat2ch (&dtim, 5, lab, 20);
-          snprintf(pout,1255,"%s = %g  %s = %s\n",cdims[pcm->xdim+1],lon,cdims[pcm->ydim+1],lab);
-          gaprnt(2,pout);
+          gaprntf (2,"%s = %g  %s = %s\n",cdims[pcm->xdim+1],lon,cdims[pcm->ydim+1],lab);
         } else {
-          snprintf(pout,1255,"%s = %g  %s = %g\n",cdims[pcm->xdim+1],lon,cdims[pcm->ydim+1],lat);
-          gaprnt(2,pout);
+          gaprntf (2,"%s = %g  %s = %g\n",cdims[pcm->xdim+1],lon,cdims[pcm->ydim+1],lat);
         }
       }
     }
@@ -4759,8 +4683,7 @@ gadouble minvals[4], maxvals[4],dval;
     if ((arg = nxtwrd (arg)) == NULL) goto errll;
     if (getdbl(arg,&lat) == NULL ) goto errll;
     gxconv (lon,lat,&x,&y,2);
-    snprintf(pout,1255,"%g %g\n",x,y);
-    gaprnt (2,pout);
+    gaprntf (2,"%g %g\n",x,y);
     return (0);
     errll:
     gaprnt (0,"QUERY error: Syntax is QUERY LL2XY lon lat\n");
@@ -4800,35 +4723,29 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY CTLINFO argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY CTLINFO argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY CTLINFO Error:  file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY CTLINFO Error:  file %i not open\n",fnum);
           return(1);
         }
       }
     }
 
-    snprintf(pout,1255,"dset %s\n",pfi->name);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"title %s\n",pfi->title);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"undef %g\n",pfi->undef);
-    gaprnt (2,pout);
+    gaprntf (2,"dset %s\n",pfi->name);
+    gaprntf (2,"title %s\n",pfi->title);
+    gaprntf (2,"undef %g\n",pfi->undef);
 
     if (pfi->ncflg==1) gaprnt(2,"dtype netcdf\n");
     if (pfi->ncflg==2) gaprnt(2,"dtype hdfsds\n");
     if (pfi->adios2flg) gaprnt(2,"dtype bp5\n");
     if (pfi->type==2) {
       gaprnt (2,"dtype station\n");
-      snprintf(pout,1255,"  Tsize = %i\n",pfi->dnum[3]);
-      gaprnt(2,pout);
+      gaprntf (2,"  Tsize = %i\n",pfi->dnum[3]);
     } 
     else {
       gaprntaxis (pfi,0,"xdef","\n");
@@ -4849,20 +4766,17 @@ gadouble minvals[4], maxvals[4],dval;
       if (pfi->dnum[4]>1) {
 	if (pfi->ens1) {
 	  /* write out a multi-line EDEF entry with all metadata */
-	  snprintf(pout,1255,"edef %i \n",pfi->dnum[4]);
-	  gaprnt(2,pout);
+	  gaprntf (2,"edef %i \n",pfi->dnum[4]);
 	  for (i=0; i<pfi->dnum[4]; i++) {
 	    gat2ch(&(pfi->ens1[i].tinit),4,lab,20);
 	    gaprnt(2,pfi->ens1[i].name);
-	    snprintf(pout,1255," %d %s\n", pfi->ens1[i].length, lab);
-	    gaprnt(2,pout);
+	    gaprntf (2," %d %s\n", pfi->ens1[i].length, lab);
 	  }
 	  gaprnt(2,"endedef\n");
 	}
       }
 	
-      snprintf(pout,1255,"vars %i\n",pfi->vnum);
-      gaprnt (2,pout);
+      gaprntf (2,"vars %i\n",pfi->vnum);
       pvar = pfi->pvar1;
       for (i=0;i<pfi->vnum;i++) {
 	/* print out the variable name and the number of levels */
@@ -4871,8 +4785,7 @@ gadouble minvals[4], maxvals[4],dval;
 	  gaprnt(2,"=>");
 	}
 	gaprnt(2,pvar->abbrv);
-	snprintf(pout,1255,"  %i  ",pvar->levels);
-	gaprnt(2,pout);
+	gaprntf (2,"  %i  ",pvar->levels);
 	gaprntunits(pvar);
 	/* print out the description */
 	gaprnt(2,"  ");
@@ -4900,50 +4813,41 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY FILE argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY FILE argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY FILE Error:  file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY FILE Error:  file %i not open\n",fnum);
           return(1);
         }
       }
     }
-    snprintf(pout,1255,"File %i : %s\n",fnum,pfi->title);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  Descriptor: %s\n",pfi->dnam);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  Binary: %s\n",pfi->name);
-    gaprnt (2,pout);
+    gaprntf (2,"File %i : %s\n",fnum,pfi->title);
+    gaprntf (2,"  Descriptor: %s\n",pfi->dnam);
+    gaprntf (2,"  Binary: %s\n",pfi->name);
     if (pfi->type==2) {
       if (pfi->bufrflg) {
 	gaprnt (2,"  Type = BUFR Station Data\n");
       } else {
 	gaprnt (2,"  Type = Station Data\n");
       }
-      snprintf(pout,1255,"  Tsize = %i\n",pfi->dnum[3]);
-      gaprnt(2,pout);
+      gaprntf (2,"  Tsize = %i\n",pfi->dnum[3]);
     } else {
       gaprnt (2,"  Type = Gridded\n");
-      snprintf(pout,1255,"  Xsize = %i  Ysize = %i  Zsize = %i  Tsize = %i  Esize = %i\n",
+      gaprntf (2,"  Xsize = %i  Ysize = %i  Zsize = %i  Tsize = %i  Esize = %i\n",
          pfi->dnum[0],pfi->dnum[1],pfi->dnum[2],pfi->dnum[3],pfi->dnum[4]);
-      gaprnt(2,pout);
     }
-    snprintf(pout,1255,"  Number of Variables = %i\n",pfi->vnum);
-    gaprnt (2,pout);
+    gaprntf (2,"  Number of Variables = %i\n",pfi->vnum);
 
     pvar = pfi->pvar1;
     for (i=0;i<pfi->vnum;i++) {
       /* print out the variable name and the number of levels */
       gaprnt(2,"     ");
       gaprnt(2,pvar->abbrv);
-      snprintf(pout,1255,"  %i  ",pvar->levels);
-      gaprnt(2,pout);
+      gaprntf (2,"  %i  ",pvar->levels);
       gaprntunits(pvar);
       /* print out the description */
       gaprnt(2,"  ");
@@ -4954,34 +4858,22 @@ gadouble minvals[4], maxvals[4],dval;
   }
 
   else if (cmpwrd(arg,"gxout")) {
-    snprintf(pout,1255,"General = %s\n",gxout0D[pcm->gout0>=0 && pcm->gout0<3 ? pcm->gout0 : 0]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"1D Graphic, 1 expr = %s\n",gxout1D[pcm->gout1]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"1D Graphic, 2 expr = %s\n",gxout1Da[pcm->gout1a]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"2D Graphic, 1 expr = %s\n",gxout2Da[pcm->gout2a]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"2D Graphic, 2 expr = %s\n",gxout2Db[pcm->gout2b]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Station data = %s\n",gxoutStn[pcm->goutstn]);
-    gaprnt(2,pout);
+    gaprntf (2,"General = %s\n",gxout0D[pcm->gout0>=0 && pcm->gout0<3 ? pcm->gout0 : 0]);
+    gaprntf (2,"1D Graphic, 1 expr = %s\n",gxout1D[pcm->gout1]);
+    gaprntf (2,"1D Graphic, 2 expr = %s\n",gxout1Da[pcm->gout1a]);
+    gaprntf (2,"2D Graphic, 1 expr = %s\n",gxout2Da[pcm->gout2a]);
+    gaprntf (2,"2D Graphic, 2 expr = %s\n",gxout2Db[pcm->gout2b]);
+    gaprntf (2,"Station data = %s\n",gxoutStn[pcm->goutstn]);
   }
 
   else if (cmpwrd(arg,"gxinfo")) {
-    snprintf(pout,1255,"Last Graphic = %s\n",gxnms[pcm->lastgx]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Page Size = %g by %g\n",pcm->xsiz,pcm->ysiz);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"X Limits = %g to %g\n",pcm->xsiz1,pcm->xsiz2);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Y Limits = %g to %g\n",pcm->ysiz1,pcm->ysiz2);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Xaxis = %s  Yaxis = %s\n",cdims[pcm->xdim+1],
+    gaprntf (2,"Last Graphic = %s\n",gxnms[pcm->lastgx]);
+    gaprntf (2,"Page Size = %g by %g\n",pcm->xsiz,pcm->ysiz);
+    gaprntf (2,"X Limits = %g to %g\n",pcm->xsiz1,pcm->xsiz2);
+    gaprntf (2,"Y Limits = %g to %g\n",pcm->ysiz1,pcm->ysiz2);
+    gaprntf (2,"Xaxis = %s  Yaxis = %s\n",cdims[pcm->xdim+1],
                   cdims[pcm->ydim+1]);
-    gaprnt(2,pout);
-    snprintf(pout,1255,"Mproj = %d\n",pcm->mproj);
-    gaprnt(2,pout);
+    gaprntf (2,"Mproj = %d\n",pcm->mproj);
   }
 
   else if (cmpwrd(arg,"xinfo")) {
@@ -4989,18 +4881,12 @@ gadouble minvals[4], maxvals[4],dval;
       gaprnt(2,"Batch Mode\n");
     } else {
       if (dsubs->win_data (&xinf) ) {
-        snprintf(pout,1255,"Window ID = %d\n",xinf.winid);
-        gaprnt(2,pout);
-        snprintf(pout,1255,"Window X = %d\n",xinf.winx);
-        gaprnt(2,pout);
-        snprintf(pout,1255,"Window Y = %d\n",xinf.winy);
-        gaprnt(2,pout);
-        snprintf(pout,1255,"Window Width = %d\n",xinf.winw);
-        gaprnt(2,pout);
-        snprintf(pout,1255,"Window Height = %d\n",xinf.winh);
-        gaprnt(2,pout);
-        snprintf(pout,1255,"Window Border = %d\n",xinf.winb);
-        gaprnt(2,pout);
+        gaprntf (2,"Window ID = %d\n",xinf.winid);
+        gaprntf (2,"Window X = %d\n",xinf.winx);
+        gaprntf (2,"Window Y = %d\n",xinf.winy);
+        gaprntf (2,"Window Width = %d\n",xinf.winw);
+        gaprntf (2,"Window Height = %d\n",xinf.winh);
+        gaprntf (2,"Window Border = %d\n",xinf.winb);
       } else {
         gaprnt(2,"Error\n");
       }
@@ -5011,8 +4897,7 @@ gadouble minvals[4], maxvals[4],dval;
     if (pcm->shdcnt<1) {
       gaprnt(2,"None\n");
     } else {
-      snprintf(pout,1255,"Number of levels = %i\n",pcm->shdcnt);
-      gaprnt(2,pout);
+      gaprntf (2,"Number of levels = %i\n",pcm->shdcnt);
       for (i=0; i<pcm->shdcnt; i++) {
         if (i==0) 
 	  snprintf(pout,1255,"%i <= %g\n",pcm->shdcls[i],pcm->shdlvs[1]);
@@ -5029,21 +4914,17 @@ gadouble minvals[4], maxvals[4],dval;
     if (pcm->cntrcnt < 1) {
       gaprnt(2,"None\n");
     } else {
-      snprintf(pout,1255,"Number of levels = %i\n",pcm->cntrcnt);
-      gaprnt(2,pout);
+      gaprntf (2,"Number of levels = %i\n",pcm->cntrcnt);
       for (i=0; i<pcm->cntrcnt; i++) {
-        snprintf(pout,1255,"%i %g\n",pcm->cntrcols[i],pcm->cntrlevs[i]);
-        gaprnt(2,pout);
+        gaprntf (2,"%i %g\n",pcm->cntrcols[i],pcm->cntrlevs[i]);
       }
     }
   }
 
   else if (cmpwrd(arg,"fgvals")) {
-    snprintf(pout,1255,"Number of fgvals = %d\n",pcm->fgcnt);
-    gaprnt(2,pout);
+    gaprntf (2,"Number of fgvals = %d\n",pcm->fgcnt);
     for (i=0; i<pcm->fgcnt; i++) {
-      snprintf(pout,1255,"%d %d\n",pcm->fgcols[i],pcm->fgvals[i]);
-      gaprnt(2,pout);
+      gaprntf (2,"%d %d\n",pcm->fgcols[i],pcm->fgvals[i]);
     }
   }
 
@@ -5056,10 +4937,8 @@ gadouble minvals[4], maxvals[4],dval;
     else gat2ch (&(pcm->tmin),5,lab,20);
     if (pcm->tmax.mn==0) gat2ch(&(pcm->tmax),4,lab2,20);
     else gat2ch (&(pcm->tmax),5,lab2,20);
-    snprintf(pout,1255,"Time = %s to %s",lab,lab2);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  %s to %s\n",dweek[dayweek(&(pcm->tmin))],dweek[dayweek(&(pcm->tmax))]);
-    gaprnt (2,pout);
+    gaprntf (2,"Time = %s to %s",lab,lab2);
+    gaprntf (2,"  %s to %s\n",dweek[dayweek(&(pcm->tmin))],dweek[dayweek(&(pcm->tmax))]);
   }
 
   else if (cmpwrd(arg,"bpos") || cmpwrd(arg,"pos")) {
@@ -5102,8 +4981,7 @@ gadouble minvals[4], maxvals[4],dval;
       while (pdf) {
         pfi = pdf->pfi;
         gaprnt(2,pdf->abbrv);
-        snprintf(pout,1255," %g\n",*(pfi->rbuf));
-	gaprnt(2,pout);
+        gaprntf (2," %g\n",*(pfi->rbuf));
         pdf = pdf->pforw;
       }
     } else {
@@ -5114,8 +4992,7 @@ gadouble minvals[4], maxvals[4],dval;
           pfi = pdf->pfi;
 	  /* print relevant information about the defined variable */
           if (pfi->type==4) {
-            snprintf (pout,1255,"Gridded Defined Variable: %s \n",pdf->abbrv); 
-	    gaprnt (2,pout);
+            gaprntf (2,"Gridded Defined Variable: %s \n",pdf->abbrv);
           } else {
 	    /* one day there may be more than one type of defined variable */
             gaprnt (0,"Logic error when querying a defined variable\n");
@@ -5123,9 +5000,8 @@ gadouble minvals[4], maxvals[4],dval;
 	  }
 
 	  /* print stuff about the grid */
-          snprintf(pout,1255," Xsize = %i  Ysize = %i  Zsize = %i  Tsize = %i  Esize = %i\n",
+          gaprntf (2," Xsize = %i  Ysize = %i  Zsize = %i  Tsize = %i  Esize = %i\n",
 		   pfi->dnum[0],pfi->dnum[1],pfi->dnum[2],pfi->dnum[3],pfi->dnum[4]);
-          gaprnt(2,pout);
 	  
 	  gaprntaxis (pfi,0,"  XDEF","\n   ");
 	  gaprntaxis (pfi,1,"  YDEF","\n   ");
@@ -5144,8 +5020,7 @@ gadouble minvals[4], maxvals[4],dval;
 	  
 	  /* only mention EDEF if esize > 1 */
 	  if (pfi->dnum[4]>1) {
-	    snprintf(pout,1255,"  EDEF %i linear 1 1\n",pfi->dnum[4]);
-	    gaprnt(2,pout);
+	    gaprntf (2,"  EDEF %i linear 1 1\n",pfi->dnum[4]);
             gaprnt(2,"    * Note: Defined grids always have an abstract E axis. \n");
             gaprnt(2,"    * All members span the same time axis and should be   \n");
             gaprnt(2,"    * referenced by their index value, not their names.   \n");
@@ -5173,12 +5048,9 @@ gadouble minvals[4], maxvals[4],dval;
     } else {
       j = 1;
       while (pfi!=NULL) {
-        snprintf(pout,1255,"File %i : %s\n",j,pfi->title);
-        gaprnt (2,pout);
-        snprintf(pout,1255,"  Descriptor: %s\n",pfi->dnam);
-        gaprnt (2,pout);
-        snprintf(pout,1255,"  Binary: %s\n",pfi->name);
-        gaprnt (2,pout);
+        gaprntf (2,"File %i : %s\n",j,pfi->title);
+        gaprntf (2,"  Descriptor: %s\n",pfi->dnam);
+        gaprntf (2,"  Binary: %s\n",pfi->name);
         pfi = pfi->pforw;
         j++;
       }
@@ -5202,16 +5074,14 @@ gadouble minvals[4], maxvals[4],dval;
           i++;
         }
         lab[i] = '\0';
-        snprintf(pout,1255,"Invalid QUERY ATTR argument: %s \n",lab);
-        gaprnt (0,pout);
+        gaprntf (0,"Invalid QUERY ATTR argument: %s \n",lab);
         return (1);
       }
       pfi = pcm->pfi1;
       for (i=0; i<fnum-1; i++) {
         pfi = pfi->pforw;
         if (pfi==NULL) {
-          snprintf(pout,1255,"QUERY ATTR Error: file %i not open\n",fnum);
-          gaprnt (0,pout);
+          gaprntf (0,"QUERY ATTR Error: file %i not open\n",fnum);
           return(1);
         }
       }
@@ -5239,8 +5109,7 @@ gadouble minvals[4], maxvals[4],dval;
     } 
     if (hdrflgd) {
       /* Always include the following text, even if there are no descriptor attributes */
-      snprintf(pout,1255,"No Descriptor Attributes for File %i : %s \n\n",fnum,pfi->title);
-      gaprnt(2,pout);
+      gaprntf (2,"No Descriptor Attributes for File %i : %s \n\n",fnum,pfi->title);
     }
 
 
@@ -5433,8 +5302,7 @@ gadouble minvals[4], maxvals[4],dval;
     }
     
     if (hdrflg) {
-      snprintf(pout,1255,"No Native Attributes for File %i : %s \n",fnum,pfi->title);
-      gaprnt(2,pout);
+      gaprntf (2,"No Native Attributes for File %i : %s \n",fnum,pfi->title);
     }
     
   } /* Matches  else if (cmpwrd(arg,"attr")) { */
@@ -5447,8 +5315,7 @@ gadouble minvals[4], maxvals[4],dval;
       i++;
     }
     lab[i] = '\0';
-    snprintf(pout,1255,"Invalid QUERY argument: %s \n",lab);
-    gaprnt(0,pout);
+    gaprntf (0,"Invalid QUERY argument: %s \n",lab);
     gahelpnote(3,NULL);
   }
   return (0);
@@ -5991,8 +5858,7 @@ size_t len;
   len = strcspn(fmt,word ? " \n" : "\n");
   copy = ganumfmt (fmt,len,0);
   if (copy==NULL) {
-    snprintf (pout,1255,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)len,fmt);
-    gaprnt (0,pout);
+    gaprntf (0,"SET error: %.*s is not a format for one number, such as %%.1f\n",(gaint)len,fmt);
   }
   return (copy);
 }
@@ -6072,9 +5938,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if (itt<1) gaprnt(2,"Undo is off\n");
     else {
       gxhundoq(&i1,&i2,NULL);
-      snprintf(pout,1255,"Undo is on, keeping up to %i step%s; %i can be undone now\n",
+      gaprntf (2,"Undo is on, keeping up to %i step%s; %i can be undone now\n",
                i1,i1==1?"":"s",i2);
-      gaprnt(2,pout);
     }
     return(0);
   }
@@ -6088,8 +5953,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       gaprnt(0,"SET THREADS Error: this build does not include OpenMP\n");
       return(1);
     }
-    snprintf(pout,1255,"Calculation threads set to %i\n",ga_omp_get_threads());
-    gaprnt(2,pout);
+    gaprntf (2,"Calculation threads set to %i\n",ga_omp_get_threads());
     return(0);
   }
   else if (cmpwrd("hempref",cmd)) {
@@ -6316,8 +6180,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       pcm->ysiz = pcm->pxsize * (yhi-ylo)/(xhi-xlo);
     }
     gxvpag (pcm->xsiz, pcm->ysiz, xlo, xhi, ylo, yhi);
-    snprintf(pout,1255,"Virtual page size = %g %g \n",pcm->xsiz,pcm->ysiz);
-    gaprnt (2,pout);
+    gaprntf (2,"Virtual page size = %g %g \n",pcm->xsiz,pcm->ysiz);
     gacln(pcm,1);
   }
   else if (cmpwrd("mpt",cmd)) {
@@ -6436,8 +6299,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     kwrd = 68;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->ahdsiz)) == NULL ) goto err;
-    snprintf(pout,1255,"Arrowhead = %g \n",pcm->ahdsiz);
-    gaprnt (2,pout);
+    gaprntf (2,"Arrowhead = %g \n",pcm->ahdsiz);
   }
   else if (cmpwrd("cint",cmd)) {
     kwrd = 8;
@@ -6448,23 +6310,20 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     }
     else {
       pcm->cint = val1;
-      snprintf(pout,1255,"cint = %g \n",pcm->cint);
-      gaprnt (2,pout);
+      gaprntf (2,"cint = %g \n",pcm->cint);
     }
   }
   else if (cmpwrd("xlint",cmd)) {
     kwrd = 77;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->xlint)) == NULL ) goto err;
-    snprintf(pout,1255,"xlint = %g \n",pcm->xlint);
-    gaprnt (2,pout);
+    gaprntf (2,"xlint = %g \n",pcm->xlint);
   }
   else if (cmpwrd("ylint",cmd)) {
     kwrd = 78;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->ylint)) == NULL ) goto err;
-    snprintf(pout,1255,"ylint = %g \n",pcm->ylint);
-    gaprnt (2,pout);
+    gaprntf (2,"ylint = %g \n",pcm->ylint);
   }
   else if (cmpwrd("xsize",cmd)) {
     kwrd = 35;
@@ -6514,8 +6373,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (i1>254) goto err; 
     }
     pcm->cflag = i1;
-    snprintf(pout,1255,"Number of clevs = %i \n",i1);
-    gaprnt (2,pout);
+    gaprntf (2,"Number of clevs = %i \n",i1);
     for (i=1; i<pcm->cflag; i++) {
       if (pcm->clevs[i] <= pcm->clevs[i-1]) {
 	gaprnt(1,"Warning: Contour levels are not strictly increasing\n");
@@ -6532,8 +6390,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (i1>49) goto err;
     }
     pcm->xlflg = i1;
-    snprintf(pout,1255,"Number of xlevs = %i \n",i1);
-    gaprnt (2,pout);
+    gaprntf (2,"Number of xlevs = %i \n",i1);
   }
   else if (cmpwrd("ylevs",cmd)) {
     kwrd = 76;
@@ -6544,8 +6401,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (i1>49) goto err;
     }
     pcm->ylflg = i1;
-    snprintf(pout,1255,"Number of ylevs = %i \n",i1);
-    gaprnt (2,pout);
+    gaprntf (2,"Number of ylevs = %i \n",i1);
   }
   else if (cmpwrd("rbcols",cmd)) {
     kwrd = 59;
@@ -6559,8 +6415,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->rbflg = i1;
     if (i1==0) gaprnt(2,"Rainbow colors set to auto\n");
     else {
-      snprintf(pout,1255,"Number of rainbow colors = %i\n",i1);
-      gaprnt (2,pout);
+      gaprntf (2,"Number of rainbow colors = %i\n",i1);
     }
   }
   else if (cmpwrd("dropmenu",cmd)) {
@@ -6582,8 +6437,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (i1>255) goto err; 
     }
     pcm->ccflg = i1;
-    snprintf(pout,1255,"Number of ccols = %i\n",i1);
-    gaprnt (2,pout);
+    gaprntf (2,"Number of ccols = %i\n",i1);
     if (pcm->cflag==0) {
       gaprnt (2,"ccols won't take effect unless clevs are set.\n");
     }
@@ -6592,22 +6446,19 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     kwrd = 25;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->cmin)) == NULL ) goto err;
-    snprintf(pout,1255,"cmin = %g \n",pcm->cmin);
-    gaprnt (2,pout);
+    gaprntf (2,"cmin = %g \n",pcm->cmin);
   }
   else if (cmpwrd("cmax",cmd)) {
     kwrd = 26;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->cmax)) == NULL ) goto err;
-    snprintf(pout,1255,"cmax = %g \n",pcm->cmax);
-    gaprnt (2,pout);
+    gaprntf (2,"cmax = %g \n",pcm->cmax);
   }
   else if (cmpwrd("cmark",cmd)) {
     kwrd = 18;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,&(pcm->cmark)) == NULL ) goto err;
-    snprintf(pout,1255,"cmark = %i \n",pcm->cmark);
-    gaprnt (2,pout);
+    gaprntf (2,"cmark = %i \n",pcm->cmark);
   }
   else if (cmpwrd("mproj",cmd)) {
     kwrd = 33;
@@ -6726,13 +6577,11 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if (pcm->shpfname) gree(pcm->shpfname,"f225e");
     pcm->shpfname = ch;
 
-    snprintf(pout,1255,"Shapefile output file name root: %s\n",pcm->shpfname);
-    gaprnt (2,pout);
+    gaprntf (2,"Shapefile output file name root: %s\n",pcm->shpfname);
     if (pcm->shptype==1) gaprnt(2,"Shapefile output type: point\n");
     if (pcm->shptype==2) gaprnt(2,"Shapefile output type: line\n");
     if (pcm->shptype==3) gaprnt(2,"Shapefile output type: polygon\n");
-    snprintf(pout,1255,"Shapefile format string is \%%%d.%df\n",pcm->dblen,pcm->dbprec);
-    gaprnt(2,pout);
+    gaprntf (2,"Shapefile format string is \%%%d.%df\n",pcm->dblen,pcm->dbprec);
 #else
     gaprnt(0,"Error: This version of GrADS does not support shapefile output\n");
     return (1);
@@ -6808,16 +6657,13 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (pcm->tifname) gree(pcm->tifname,"f225c");
       pcm->tifname = ch2;
       gaprnt (2,"KML output file names: \n");
-      snprintf(pout,1255,"%s (TIFF image) \n",pcm->tifname);
-      gaprnt (2,pout);
-      snprintf(pout,1255,"%s (KML text file) \n",pcm->kmlname);
-      gaprnt (2,pout);
+      gaprntf (2,"%s (TIFF image) \n",pcm->tifname);
+      gaprntf (2,"%s (KML text file) \n",pcm->kmlname);
       gaprnt (2,"KML output type: image\n");
     }
     else {
       gaprnt(2,"KML output file name: \n");
-      snprintf(pout,1255,"%s (KML text file)\n",pcm->kmlname);
-      gaprnt (2,pout);
+      gaprntf (2,"%s (KML text file)\n",pcm->kmlname);
       if (pcm->kmlflg==2)
 	gaprnt (2,"KML output type: contour lines\n");
       else
@@ -6862,8 +6708,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     /* reset geotiff filename */
     if (pcm->gtifname) gree(pcm->gtifname,"f225b");
     pcm->gtifname = ch;
-    snprintf(pout,1255,"GeoTIFF file name = %s\n",pcm->gtifname);
-    gaprnt (2,pout);
+    gaprntf (2,"GeoTIFF file name = %s\n",pcm->gtifname);
     if (pcm->gtifflg==1) gaprnt(2,"GeoTIFF format is float  \n");
     if (pcm->gtifflg==2) gaprnt(2,"GeoTIFF format is double \n");
 #else
@@ -6909,8 +6754,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       *(ch+i1) = '\0';
       if (pcm->fwname) gree(pcm->fwname,"f225");
       pcm->fwname = ch;
-      snprintf(pout,1255,"FWrite file name = %s\n",ch);
-      gaprnt (2,pout);
+      gaprntf (2,"FWrite file name = %s\n",ch);
       if (pcm->fwenflg == 0) {
         gaprnt (2,"FWwrite byte order is little_endian; format is ");
       } else {
@@ -6970,8 +6814,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     /* release previously set sdfwrite filename */
     if (pcm->sdfwname) gree(pcm->sdfwname,"f225a");
     pcm->sdfwname = ch;
-    snprintf(pout,1255,"SDFWrite file name = %s\n",ch);
-    gaprnt (2,pout);
+    gaprntf (2,"SDFWrite file name = %s\n",ch);
     gaprnt (2,"SDFWrite will replace an existing file\n");
     if (pcm->sdfwpad==0)
      gaprnt (2,"SDFwrite file will have the same number of dimensions as the defined variable\n");
@@ -7096,8 +6939,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if (intprs(cmd,&itt) == NULL) goto err;
     pcm->cachesf = (long)itt;
     setcachesf(pcm->cachesf); /* update gaio.c */
-    snprintf(pout,1255,"Global cache scale factor is %ld\n",pcm->cachesf);
-    gaprnt(2,pout);
+    gaprntf (2,"Global cache scale factor is %ld\n",pcm->cachesf);
   }
   else if (cmpwrd("imprun",cmd)) {
     kwrd = 62;
@@ -7121,8 +6963,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (pcm->impflg) gree(pcm->impnam,"f227");
       pcm->impflg = 1;
       pcm->impnam = ch;
-      snprintf(pout,1255,"Imprun file name = %s\n",ch);
-      gaprnt (2,pout);
+      gaprntf (2,"Imprun file name = %s\n",ch);
     }
   }
   else if (cmpwrd("log1d",cmd)) {
@@ -7213,8 +7054,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       for (i1=itt2; i1<itt; i1++) *(ch+i1-itt2) = *(cmd+i1);
       *(ch+i1-itt2) = '\0';
       pcm->mpdset[xx] = ch;
-      snprintf(pout,1255,"MPDSET file name = %s\n",ch);
-      gaprnt (2,pout);
+      gaprntf (2,"MPDSET file name = %s\n",ch);
       while (*(cmd+itt)==' ') itt++;
       if (*(cmd+itt)=='\n'||*(cmd+itt)=='\0') break;
       xx++;
@@ -7373,8 +7213,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (ch==NULL) goto err;
       if (strng) gree(strng,"f232");
       strng = ch;
-      snprintf (pout,1255,"Substitution string is: %.*s\n",(gaint)strcspn(com,"\n"),com);
-      gaprnt (2,pout);
+      gaprntf (2,"Substitution string is: %.*s\n",(gaint)strcspn(com,"\n"),com);
     }
     if (kwrd==32) {pcm->clstr=strng; pcm->clab=i1;}
     if (kwrd==73) {pcm->xlstr=strng; pcm->xlab=i1;}
@@ -7431,8 +7270,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       }
     }
     if (pcm->grflag) {
-      snprintf(pout,1255,"grid is on, style %i color %i thickness %d\n",pcm->grstyl,pcm->grcolr,pcm->grthck);
-      gaprnt (2,pout);
+      gaprntf (2,"grid is on, style %i color %i thickness %d\n",pcm->grstyl,pcm->grcolr,pcm->grthck);
     } else {
       gaprnt (2,"grid is off\n");
     }
@@ -7466,10 +7304,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->clcol = itt;
     pcm->clthck = itt1;
     pcm->clsiz = val1;
-    snprintf(pout,1255,"SET CLOPTS values:  Color = %i Thickness = %i", pcm->clcol, pcm->clthck);
-    gaprnt (2,pout);
-    snprintf(pout,1255," Size = %g\n",pcm->clsiz);
-    gaprnt (2,pout);
+    gaprntf (2,"SET CLOPTS values:  Color = %i Thickness = %i", pcm->clcol, pcm->clthck);
+    gaprntf (2," Size = %g\n",pcm->clsiz);
   }
   else if (cmpwrd("shpopts",cmd)) {
     kwrd=120;
@@ -7490,12 +7326,9 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
         }
       }
     }
-    snprintf(pout,1255,"SET SHPOPTS values:  polygon fill color = %i  ",pcm->fillpoly);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"mark type = %i  ",pcm->marktype);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"mark size = %g \n",pcm->marksize);
-    gaprnt (2,pout);
+    gaprntf (2,"SET SHPOPTS values:  polygon fill color = %i  ",pcm->fillpoly);
+    gaprntf (2,"mark type = %i  ",pcm->marktype);
+    gaprntf (2,"mark size = %g \n",pcm->marksize);
   }
   else if (cmpwrd("wxopt",cmd)) {
     kwrd = 93;
@@ -7528,9 +7361,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if (intprs(cmd,&itt1) == NULL ) goto err;
     pcm->lfc1 = itt;
     pcm->lfc2 = itt1;
-    snprintf(pout,1255,"LineFill Colors: Above = %i  Below = %i\n",
+    gaprntf (2,"LineFill Colors: Above = %i  Below = %i\n",
       pcm->lfc1, pcm->lfc2);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("rband",cmd)) {
     kwrd = 90;
@@ -7601,13 +7433,11 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       }
      }
     }
-    snprintf(pout,1255,"SET BUTTON values:  Fc, Bc, Oc, Oc2 = %i %i %i %i ",
+    gaprntf (2,"SET BUTTON values:  Fc, Bc, Oc, Oc2 = %i %i %i %i ",
       pcm->btnfc,pcm->btnbc,pcm->btnoc,pcm->btnoc2);
-    gaprnt (2,pout);
     snprintf(pout,1255,"Toggle Fc, Bc, Oc, Oc2 = %i %i %i %i ",
       pcm->btnftc,pcm->btnbtc,pcm->btnotc,pcm->btnotc2);
-    snprintf(pout,1255,"Thick = %i\n",pcm->btnthk);
-    gaprnt (2,pout);
+    gaprntf (2,"Thick = %i\n",pcm->btnthk);
   }
   else if (cmpwrd("dialog",cmd)) {
     kwrd = 108;
@@ -7633,17 +7463,13 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       }
      }
     }
-    snprintf(pout,1255,"SET DIALOG values:  Pc, Fc, Bc, Oc = %i %i %i %i ",
+    gaprntf (2,"SET DIALOG values:  Pc, Fc, Bc, Oc = %i %i %i %i ",
       pcm->dlgpc,pcm->dlgfc,pcm->dlgbc,pcm->dlgoc);
-    gaprnt (2,pout);
     if (pcm->dlgnu) {
-      snprintf(pout,1255,"Thick = %i ",pcm->dlgth);
-      gaprnt (2,pout);
-      snprintf(pout,1255,"Args = numeric\n ");
-      gaprnt (2,pout);
+      gaprntf (2,"Thick = %i ",pcm->dlgth);
+      gaprntf (2,"Args = numeric\n ");
     } else {
-      snprintf(pout,1255,"Thick = %i\n",pcm->dlgth);
-      gaprnt (2,pout);
+      gaprntf (2,"Thick = %i\n",pcm->dlgth);
     }
   }
   else if (cmpwrd("xlpos",cmd)) {
@@ -7671,8 +7497,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (cmpwrd("r",cmd)||cmpwrd("right",cmd)) pcm->ylside = 1;
       if (cmpwrd("l",cmd)||cmpwrd("left",cmd)) pcm->ylside = 0;
     }
-    snprintf(pout,1255,"SET YLPOS values:  Offset = %g  Side = ",tt);
-    gaprnt (2,pout);
+    gaprntf (2,"SET YLPOS values:  Offset = %g  Side = ",tt);
     if (pcm->ylside) gaprnt(2,"Right\n");
     else gaprnt(2,"Left\n");
   }
@@ -7694,9 +7519,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->xlcol  = itt;
     pcm->xlthck = itt1;
     pcm->xlsiz  = val1;
-    snprintf(pout,1255,"SET XLOPTS values:  Color = %i  Thickness = %i  Size = %g \n",
+    gaprntf (2,"SET XLOPTS values:  Color = %i  Thickness = %i  Size = %g \n",
 	     pcm->xlcol, pcm->xlthck, pcm->xlsiz);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("ylopts",cmd)) {
     kwrd = 71;
@@ -7716,9 +7540,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->ylcol  = itt;
     pcm->ylthck = itt1;
     pcm->ylsiz  = val1;
-    snprintf(pout,1255,"SET YLOPTS values:  Color = %i  Thickness = %i   Size = %g \n",
+    gaprntf (2,"SET YLOPTS values:  Color = %i  Thickness = %i   Size = %g \n",
 	     pcm->ylcol, pcm->ylthck, pcm->ylsiz);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("annot",cmd)) {
     kwrd = 56;
@@ -7734,9 +7557,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
         pcm->annthk = itt;
       }
     }
-    snprintf(pout,1255,"SET ANNOT values:  Color = %i  Thickness = %i\n",
+    gaprntf (2,"SET ANNOT values:  Color = %i  Thickness = %i\n",
 	     pcm->anncol, pcm->annthk);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("line",cmd)) {
     kwrd = 41;
@@ -7757,9 +7579,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
         }
       }
     }
-    snprintf(pout,1255,"SET LINE values:  color = %i  style = %i  thickness = %i\n",
+    gaprntf (2,"SET LINE values:  color = %i  style = %i  thickness = %i\n",
 	     pcm->lincol, pcm->linstl, pcm->linthk);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("map",cmd)) {
     kwrd = 46;
@@ -7787,9 +7608,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if (pcm->mapcol < 0 ) {
       gaprnt (2,"SET MAP values:  auto\n");
     } else {
-      snprintf(pout,1255,"SET MAP values:  color = %i  style = %i  thickness = %i\n",
+      gaprntf (2,"SET MAP values:  color = %i  style = %i  thickness = %i\n",
 	       pcm->mapcol, pcm->mapstl, pcm->mapthk);
-      gaprnt (2,pout);
     }
   }
   else if (cmpwrd("string",cmd)) {
@@ -7820,12 +7640,10 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
         }
       }
     }
-    snprintf(pout,1255,"SET STRING values:  color = %i  just = %s",
+    gaprntf (2,"SET STRING values:  color = %i  just = %s",
       pcm->strcol, justs[pcm->strjst]);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  thickness = %i  rotation = %g\n",
+    gaprntf (2,"  thickness = %i  rotation = %g\n",
       pcm->strthk, pcm->strrot);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("strsiz",cmd)) {
     kwrd = 43;
@@ -7839,9 +7657,8 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       } else {pcm->strvsz = val1; i1 = 0;}
     }
     if (i1) pcm->strvsz = pcm->strhsz;
-    snprintf(pout,1255,"SET STRSIZ values:  hsize = %g  vsize = %g\n",
+    gaprntf (2,"SET STRSIZ values:  hsize = %g  vsize = %g\n",
       pcm->strhsz, pcm->strvsz);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("xaxis",cmd)) {
     kwrd = 19;
@@ -7855,8 +7672,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (getdbl(cmd,&v1) == NULL) goto err;
       else pcm->axint = v1;
     }
-    snprintf(pout,1255,"xaxis labels range %g %g incr %g \n",pcm->axmin,pcm->axmax,pcm->axint);
-    gaprnt (2,pout);
+    gaprntf (2,"xaxis labels range %g %g incr %g \n",pcm->axmin,pcm->axmax,pcm->axint);
   }
   else if (cmpwrd("yaxis",cmd)) {
     kwrd = 20;
@@ -7870,8 +7686,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (getdbl(cmd,&v1) == NULL) goto err;
       else pcm->ayint = v1;
     }
-    snprintf(pout,1255,"yaxis labels range %g %g incr %g \n",pcm->aymin,pcm->aymax,pcm->ayint);
-    gaprnt (2,pout);
+    gaprntf (2,"yaxis labels range %g %g incr %g \n",pcm->aymin,pcm->aymax,pcm->ayint);
   }
   else if (cmpwrd("misswarn",cmd)) {
     kwrd = 79;
@@ -7882,16 +7697,14 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,&id) == NULL ) goto err;
     if (pfi==NULL) {
-      snprintf(pout,1255,"SET MISSWARN error:  no open files\n");
-      gaprnt (0,pout);
+      gaprntf (0,"SET MISSWARN error:  no open files\n");
       return(1);
     }
     else {
       for (i1=0; i1<id-1; i1++) {
 	pfi = pfi->pforw;
 	if (pfi==NULL) {
-	  snprintf(pout,1255,"SET MISSWARN error:  file %i not open\n",id);
-	  gaprnt (0,pout);
+	  gaprntf (0,"SET MISSWARN error:  file %i not open\n",id);
 	  return(1);
 	}
       }
@@ -7921,12 +7734,10 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
 	  }
 	}
 	if (pfi==NULL) {
-	  snprintf(pout,1255,"Warning: SET UNDEF FILE -- file %d not open, output undef value is unchanged.\n",id);
-	  gaprnt (2,pout);
+	  gaprntf (2,"Warning: SET UNDEF FILE -- file %d not open, output undef value is unchanged.\n",id);
 	} else {
 	  pcm->undef = pfi->undef;
-	  snprintf(pout,1255,"Output undef value copied from file %d : %s \n",id,pfi->dnam);
-	  gaprnt (2,pout);
+	  gaprntf (2,"Output undef value copied from file %d : %s \n",id,pfi->dnam);
 	}
       }
     }
@@ -7940,12 +7751,10 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
 	}
       }
       if (pfi==NULL) {
-	snprintf(pout,1255,"Warning: SET UNDEF DFILE -- default file %i not open, output undef value is unchanged\n",id);
-	gaprnt (2,pout);
+	gaprntf (2,"Warning: SET UNDEF DFILE -- default file %i not open, output undef value is unchanged\n",id);
       } else {
 	pcm->undef = pfi->undef;
-	snprintf(pout,1255,"Output undef value copied from default file %d : %s \n",id,pfi->dnam);
-	gaprnt (2,pout);
+	gaprntf (2,"Output undef value copied from default file %d : %s \n",id,pfi->dnam);
       }
     }
     else {
@@ -7956,8 +7765,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
 	pcm->undef = v1;
       }
     }
-    snprintf(pout,1255,"Output undef value is set to %12f \n",pcm->undef);
-    gaprnt (2,pout);
+    gaprntf (2,"Output undef value is set to %12f \n",pcm->undef);
   }
   else if (cmpwrd("dfile",cmd)) {
     kwrd = 14;
@@ -7968,13 +7776,11 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     for (i1=0; i1<id-1; i1++) {
       pfi = pfi->pforw;
       if (pfi==NULL) {
-        snprintf(pout,1255,"SET DFILE error:  file %i not open\n",id);
-        gaprnt (0,pout);
+        gaprntf (0,"SET DFILE error:  file %i not open\n",id);
         return(1);
       }
     }
-    snprintf(pout,1255,"Default file set to: %s \n",pfi->name);
-    gaprnt (2,pout);
+    gaprntf (2,"Default file set to: %s \n",pfi->name);
     pcm->pfid = pfi;
     pcm->dfnum = id;
   }
@@ -7982,16 +7788,14 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     kwrd = 58;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,&itt) == NULL ) goto err;
-    snprintf(pout,1255,"background = %i \n",itt);
-    gaprnt (2,pout);
+    gaprntf (2,"background = %i \n",itt);
     gxdbck(itt);        
   }
   else if (cmpwrd("cthick",cmd)) {
     kwrd = 49;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,&(pcm->cthick)) == NULL ) goto err;
-    snprintf(pout,1255,"cthick = %i \n",pcm->cthick);
-    gaprnt (2,pout);
+    gaprntf (2,"cthick = %i \n",pcm->cthick);
   }
   else if (cmpwrd("cstyle",cmd)) {
     kwrd = 9;
@@ -8008,8 +7812,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     kwrd = 24;
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->digsiz)) == NULL ) goto err;
-    snprintf(pout,1255,"digsiz = %g \n",pcm->digsiz);
-    gaprnt (2,pout);
+    gaprntf (2,"digsiz = %g \n",pcm->digsiz);
   }
   else if (cmpwrd("dignum",cmd)) {
     kwrd = 23;
@@ -8019,8 +7822,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       gaprnt (0,"Invalid dignum value:  must be 0 to 8\n");
     } else {
       pcm->dignum = itt;
-      snprintf(pout,1255,"dignum = %i \n",pcm->dignum);
-      gaprnt (2,pout);
+      gaprntf (2,"dignum = %i \n",pcm->dignum);
     }
   }
   else if (cmpwrd("axlim",cmd)||cmpwrd("vrange",cmd)) {
@@ -8033,8 +7835,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if ((cmd = nxtwrd (cmd)) == NULL) goto err;
       if (getdbl(cmd,&(pcm->rmax)) == NULL ) goto err;
       pcm->aflag = -1;
-      snprintf(pout,1255, "1-D axis limits set: %g to %g \n", pcm->rmin, pcm->rmax);
-      gaprnt (2,pout);
+      gaprntf (2,"1-D axis limits set: %g to %g \n", pcm->rmin, pcm->rmax);
     }
   }
   else if (cmpwrd("vrange2",cmd)) {
@@ -8045,8 +7846,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (getdbl(cmd,&(pcm->rmax2)) == NULL ) goto err;
     pcm->aflag2 = -1;
-    snprintf(pout,1255, "Scatter Y axis limits set: %g to %g \n", pcm->rmin2, pcm->rmax2);
-    gaprnt (2,pout);
+    gaprntf (2,"Scatter Y axis limits set: %g to %g \n", pcm->rmin2, pcm->rmax2);
   }
   else if (cmpwrd("strmden",cmd) || cmpwrd("strmopts",cmd)) {
     kwrd = 124;
@@ -8079,8 +7879,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       gaprnt (2,"ccolor = reverse rainbow \n");
     } else {
       if (intprs(cmd,&(pcm->ccolor)) == NULL ) goto err;
-      snprintf(pout,1255,"ccolor = %i \n",pcm->ccolor);
-      gaprnt (2,pout);
+      gaprntf (2,"ccolor = %i \n",pcm->ccolor);
     }
   }
   else if (cmpwrd("stid",cmd)) {
@@ -8163,8 +7962,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     kwrd = 13;
     if ((cmd=nxtwrd(cmd))==NULL || gaposint(cmd,&i)) goto err;
     pcm->loopincr=i;
-    snprintf(pout,1255,"Loop increment set to %i\n",i);
-    gaprnt(2,pout);
+    gaprntf (2,"Loop increment set to %i\n",i);
   }
   else if (cmpwrd("ens",cmd)) {
     kwrd=112;
@@ -8177,8 +7975,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->vdim[4] = (enum1!=enum2);
     pcm->dmin[4] = enum1+1;  
     pcm->dmax[4] = enum2+1;
-    snprintf(pout,1255,"E set to %g %g \n", pcm->dmin[4], pcm->dmax[4]);
-    gaprnt (2,pout);    
+    gaprntf (2,"E set to %g %g \n", pcm->dmin[4], pcm->dmax[4]);    
   }
   else if (cmpwrd("e",cmd)) {
     kwrd = 111;
@@ -8196,8 +7993,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     pcm->vdim[4] = num-1;
     pcm->dmin[4] = v1;  
     pcm->dmax[4] = v2;
-    snprintf(pout,1255,"E set to %g %g \n", pcm->dmin[4], pcm->dmax[4]);
-    gaprnt (2,pout);
+    gaprntf (2,"E set to %g %g \n", pcm->dmin[4], pcm->dmax[4]);
   }
   else if (cmpwrd("x",cmd) || cmpwrd("y",cmd) ||
            cmpwrd("z",cmd) || cmpwrd("t",cmd) ) {
@@ -8243,12 +8039,10 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       if (num==1) pcm->tmax = pcm->tmin;
       else gr2t(vals,v2,&(pcm->tmax));
       gaprnt (2,"Time values set: ");
-      snprintf(pout,1255,"%i:%i:%i:%i ",pcm->tmin.yr,pcm->tmin.mo,
+      gaprntf (2,"%i:%i:%i:%i ",pcm->tmin.yr,pcm->tmin.mo,
         pcm->tmin.dy,pcm->tmin.hr);
-      gaprnt (2,pout);
-      snprintf(pout,1255,"%i:%i:%i:%i \n",pcm->tmax.yr,pcm->tmax.mo,
+      gaprntf (2,"%i:%i:%i:%i \n",pcm->tmax.yr,pcm->tmax.mo,
         pcm->tmax.dy,pcm->tmax.hr);
-      gaprnt (2,pout);
     } else {
       if (pfi->type==1) {
         conv = pfi->gr2ab[kwrd];
@@ -8265,8 +8059,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
         else 
 	  pcm->dmax[kwrd] = v2;
       }
-      snprintf(pout,1255,"%s set to %g %g \n",kwds[kwrd+4], pcm->dmin[kwrd], pcm->dmax[kwrd]);
-      gaprnt (2,pout);
+      gaprntf (2,"%s set to %g %g \n",kwds[kwrd+4], pcm->dmin[kwrd], pcm->dmax[kwrd]);
     }
   }
   else if (cmpwrd("lon",cmd) || cmpwrd("lat",cmd) || cmpwrd("lev",cmd)) {
@@ -8299,8 +8092,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       pcm->dmin[id] = conv(vals,v1);
       pcm->dmax[id] = pcm->dmin[id];
     }
-    snprintf(pout,1255,"%s set to %g %g \n",kwds[id+4],pcm->dmin[id],pcm->dmax[id]);
-    gaprnt (2,pout);
+    gaprntf (2,"%s set to %g %g \n",kwds[id+4],pcm->dmin[id],pcm->dmax[id]);
   }
   else if (cmpwrd("time",cmd)) {
     kwrd=7; id=3;
@@ -8326,12 +8118,10 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
       pcm->tmax = pcm->tmin;
     }
     gaprnt (2,"Time values set: ");
-    snprintf(pout,1255,"%i:%i:%i:%i ",pcm->tmin.yr,pcm->tmin.mo,
+    gaprntf (2,"%i:%i:%i:%i ",pcm->tmin.yr,pcm->tmin.mo,
       pcm->tmin.dy,pcm->tmin.hr);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"%i:%i:%i:%i \n",pcm->tmax.yr,pcm->tmax.mo,
+    gaprntf (2,"%i:%i:%i:%i \n",pcm->tmax.yr,pcm->tmax.mo,
       pcm->tmax.dy,pcm->tmax.hr);
-    gaprnt (2,pout);
   }
   else if (cmpwrd("datawarn",cmd)) {
     kwrd = 107;
@@ -8346,15 +8136,13 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,itmp) == NULL ) goto err;  /* tile number */
     if (*(itmp+0)<0 || *(itmp+0)>=COLORMAX) {
-      snprintf (pout,1255,"Tile number must be between 0 and %d\n",COLORMAX-1); 
-      gaprnt (0,pout);
+      gaprntf (0,"Tile number must be between 0 and %d\n",COLORMAX-1);
       goto err;
     } 
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
     if (intprs(cmd,itmp+1) == NULL ) goto err;  /* tile type */
     if (*(itmp+1)<0 || *(itmp+1)>8) {
-      snprintf (pout,1255,"Tile type must be between 0 and 8\n"); 
-      gaprnt (0,pout);
+      gaprntf (0,"Tile type must be between 0 and 8\n");
       goto err;
     } 
 
@@ -8481,8 +8269,7 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
 
 err:
   gaprnt (0,"SET error:  Missing or invalid arguments ");
-  snprintf(pout,1255,"for %s option\n",kwds[kwrd]);
-  gaprnt (0,pout);
+  gaprntf (0,"for %s option\n",kwds[kwrd]);
   return (1);
 
 errf:
@@ -8622,8 +8409,7 @@ gaint rc;
   pcm->fnum++;
 
   if (pcm->fnum==1) {pcm->pfid = pcm->pfi1; pcm->dfnum = 1;}
-  snprintf(pout,1255,"Data file %s is open as file %i\n",pfi->name,pcm->fnum);
-  gaprnt (2,pout);
+  gaprntf (2,"Data file %s is open as file %i\n",pfi->name,pcm->fnum);
 
   /* If first file open, set up some default dimension ranges for the user */
   if (pcm->fnum==1) {
@@ -8653,14 +8439,12 @@ gaint rc;
   }
 
   if (pfi->ppflag) {
-    snprintf(pout,1255,"Notice: Implied interpolation for file %s\n",name);
-    gaprnt (1,pout);
+    gaprntf (1,"Notice: Implied interpolation for file %s\n",name);
     gaprnt (1," Interpolation will be performed on any data ");
     gaprnt (1,"displayed from this file\n");
 
     if (pfi->ppflag==8 && pfi->pdefgnrl==0) {
-      snprintf(pout,1255,"WARNING: The use of PDEF FILE in %s \n",pfi->dnam);
-      gaprnt (1,pout);
+      gaprntf (1,"WARNING: The use of PDEF FILE in %s \n",pfi->dnam);
       gaprnt (1," may be incorrect. Please make sure you are using it properly.\n");
       gaprnt (1," Updated documentation is at http://cola.gmu.edu/grads/gadoc/pdef.html\n");
     }
@@ -8709,9 +8493,8 @@ size_t sz;
   if (pcm->vdim[0]) {                    /* X is varying */
     if (pcm->dmin[0]>pcm->dmax[0]) {
       gaprnt (0,"Operation error:  Invalid dimension environment\n");
-      snprintf(pout,1255,"  Min longitude > max longitude: %g %g \n",
+      gaprntf (0,"  Min longitude > max longitude: %g %g \n",
 	       pcm->dmin[0],pcm->dmax[0]);
-      gaprnt (0,pout);
       goto err;
     }
     if (pcm->loopdim!=0 || !lflg) {
@@ -8722,9 +8505,8 @@ size_t sz;
   if (pcm->vdim[1]) {                    /* Y is varying */
     if (pcm->dmin[1]>pcm->dmax[1]) {
       gaprnt (0,"Operation error:  Invalid dimension environment\n");
-      snprintf(pout,1255,"  Min latitude > max latitude: %g %g \n",
+      gaprntf (0,"  Min latitude > max latitude: %g %g \n",
 	       pcm->dmin[1],pcm->dmax[1]);
-      gaprnt (0, pout);
       goto err;
     }
     if (pcm->loopdim!=1 || !lflg) {
@@ -8874,19 +8656,16 @@ gaint prntgaattr (struct gafile *pfi, const char *name, gaint hdrflg, gaint fnum
       if (strcmp(attr->varname,name)==0) {
 	if (attr->fromddf == 1) {   /* only print those that were in a descriptor file */
 	  if (hdrflg) {
-	    snprintf(pout,1255,"Descriptor Attributes for File %i : %s \n",fnum,pfi->title);
-	    gaprnt(2,pout);
+	    gaprntf (2,"Descriptor Attributes for File %i : %s \n",fnum,pfi->title);
 	    hdrflg=0;
 	  }
 	  /* print strings */
 	  if (attr->nctype <= 2) {
-	    snprintf(pout,1255,"%s %s %s %s\n",
+	    gaprntf (2,"%s %s %s %s\n",
 		    attr->varname,attr->type,attr->name,(char*)attr->value);
-	    gaprnt(2,pout);
 	  } 
 	  else {
-	    snprintf(pout,1255,"%s %s %s ",attr->varname,attr->type,attr->name);
-	    gaprnt(2,pout);
+	    gaprntf (2,"%s %s %s ",attr->varname,attr->type,attr->name);
 	    if      (attr->nctype == 3) sptr = (short*)attr->value;
 	    else if (attr->nctype == 4) lptr = (long*)attr->value;
 	    else if (attr->nctype == 5) fptr = (gafloat*)attr->value;
@@ -8894,29 +8673,23 @@ gaint prntgaattr (struct gafile *pfi, const char *name, gaint hdrflg, gaint fnum
 	    for (i=0; i<attr->len; i++) {
 	      /* print numbers */
 	      if (attr->nctype == 3) {
-		snprintf(pout,1255,"%i",(gaint)*(sptr));
-		gaprnt(2,pout);
+		gaprntf (2,"%i",(gaint)*(sptr));
 		sptr++;
 	      } else if (attr->nctype == 4) {
-		snprintf(pout,1255,"%li",*(lptr));
-		gaprnt(2,pout);
+		gaprntf (2,"%li",*(lptr));
 		lptr++;
 	      } else if (attr->nctype == 5) {
-		snprintf(pout,1255,"%f",*(fptr));
-		gaprnt(2,pout);
+		gaprntf (2,"%f",*(fptr));
 		fptr++;
 	      } else { 
-		snprintf(pout,1255,"%g",*(dptr));
-		gaprnt(2,pout);
+		gaprntf (2,"%g",*(dptr));
 		dptr++;
 	      }
 	      if (i != attr->len-1) {
-		snprintf(pout,1255,",");
-		gaprnt(2,pout);
+		gaprntf (2,",");
 	      }
 	    }
-	    snprintf(pout,1255,"\n");
-	    gaprnt(2,pout);
+	    gaprntf (2,"\n");
 	  }
 	}
       }
@@ -9022,8 +8795,7 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
     logfile=strtok(com," ");
     logid=fopen(logfile,"a");
     if (logid==NULL) {
-      snprintf(pout,1255,"History Error: Unable to write to file %s \n",logfile);
-      gaprnt (0,pout);
+      gaprntf (0,"History Error: Unable to write to file %s \n",logfile);
       return (1);
     }
     /* write only commands from current session to file */
@@ -9080,11 +8852,9 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
       free (line);
       if (retcod) {
 	++nerror;
-	snprintf(pout,1255,"  Repeat:  Error in command [%d] \"%s\".\n",i,his_cmd[i-1]->line);
-	gaprnt (0,pout);
+	gaprntf (0,"  Repeat:  Error in command [%d] \"%s\".\n",i,his_cmd[i-1]->line);
 	if (nerror>50) {
-	  snprintf(pout,1255,"  Repeat:  Too many errors (>50 ). Repeat stopped.\n");
-	  gaprnt (0,pout);
+	  gaprntf (0,"  Repeat:  Too many errors (>50 ). Repeat stopped.\n");
 	  retcod = 1;
 	  return (retcod);
 	}
@@ -9105,9 +8875,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
   if (attname != NULL) {
     rc = nc_put_att_text(pcm->ncwid, varid, attname, strlen(attval), attval);
     if (rc) {
-      snprintf(pout,1255,"sdfwatt error from nc_put_att_text (%s %s): \n ",
-	       varname, attname); 
-      gaprnt (0,pout);
+      gaprntf (0,"sdfwatt error from nc_put_att_text (%s %s): \n ",
+	       varname, attname);
       handle_error(rc);
       return(1);
     }
@@ -9122,9 +8891,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
 	  rc = nc_put_att_text (pcm->ncwid, varid, attr->name, 
 				attr->len, (char*)attr->value);
 	  if (rc) {
-	    snprintf(pout,1255,"sdfwatt error from nc_put_att_text (%s %s): \n ",
-		     attr->varname, attr->name); 
-	    gaprnt(0,pout);
+	    gaprntf (0,"sdfwatt error from nc_put_att_text (%s %s): \n ",
+		     attr->varname, attr->name);
 	    handle_error(rc);
 	    return(1);
 	  }
@@ -9132,9 +8900,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
 	  rc = nc_put_att_short (pcm->ncwid, varid, attr->name, 
 				 attr->nctype, attr->len, (short*)attr->value);
 	  if (rc) {
-	    snprintf(pout,1255,"sdfwatt error from nc_put_att_short (%s %s): \n ",
-		     attr->varname, attr->name); 
-	    gaprnt(0,pout);
+	    gaprntf (0,"sdfwatt error from nc_put_att_short (%s %s): \n ",
+		     attr->varname, attr->name);
 	    handle_error(rc);
 	    return(1);
 	  }
@@ -9142,9 +8909,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
 	  rc = nc_put_att_long (pcm->ncwid, varid, attr->name, 
 				attr->nctype, attr->len, (long*)attr->value);
 	  if (rc) {
-	    snprintf(pout,1255,"sdfwatt error from nc_put_att_long (%s %s): \n ",
-		     attr->varname, attr->name); 
-	    gaprnt(0,pout);
+	    gaprntf (0,"sdfwatt error from nc_put_att_long (%s %s): \n ",
+		     attr->varname, attr->name);
 	    handle_error(rc);
 	    return(1);
 	  }
@@ -9152,9 +8918,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
 	  rc = nc_put_att_float (pcm->ncwid, varid, attr->name, 
 				 attr->nctype, attr->len, (gafloat*)attr->value);
 	  if (rc) {
-	    snprintf(pout,1255,"sdfwatt error from nc_put_att_float (%s %s): \n ",
-		     attr->varname, attr->name); 
-	    gaprnt(0,pout);
+	    gaprntf (0,"sdfwatt error from nc_put_att_float (%s %s): \n ",
+		     attr->varname, attr->name);
 	    handle_error(rc);
 	    return(1);
 	  }
@@ -9162,9 +8927,8 @@ gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attnam
 	  rc = nc_put_att_double (pcm->ncwid, varid, attr->name, 
 				  attr->nctype, attr->len, (gadouble*)attr->value);
 	  if (rc) {
-	    snprintf(pout,1255,"sdfwatt error from nc_put_att_double (%s %s): \n ",
-		     attr->varname, attr->name); 
-	    gaprnt(0,pout);
+	    gaprntf (0,"sdfwatt error from nc_put_att_double (%s %s): \n ",
+		     attr->varname, attr->name);
 	    handle_error(rc);
 	    return(1);
 	  }
@@ -9231,8 +8995,7 @@ size_t start, count;
  }
 
  if (rc) {
-   snprintf(pout,1255,"sdfwdim error from nc_put_var_double (dim=%d): \n ",dim);
-   gaprnt(0,pout);
+   gaprntf (0,"sdfwdim error from nc_put_var_double (dim=%d): \n ",dim);
    handle_error(rc);
    return (1);
  }
@@ -9254,16 +9017,14 @@ size_t chunksize;
  else
    rc = nc_def_dim(fileid, dimname, dimsize, dimid);
  if (rc) {
-   snprintf(pout,1255,"sdfdefdim error from nc_def_dim (%s): \n ",dimname);
-   gaprnt (0,pout);
+   gaprntf (0,"sdfdefdim error from nc_def_dim (%s): \n ",dimname);
    handle_error(rc); 
    return (1);
  }
  /* define the coordinate variable */
  rc = nc_def_var(fileid, dimname, NC_DOUBLE, 1, dimid, varid);
  if (rc) {
-   snprintf(pout,1255,"sdfdefdim error from nc_def_var (%s): \n ",dimname);
-   gaprnt (0,pout);
+   gaprntf (0,"sdfdefdim error from nc_def_var (%s): \n ",dimname);
    handle_error(rc); 
    return (1);
  }
@@ -9274,8 +9035,7 @@ size_t chunksize;
    chunksize = (size_t)dimsize;
    rc = nc_def_var_chunking (fileid, *dimid, NC_CHUNKED, &chunksize);
    if (rc) {
-     snprintf(pout,1255,"sdfdefdim error from nc_def_var_chunking (%s): \n ",dimname);
-     gaprnt(0,pout);
+     gaprntf (0,"sdfdefdim error from nc_def_var_chunking (%s): \n ",dimname);
      handle_error(rc);
      return (1);
    }
@@ -9484,8 +9244,7 @@ char *filename={"grads.sdfwrite.nc"};
     rc = nc_def_var(pcm->ncwid, name, NC_FLOAT, nvdims, dimids, &varid);
   }
   if (rc) {
-    snprintf(pout,1255,"ncwrite error from nc_def_var (%s): \n ",name);
-    gaprnt(0,pout);
+    gaprntf (0,"ncwrite error from nc_def_var (%s): \n ",name);
     handle_error(rc);
     goto err;
   }
@@ -9505,8 +9264,7 @@ char *filename={"grads.sdfwrite.nc"};
     /* define variable as chunked */
     rc = nc_def_var_chunking (pcm->ncwid, varid, NC_CHUNKED, chunksize);
     if (rc) {
-      snprintf(pout,1255,"ncwrite error from nc_def_var_chunking (%s): \n ",name);
-      gaprnt(0,pout);
+      gaprntf (0,"ncwrite error from nc_def_var_chunking (%s): \n ",name);
       handle_error(rc);
       goto err;
     }
@@ -9515,8 +9273,7 @@ char *filename={"grads.sdfwrite.nc"};
     /* compression settings: shuffle on, deflate level 1 */
     rc = nc_def_var_deflate (pcm->ncwid, varid, 1, 1, 1); 
     if (rc) {
-      snprintf(pout,1255,"ncwrite error from nc_def_var_deflate (%s): \n ",name);
-      gaprnt(0,pout);
+      gaprntf (0,"ncwrite error from nc_def_var_deflate (%s): \n ",name);
       handle_error(rc);
       goto err;
     }
@@ -9535,8 +9292,7 @@ char *filename={"grads.sdfwrite.nc"};
     rc = nc_put_att_float(pcm->ncwid, varid, "_FillValue", NC_FLOAT, 1, &flundef);
   }
   if (rc) {
-    snprintf(pout,1255,"ncwrite error from nc_put_att (%s): \n ",name);
-    gaprnt(0,pout);
+    gaprntf (0,"ncwrite error from nc_put_att (%s): \n ",name);
     handle_error(rc);
     goto err;
   }
@@ -9690,8 +9446,7 @@ SHPHandle gaopshp(char *shparg) {
   if ((id=SHPOpen(gxgnam(shparg),"rb"))!=NULL) return(id);
  
   /* give up */
-  snprintf(pout,1255,"Error: Unable to open shapefile \"%s\" \n",shparg);
-  gaprnt(0,pout);
+  gaprntf (0,"Error: Unable to open shapefile \"%s\" \n",shparg);
   return (NULL); 
 }
 
@@ -9751,8 +9506,7 @@ DBFHandle gaopdbf(char *shparg) {
   if ((id=DBFOpen(gxgnam(shparg),"rb"))!=NULL) return(id);
  
   /* give up */
-  snprintf(pout,1255,"Error: Unable to open shapefile \"%s\" \n",shparg);
-  gaprnt(0,pout);
+  gaprntf (0,"Error: Unable to open shapefile \"%s\" \n",shparg);
   return (NULL); 
 }
 #endif

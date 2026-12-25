@@ -9,6 +9,7 @@
 #include <limits.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
 #include <signal.h>
 #include <unistd.h>
 #include <pwd.h>
@@ -474,8 +475,7 @@ char monam[5];
     if (*ch == ':' || tolower(*ch) == 'z') {
       if (val>23) {
         gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-        snprintf(pout,1255,"  Hour = %i -- greater than 23\n",val);
-        gaprnt (0,pout);
+        gaprntf (0,"  Hour = %i -- greater than 23\n",val);
         return (NULL);
       }
       dtim->hr = val;
@@ -485,8 +485,7 @@ char monam[5];
           ch = intprs (ch,&val);
           if (val>59) {
             gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-            snprintf(pout,1255,"  Minute = %i -- greater than 59\n",val);
-            gaprnt (0,pout);
+            gaprntf (0,"  Minute = %i -- greater than 59\n",val);
             return (NULL);
           }
           if (tolower(*ch)!='z') {
@@ -562,8 +561,7 @@ char monam[5];
   if (dtim->mo==2 && qleap(dtim->yr)) i = 29;
   if (dtim->dy > i) {
     gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
-    snprintf(pout,1255,"  Day = %i -- greater than %i \n",dtim->dy,i);
-    gaprnt (0,pout);
+    gaprntf (0,"  Day = %i -- greater than %i \n",dtim->dy,i);
     return (NULL);
   }
   return (ch);
@@ -605,8 +603,7 @@ char id[3];
     else if (cmpwrd("mn",id)) dtim->mn = val;
     else {
       gaprnt (0,"Syntax Error:  Invalid Date/Time offset.\n");
-      snprintf(pout,1255,"  Expecting yr/mo/dy/hr/mn, found %s\n",id);
-      gaprnt (0,pout);
+      gaprntf (0,"  Expecting yr/mo/dy/hr/mn, found %s\n",id);
       return (NULL);
     }
     ch+=2;
@@ -910,8 +907,7 @@ const char *ename=NULL;
   name[i] = '\0';
   if (i>4) {
     gaprnt (0,"Syntax Error:  Invalid dimension expression \n");
-    snprintf(pout,1255,"  Expecting x/y/z/t/offt/e/lon/lat/lev/time/ens, found %s\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  Expecting x/y/z/t/offt/e/lon/lat/lev/time/ens, found %s\n",name);
     return (NULL);
   }
 
@@ -923,8 +919,7 @@ const char *ename=NULL;
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
     if (*ch=='\0' || *ch=='\n') gaprnt (0,"  Expecting +/-/= operator, found the end; is a ) missing?\n");
     else {
-      snprintf(pout,1255,"  Expecting +/-/= operator, found %c\n",*ch);
-      gaprnt (0,pout);
+      gaprntf (0,"  Expecting +/-/= operator, found %c\n",*ch);
     }
     return (NULL);
   }
@@ -975,8 +970,7 @@ const char *ename=NULL;
   else if (type==0 && cmpwrd("r",name)) *dim = 10;
   else {
     gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-    snprintf(pout,1255,"  Expecting x/y/z/t/offt/e/lat/lon/lev/time/ens, found %s\n",name);
-    gaprnt (0,pout);
+    gaprntf (0,"  Expecting x/y/z/t/offt/e/lat/lon/lev/time/ens, found %s\n",name);
     return (NULL);
   }
 
@@ -998,8 +992,7 @@ const char *ename=NULL;
       if (*dim==pst->idim || *dim==pst->jdim) {
 	gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
 	gaprnt (0,"  Cannot use an offset value with a varying dimension\n");
-	snprintf(pout,1255,"  Varying dimension = %i \n",*dim);
-	gaprnt (0,pout);
+	gaprntf (0,"  Varying dimension = %i \n",*dim);
 	return (NULL);
       }
       /* get current dimension value in grid coordinates from gastat structure */
@@ -1038,8 +1031,7 @@ const char *ename=NULL;
       if (*dim==pst->idim || *dim==pst->jdim) {
         gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
         gaprnt (0,"  Cannot use an offset value with a varying dimension\n");
-        snprintf(pout,1255,"  Varying dimension = %i \n",*dim);
-        gaprnt (0,pout);
+        gaprntf (0,"  Varying dimension = %i \n",*dim);
         return (NULL);
       }
       /* check to make sure dimension isn't E */
@@ -1063,8 +1055,7 @@ const char *ename=NULL;
       enum1 = gaensnamed(pfi,ename);
       if (enum1<0) {
 	gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
-	snprintf(pout,1255,"  Ensemble name \"%s\" not found\n",ename);
-	gaprnt (0,pout);
+	gaprntf (0,"  Ensemble name \"%s\" not found\n",ename);
 	return (NULL);
       }
       /* straight override of ensemble grid coordinate */
@@ -1157,6 +1148,29 @@ void getwrd (char *ch1, const char *ch2, gaint len) {
     ch1++;  ch2++;
   }
   *ch1 = '\0';
+}
+
+/* A message, written as printf does, of any length.  gaprnt is where it goes. */
+
+void gaprntf (gaint level, const char *format, ...) {
+char most[1256], *text=most;
+va_list args;
+gaint len;
+
+  va_start (args,format);
+  len = vsnprintf(most,sizeof(most),format,args);
+  va_end (args);
+  if (len >= (gaint)sizeof(most)) {
+    text = (char *)malloc((size_t)len+1);
+    if (text==NULL) text = most;
+    else {
+      va_start (args,format);
+      vsnprintf (text,(size_t)len+1,format,args);
+      va_end (args);
+    }
+  }
+  gaprnt (level,text);
+  if (text!=most) free (text);
 }
 
 /* Names of variables, of what is defined, and of ensemble members have any
@@ -1803,8 +1817,7 @@ size_t size;
   pgr->grid = (gadouble *)galloc(size*sizeof(gadouble),"gridvals");
   pgr->umask = (char *)galloc(size,"gridmask");
   if (pgr->grid==NULL || pgr->umask==NULL) {
-    snprintf(pout,1255,"Memory Allocation Error:  grid of %i by %i \n",pgr->isiz,pgr->jsiz);
-    gaprnt (0,pout);
+    gaprntf (0,"Memory Allocation Error:  grid of %i by %i \n",pgr->isiz,pgr->jsiz);
     return (1);
   }
   return (0);
@@ -2689,8 +2702,7 @@ size_t sz;
  sz = sizeof(gadouble)*num;
  vvv = (gadouble *)galloc(sz,"cpscal");
  if (vvv==NULL) {
-   snprintf(pout,1255,"cpscal memory allocation error; dim=%d lin=%d num=%d\n",dim,lin,num);
-   gaprnt(0,pout);
+   gaprntf (0,"cpscal memory allocation error; dim=%d lin=%d num=%d\n",dim,lin,num);
    return (NULL);
  }
  for (i=0; i<num; i++) {
