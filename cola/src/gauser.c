@@ -3900,12 +3900,26 @@ gaint i;
   pcm->relnum = 0;
 }
 
+/* Put a file that has been opened at the end of the list.  The first one is the
+   default file. */
+
+void gaaddfile (struct gafile *pfi, struct gacmn *pcm) {
+struct gafile **last;
+  for (last=&(pcm->pfi1); *last; last=&((*last)->pforw));
+  *last = pfi;
+  pfi->pforw = NULL;
+  pcm->fnum++;
+  if (pcm->fnum>1) return;
+  pcm->pfid = pfi;
+  pcm->dfnum = 1;
+}
+
 /* Open a data set by reading the descriptor file for that
    data set, and create a gafile structure.  Chain the gafile
    structure on to the list anchored in the gastat.                   */
 
 gaint  gaopen (char *name, struct gacmn *pcm) {
-struct gafile *pfi, *pfio;
+struct gafile *pfi;
 gaint rc;
 
   gaopnotes (NULL);
@@ -3999,17 +4013,7 @@ gaint rc;
     }
   }
   
-  if (pcm->pfi1==NULL) {
-    pcm->pfi1 = pfi;
-  } else {
-    pfio = pcm->pfi1;
-    while (pfio->pforw!=NULL) pfio = pfio->pforw;
-    pfio->pforw = pfi;
-  }
-  pfi->pforw = NULL;
-  pcm->fnum++;
-
-  if (pcm->fnum==1) {pcm->pfid = pcm->pfi1; pcm->dfnum = 1;}
+  gaaddfile (pfi,pcm);
   gaprntf (2,"Data file %s is open as file %i\n",pfi->name,pcm->fnum);
 
   /* If first file open, set up some default dimension ranges for the user */

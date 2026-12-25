@@ -85,12 +85,14 @@ char *rec;
 /* The records that have to be there */
 
 enum {HASX=1, HASY=2, HASZ=4, HAST=8, HASUNDEF=16, HASDSET=32, HASVARS=64};
+#define HASTITLE 128               /* and this one that does not */
 
 /* What there is to know while a descriptor is read, besides what goes into the
    gafile */
 
 struct ddf {
   struct gafile *pfi;
+  struct xdf *xdf;                 /* what the descriptor of xdfopen tells; NULL for that of open */
   char *name;                      /* of the descriptor, for the names that begin with ^ */
   gaint mflag;                     /* that of gaddes */
   struct garec line;               /* the line, and the words of it */
@@ -181,6 +183,7 @@ static gaint ddftrailerbytes (struct ddf *d) {
 }
 
 static gaint ddftitle (struct ddf *d) {
+  d->has |= HASTITLE;
   if (!argnext(&(d->args))) gaprnt (1,"Description file warning: Missing title string\n");
   else getstr (d->pfi->title,argsaid(&(d->args)),sizeof(d->pfi->title)-1);
   return (0);
@@ -284,15 +287,16 @@ struct gaargs *a=&(d->args);
     return (0);
   }
   do {
-    if (argis(a,"sequential")) pfi->seqflg = 1;
-    else if (argis(a,"yrev")) pfi->yrflg = 1;
+    if (argis(a,"yrev")) pfi->yrflg = 1;
     else if (argis(a,"zrev")) pfi->zrflg = 1;
     else if (argis(a,"template")) pfi->tmplat = 1;
+    else if (argis(a,"365_day_calendar")) pfi->calendar = 1;
+    else if (d->xdf) return (wrong("Invalid options keyword"));      /* the rest is not for NetCDF and HDF */
+    else if (argis(a,"sequential")) pfi->seqflg = 1;
     else if (argis(a,"byteswapped")) pfi->bswap = 1;
 #if GRIB2
     else if (argis(a,"pascals")) pfi->pa2mb = 1;
 #endif
-    else if (argis(a,"365_day_calendar")) pfi->calendar = 1;
     else if (argis(a,"big_endian")) { if (!BYTEORDER) pfi->bswap = 1; }
     else if (argis(a,"little_endian")) { if (BYTEORDER) pfi->bswap = 1; }
     else return (wrong("Data file type invalid"));
@@ -472,17 +476,16 @@ static void again (struct gafile *pfi, gaint dim) {
   pfi->grvals[dim] = pfi->abvals[dim] = NULL;
 }
 
-/* xdef, ydef, and zdef */
+/* xdef, ydef, and zdef: from the size on */
 
-static gaint ddfaxis (struct ddf *d) {
+static gaint axisvalues (struct ddf *d, gaint dim) {
 static const struct {const char *name; gadouble *(*make)(gaint, gaint);} gaussian[] = {
   {"gausr40",gagaus},{"mom32",gamo32},{"gaust62",gagst62},{"gausr30",gags30},{"gausr20",gags20},{"gausr15",gags15}};
 struct gafile *pfi=d->pfi;
 struct gaargs *a=&(d->args);
-gaint dim=*(a->at)-'x',first,rc,i;
+gaint first,rc,i;
 gadouble *vals;
 
-  if (pfi->type==2) return (0);
   if (axissize(d,dim)) return (BADLINE);
   if (!argnext(a)) return (wrong("Missing or invalid dimension scaling type"));
   again (pfi,dim);
@@ -506,6 +509,11 @@ gadouble *vals;
   if (rc) return (rc==-1 ? NOMEMORY : BADLINE);
   d->has |= 1<<dim;                /* HASX, HASY, and HASZ */
   return (0);
+}
+
+static gaint ddfaxis (struct ddf *d) {
+gaint dim=*(d->args.at)-'x';
+  return (d->pfi->type==2 ? 0 : axisvalues(d,dim));
 }
 
 static gaint ddftdef (struct ddf *d) {
@@ -549,15 +557,17 @@ char *end;
 
 /* ---- ensembles ---- */
 
-/* The axis of an ensemble, which is always 1, 2, 3, and so on, and its members
-   without names yet.  Returns 0 if there is no memory. */
+/* The axis of an ensemble, which is always 1, 2, 3, and so on, and its members,
+   with numbers for names and without times yet.  Returns 1 if there is no
+   memory. */
 
-static gaint members (struct gafile *pfi) {
+gaint gamembers (struct gafile *pfi) {
 gadouble *vals=(gadouble *)galloc(6*sizeof(gadouble),"evals2");
 struct gaens *ens;
+char number[16];
 gaint i,j;
 
-  if (vals==NULL) return (0);
+  if (vals==NULL) return (1);
   again (pfi,4);
   if (pfi->ens1) gree(pfi->ens1,"ens4");
   pfi->ens1 = NULL;
@@ -569,15 +579,16 @@ gaint i,j;
   pfi->gr2ab[4] = liconv;
   pfi->linear[4] = 1;
   ens = (struct gaens *)galloc((size_t)pfi->dnum[4]*sizeof(struct gaens),"ens4");
-  if (ens==NULL) return (0);
+  if (ens==NULL) return (1);
   memset (ens,0,(size_t)pfi->dnum[4]*sizeof(struct gaens));
   for (i=0; i<pfi->dnum[4]; i++) {
-    ens[i].name = "";
+    snprintf (number,sizeof(number),"%d",i+1);
+    ens[i].name = gakeep(number,strlen(number));
     ens[i].gt = 1;
     for (j=0; j<4; j++) ens[i].grbcode[j] = -999;
   }
   pfi->ens1 = ens;
-  return (1);
+  return (0);
 }
 
 /* A line of edef: a name, how many times, the first of them, and up to four
@@ -603,28 +614,34 @@ gaint i;
   }
 }
 
+/* names: a list of them, on this line or on more */
+
+static gaint membernames (struct ddf *d) {
+struct gaargs *a=&(d->args);
+gaint i;
+  for (i=0; i<d->pfi->dnum[4]; i++) {
+    if (!argnext(a)) {
+      if (!nextline(d)) return (wrong("EOF occurred reading ensemble names"));
+      while (*(a->at)==' ' || *(a->at)=='\t') (a->at)++;
+      if (*(a->at)=='\0') return (wrong("Blank record found in EDEF data"));
+    }
+    if (getenm(d->pfi->ens1+i,argsaid(a))) return (wrong("Invalid ensemble name"));
+  }
+  return (0);
+}
+
 static gaint ddfedef (struct ddf *d) {
 struct gafile *pfi=d->pfi;
 struct gaargs *a=&(d->args);
 gaint i,rc;
 
   if (axissize(d,4)) return (BADLINE);
-  if (!members(pfi)) return (NOMEMORY);
+  if (gamembers(pfi)) return (NOMEMORY);
 
-  if (argnext(a)) {                /* a list of names, on this line or on more */
-    if (!argis(a,"names")) {
-      gaprnt (1,"Invalid syntax in EDEF statement: \"names\" not found\n");
-      return (wrong("Invalid ensemble keyword"));
-    }
-    for (i=0; i<pfi->dnum[4]; i++) {
-      if (!argnext(a)) {
-        if (!nextline(d)) return (wrong("EOF occurred reading ensemble names"));
-        while (*(a->at)==' ' || *(a->at)=='\t') (a->at)++;
-        if (*(a->at)=='\0') return (wrong("Blank record found in EDEF data"));
-      }
-      if (getenm(pfi->ens1+i,argsaid(a))) return (wrong("Invalid ensemble name"));
-    }
-    return (0);
+  if (argnext(a)) {
+    if (argis(a,"names")) return (membernames(d));
+    gaprnt (1,"Invalid syntax in EDEF statement: \"names\" not found\n");
+    return (wrong("Invalid ensemble keyword"));
   }
 
   for (i=0; i<pfi->dnum[4]; ) {    /* a line for each, up to endedef */
@@ -666,11 +683,12 @@ static gaint another (char **ch) {
   return (1);
 }
 
-/* A line of vars.  Returns 0 if something is wrong with it. */
+/* The line of vars for variable n.  Returns 0 if something is wrong with it. */
 
-static gaint variable (struct ddf *d, struct gavar *pvar) {
+static gaint variable (struct ddf *d, gaint n) {
 static const char *dims="xyzte";
 struct gafile *pfi=d->pfi;
+struct gavar *pvar=pfi->pvar1+n;
 char *ch;
 const char *dim;
 gaint i,more;
@@ -750,37 +768,26 @@ size_t len;
   return (1);
 }
 
-static gaint ddfvars (struct ddf *d) {
-struct gafile *pfi=d->pfi;
+/* The lines of n variables, each of which goes to read, and those up to endvars */
+
+static gaint variables (struct ddf *d, gaint n, gaint (*read) (struct ddf *, gaint)) {
 struct gaargs *a=&(d->args);
 gaint i,rc;
-size_t sz;
 
-  if (!argint(a,&(pfi->vnum)) || pfi->vnum<0) {
-    pfi->vnum = 0;
-    return (wrong("Missing or invalid variable count"));
-  }
-  /* One more, for what is asked of the first when there is none */
-  sz = ((size_t)pfi->vnum+1)*sizeof(struct gavar);
-  if (pfi->pvar1) gree(pfi->pvar1,"pvar2");
-  pfi->pvar1 = (struct gavar *)galloc(sz,"pvar2");
-  if (pfi->pvar1==NULL) return (NOMEMORY);
-  memset (pfi->pvar1,0,sz);
-
-  for (i=0; i<pfi->vnum; ) {
+  for (i=0; i<n; ) {
     if (!nextline(d)) {
       gaprnt (0,"Open Error:  Unexpected EOF reading variables\n");
-      gaprntf (2,"Was expecting %i records.  Found %i.\n",pfi->vnum,i);
+      gaprntf (2,"Was expecting %i records.  Found %i.\n",n,i);
       return (BADFILE);
     }
     rc = 0;
     if (!gavarline(d->line.mrec) && *(d->line.mrec)!='/') rc = comment(d);    /* names of HDF5 can have a / in front */
     else if (argis(a,"endvars")) {
       gaprnt (0,"Open Error:  Unexpected ENDVARS record\n");
-      gaprntf (2,"Was expecting %i records.  Found %i.\n",pfi->vnum,i);
+      gaprntf (2,"Was expecting %i records.  Found %i.\n",n,i);
       rc = BADLINE;
     }
-    else if (!variable(d,pfi->pvar1+(i++))) rc = wrong("Invalid variable record");
+    else if (!read(d,i++)) rc = wrong("Invalid variable record");
     if (rc) return (rc);
   }
   do {
@@ -798,6 +805,23 @@ size_t sz;
     }
   } while (!(rc=comment(d)));
   return (rc);
+}
+
+static gaint ddfvars (struct ddf *d) {
+struct gafile *pfi=d->pfi;
+size_t sz;
+
+  if (!argint(&(d->args),&(pfi->vnum)) || pfi->vnum<0) {
+    pfi->vnum = 0;
+    return (wrong("Missing or invalid variable count"));
+  }
+  /* One more, for what is asked of the first when there is none */
+  sz = ((size_t)pfi->vnum+1)*sizeof(struct gavar);
+  if (pfi->pvar1) gree(pfi->pvar1,"pvar2");
+  pfi->pvar1 = (struct gavar *)galloc(sz,"pvar2");
+  if (pfi->pvar1==NULL) return (NOMEMORY);
+  memset (pfi->pvar1,0,sz);
+  return (variables(d,pfi->vnum,variable));
 }
 
 
@@ -852,12 +876,135 @@ static gaint ddfpdef (struct ddf *d) {
 }
 
 
+/* ---- the records of xdfopen ---- */
+
+/* What its descriptor leaves out is taken from the file.  So the record of an
+   axis names the variable that has the values, which is the name of the
+   dimension as well, and it can end there. */
+
+static gaint xdfaxisname (struct ddf *d, gaint dim) {
+  if (!argnext(&(d->args))) return (wrong("Missing or invalid dimension name"));
+  again (d->pfi,dim);
+  if (d->xdf->axis[dim].name) gree(d->xdf->axis[dim].name,"argtext");
+  d->xdf->axis[dim].name = argword(&(d->args));
+  d->xdf->axis[dim].given = 1;
+  d->xdf->axis[dim].known = 0;
+  return (d->xdf->axis[dim].name==NULL ? NOMEMORY : 0);
+}
+
+/* Does the line go on? */
+
+static gaint goeson (const struct ddf *d) {
+struct gaargs ahead=d->args;
+  return (argnext(&ahead));
+}
+
+static gaint xdfaxis (struct ddf *d) {
+gaint dim=*(d->args.at)-'x',rc;
+  rc = xdfaxisname(d,dim);
+  if (rc || !goeson(d)) return (rc);
+  d->xdf->axis[dim].known = 1;
+  return (axisvalues(d,dim));
+}
+
+/* The time that a file has which tells of none.  Returns 1 if there is no memory. */
+
+gaint ganotimes (struct gafile *pfi) {
+static const gadouble minute[8]={1.0,1.0,1.0,0.0,0.0,0.0,1.0,-999.9};
+gadouble *vals=(gadouble *)galloc(sizeof(minute),"tvals");
+  if (vals==NULL) return (1);
+  memcpy (vals,minute,sizeof(minute));
+  again (pfi,3);
+  pfi->dnum[3] = 1;
+  pfi->grvals[3] = pfi->abvals[3] = vals;
+  pfi->linear[3] = 1;
+  return (0);
+}
+
+/* The name %nodim% stands for one time, which is no dimension of the file */
+
+static gaint xdftdef (struct ddf *d) {
+struct xdf *xdf=d->xdf;
+gaint rc,none;
+
+  rc = xdfaxisname(d,3);
+  if (rc) return (rc);
+  none = !strncasecmp(xdf->axis[3].name,"%nodim%",7);
+  if (none) {
+    gree (xdf->axis[3].name,"argtext");
+    xdf->axis[3].name = NULL;
+  }
+  xdf->axis[3].known = none || goeson(d);
+  if (!goeson(d)) return (none && ganotimes(d->pfi) ? NOMEMORY : 0);
+  rc = ddftdef(d);
+  if (!rc && none && d->pfi->dnum[3]!=1) {
+    gaprnt (0,"TDEF with %nodim% has timestep count != 1; resetting to 1.\n");
+    d->pfi->dnum[3] = 1;
+  }
+  return (rc);
+}
+
+/* The size of an ensemble, and the names of its members, are optional, too */
+
+static gaint xdfedef (struct ddf *d) {
+gaint rc;
+  rc = xdfaxisname(d,4);
+  d->xdf->members = 0;
+  if (rc || !goeson(d)) return (rc);
+  d->xdf->axis[4].known = 1;
+  if (axissize(d,4)) return (BADLINE);
+  if (gamembers(d->pfi)) return (NOMEMORY);
+  if (!argnext(&(d->args)) || !argis(&(d->args),"names")) return (0);
+  d->xdf->members = 1;
+  return (membernames(d));
+}
+
+static gaint xdfdtype (struct ddf *d) {
+struct gaargs *a=&(d->args);
+  if (!argnext(a) || argis(a,"netcdf")) d->pfi->ncflg = 1;
+  else if (argis(a,"hdfsds") || argis(a,"hdf4")) d->pfi->ncflg = 2;
+  else return (wrong("Data file type invalid"));
+  return (0);
+}
+
+/* Of the lines of vars only the names count */
+
+static gaint xdfvariable (struct ddf *d, gaint n) {
+struct gavar var;
+  if (getvnm(&var,d->line.mrec)) return (0);
+  d->xdf->var[n].longnm = var.longnm;
+  d->xdf->var[n].abbrv = var.abbrv;
+  d->xdf->var[n].was = var.was;
+  return (1);
+}
+
+static gaint xdfvars (struct ddf *d) {
+struct xdf *xdf=d->xdf;
+gaint n;
+  if (!argint(&(d->args),&n) || n<0) return (wrong("Missing or invalid variable count"));
+  if (xdf->var) gree(xdf->var,"varnames");
+  xdf->vars = 0;
+  xdf->var = (struct sdfnames *)galloc(((size_t)n+1)*sizeof(struct sdfnames),"varnames");
+  if (xdf->var==NULL) return (NOMEMORY);
+  xdf->vars = n;
+  return (variables(d,n,xdfvariable));
+}
+
+
 /* ---- which record it is ---- */
 
-static const struct {
+struct record {
   const char *name;
   gaint (*read) (struct ddf *);
-} records[] = {
+};
+
+static const struct record xdfrecords[] = {
+  {"chsub",ddfchsub}, {"dset",ddfdset}, {"dtype",xdfdtype}, {"edef",xdfedef}, {"options",ddfoptions},
+  {"tdef",xdftdef}, {"title",ddftitle}, {"undef",ddfundef}, {"vars",xdfvars}, {"xdef",xdfaxis},
+  {"ydef",xdfaxis}, {"zdef",xdfaxis}, {NULL,NULL}
+};
+
+static const struct record records[] = {
   {"byteswapped",ddfbyteswapped}, {"cachesize",ddfcachesize}, {"chsub",ddfchsub}, {"dset",ddfdset},
   {"dtype",ddfdtype}, {"edef",ddfedef}, {"fileheader",ddffileheader}, {"format",ddfoptions},
   {"headerbytes",ddfheaderbytes}, {"index",ddfmap}, {"options",ddfoptions}, {"pdef",ddfpdef},
@@ -870,19 +1017,20 @@ static const struct {
 
 static gaint readrecords (struct ddf *d) {
 static const char *names[7] = {"XDEF","YDEF","ZDEF","TDEF","UNDEF","DSET","VARS"};
+const struct record *record;
 gaint i,rc=0;
 
   while (nextline(d)) {
     if (!isrecord(d)) rc = comment(d);
     else {
-      for (i=0; records[i].name && !argis(&(d->args),records[i].name); i++);
-      if (records[i].name) rc = records[i].read(d);
+      for (record=d->xdf ? xdfrecords : records; record->name && !argis(&(d->args),record->name); record++);
+      if (record->name) rc = record->read(d);
       else rc = wrong("Unknown keyword in description file");
     }
     if (rc) return (rc);
   }
   for (i=0; i<7; i++) {
-    if (d->has & (1<<i)) continue;
+    if ((d->has & (1<<i)) || (d->xdf && 1<<i!=HASDSET)) continue;
     gaprntf (0,"Open Error:  missing %s record \n",names[i]);
     rc = BADFILE;
   }
@@ -1105,8 +1253,8 @@ gaint rc=0;
 
 /* ---- what follows from the records ---- */
 
-/* The axis and the only member of an ensemble that no edef told of, or the times
-   of the members */
+/* The times of the members of an ensemble, or of the only one that there is if
+   no edef told of it */
 
 static gaint completemembers (struct gafile *pfi) {
 struct gaens *ens;
@@ -1114,11 +1262,7 @@ gaint i;
 
   if (pfi->ens1==NULL) {
     pfi->dnum[4] = 1;
-    if (!members(pfi)) return (NOMEMORY);
-    pfi->ens1->name = "1";
-    pfi->ens1->length = pfi->dnum[3];
-    gr2t (pfi->grvals[3],1,&(pfi->ens1->tinit));
-    return (0);
+    if (gamembers(pfi)) return (NOMEMORY);
   }
   for (i=0; i<pfi->dnum[4]; i++) {
     ens = pfi->ens1+i;
@@ -1413,10 +1557,11 @@ size_t sz;
 static gaint templates (struct gafile *pfi) {
 struct gaens *ens;
 struct dt start,now;
-gaint e,t,flag,from,*fnums;
+gaint e,t,flag,from,*fnums,before=(pfi->fnums!=NULL);
 char *name=NULL,*last;
 
   if (!pfi->tmplat && !pfi->bufrflg) return (0);
+  if (before) gree(pfi->fnums,"fnums1");
   pfi->fnums = (gaint *)galloc(sizeof(gaint)*pfi->dnum[3]*pfi->dnum[4],"fnums1");
   if (pfi->fnums==NULL) return (NOMEMORY);
 
@@ -1440,7 +1585,7 @@ char *name=NULL,*last;
         return (NOMEMORY);
       }
       if (t==ens->gt) {
-        if (flag==0) {
+        if (flag==0 && e==1 && !before) {
           gaprnt (1,"Warning: OPTIONS keyword \"template\" is used, but the \n");
           gaprnt (1,"   DSET entry contains no substitution templates.\n");
         }
@@ -1473,6 +1618,33 @@ char *name=NULL,*last;
   pfi->fnumc = 0;
   pfi->fnume = 0;
   return (0);
+}
+
+/* Tell what there is still to tell, and close the descriptor.  Returns 1 if
+   something is wrong. */
+
+static gaint finished (struct ddf *d, gaint rc) {
+  if (rc==NOMEMORY) gaprnt (0,"Open Error:  Memory allocation Error in gaddes.c\n");
+  if (rc==BADLINE) {
+    gaprnt (0,"  --> The invalid description file record is: \n");
+    garecshow (&(d->line));
+  }
+  if (rc) gaprnt (0,"  The data file was not opened. \n");
+  if (d->pairs) gree(d->pairs,"argtext");
+  garecfree (&(d->line));
+  fclose (descr);
+  if (pdfi) fclose (pdfi);
+  pdfi = NULL;
+  return (rc ? 1 : 0);
+}
+
+/* Do it again, for a self-describing file that told of members of an ensemble,
+   or of a year of 365 days.  Returns 1, after a message, if something is wrong. */
+
+gaint gatemplates (struct gafile *pfi) {
+gaint rc=templates(pfi);
+  if (rc==NOMEMORY) gaprnt (0,"Open Error:  Memory allocation Error in gaddes.c\n");
+  return (rc ? 1 : 0);
 }
 
 /* Open a descriptor, as it is named or with .ctl behind it */
@@ -1549,18 +1721,52 @@ gaint rc;
   if (!rc) rc = buffers(&d);
   if (!rc && pfi->ppflag && mflag!=2 && gappcn(pfi,d.pdefread,d.pdefbytes)) rc = BADFILE;
   if (!rc) rc = templates(pfi);
+  return (finished(&d,rc));
+}
 
-  if (rc==NOMEMORY) gaprnt (0,"Open Error:  Memory allocation Error in gaddes.c\n");
-  if (rc==BADLINE) {
-    gaprnt (0,"  --> The invalid description file record is: \n");
-    garecshow (&d.line);
+/* The same for the descriptor of xdfopen, which tells of a self-describing file
+   what xdf gets, while gadsdf reads the rest from the file.  Of a template the
+   first file has to be known for that. */
+
+void gaxdfinit (struct xdf *xdf) {
+  memset (xdf,0,sizeof(struct xdf));
+  xdf->vars = -1;
+}
+
+void gaxdffree (struct xdf *xdf) {
+gaint i;
+  for (i=0; i<5; i++) if (xdf->axis[i].name) gree(xdf->axis[i].name,"argtext");
+  if (xdf->var) gree(xdf->var,"varnames");
+  gaxdfinit (xdf);
+}
+
+gaint gadxdf (char *name, struct gafile *pfi, struct xdf *xdf) {
+struct ddf d;
+gaint rc;
+
+  mfcmn.fullyear = -999;
+  pdfi = NULL;
+  descr = openddf(name,pfi);
+  if (descr==NULL) {
+    gaprnt (0,"Open Error:  Can't open description file\n");
+    return (1);
   }
-  if (rc) gaprnt (0,"  The data file was not opened. \n");
-  if (d.pairs) gree(d.pairs,"argtext");
-  garecfree (&d.line);
-  fclose (descr);
-  if (pdfi) fclose (pdfi);
-  return (rc ? 1 : 0);
+  memset (&d,0,sizeof(d));
+  d.pfi = pfi;
+  d.xdf = xdf;
+  d.name = name;
+  rc = readrecords(&d);
+  xdf->title = (d.has & HASTITLE)!=0;
+  xdf->undef = (d.has & HASUNDEF)!=0;
+  if (!rc && pfi->tmplat) {
+    if (!xdf->axis[3].known) {
+      gaprnt (0,"Open Error:  Use of OPTIONS template requires a complete TDEF entry\n");
+      rc = BADFILE;
+    }
+    if (!rc) rc = completemembers(pfi);
+    if (!rc) rc = templates(pfi);
+  }
+  return (finished(&d,rc));
 }
 
 /* Process linear scaling args */

@@ -3649,11 +3649,61 @@ gaint i,d,k,n,vid,left=ndims,theirs[MAXLISTED];
 }
 #endif
 
+#if USENETCDF == 1
+
+/* The first two numbers that an attribute of the variable has, since missing_value
+   can have several.  Returns how many of them there are. */
+
+static gaint gancnumbers (const char *name, gadouble *two) {
+gadouble *vals;
+size_t len;
+gaint n=0;
+
+  if (nc_inq_attlen(pfi->ncid,pvr->ncvid,name,&len)!=NC_NOERR || len<1) return (0);
+  vals = (gadouble *)galloc(len*sizeof(gadouble),"attvals");
+  if (vals==NULL) return (0);
+  if (nc_get_att_double(pfi->ncid,pvr->ncvid,name,vals)==NC_NOERR) n = len>1 ? 2 : 1;
+  memcpy (two,vals,n*sizeof(gadouble));
+  gree (vals,"attvals");
+  return (n);
+}
+
+/* What stands for missing values in this file, and how the numbers are packed.  An
+   attribute that is not there is told for the first file of a template only. */
+
+static void gancvalues (gaint first) {
+gadouble v[2];
+gaint n;
+
+  pvr->undef = pvr->undef2 = pfi->undef;
+  if (pfi->undefattrflg) {
+    n = gancnumbers(pfi->undefattr,v);
+    if (n>0) pvr->undef = v[0];
+    else if (first) gaprntf (1,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
+    if (n>1) pvr->undef2 = v[1];
+    if (pfi->undefattrflg==2) {
+      if (gancnumbers(pfi->undefattr2,v)) pvr->undef2 = v[0];
+      else if (first) gaprntf (1,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
+    }
+  }
+  if (!pfi->packflg) return;
+  pvr->scale = 1.0;
+  pvr->add = 0.0;
+  if (pfi->packflg==1 || pfi->packflg==2) {
+    if (gancnumbers(pfi->scattr,v)) pvr->scale = v[0];
+    else if (first) gaprnt (1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
+  }
+  if (pfi->packflg==2 || pfi->packflg==3) {
+    if (gancnumbers(pfi->ofattr,v)) pvr->add = v[0];
+    else if (first) gaprnt (1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
+  }
+}
+#endif
+
 /* Set up variable ID, undef value, and unpacking values for NetCDF variables */
 gaint gancsetup (void) {
 #if USENETCDF == 1
   gaint vid,error,rc,oldncopts;
-  gadouble val;
   gaint ndims=0,d,ids[MAXLISTED],axis[MAXLISTED],first;
   size_t len[MAXLISTED];
 
@@ -3700,64 +3750,7 @@ gaint gancsetup (void) {
 
     /* No errors, so we can set the varid in the gavar structure, set cache size, and get metadata */
     pvr->ncvid = vid;
-    
-    /* Do we have undef attribute names? */ 
-    if (pfi->undefattrflg) {
-      /* get the primary undef value */
-      if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr, &val) != NC_NOERR) {
-	snprintf(pout,1255,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
-	if (first) gaprnt(1,pout);
-        pvr->undef = pfi->undef;
-      }
-      else {
-	pvr->undef = val;
-      }
-      /* get the secondary undef value */
-      if (pfi->undefattrflg==2) {
-        if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr2, &val) != NC_NOERR) {
-	  snprintf(pout,1255,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
-	  if (first) gaprnt(1,pout);
-          pvr->undef2 = pfi->undef;
-        }
-        else {
-    	  pvr->undef2 = val;
-        }
-      }
-      else pvr->undef2 = pfi->undef;
-    }
-    else {
-      /* If no undef attribute names are given, copy the file-wide undef */
-      pvr->undef  = pfi->undef;
-      pvr->undef2 = pfi->undef;
-    }
-
-    /* If data are packed, get the scale factor and offset attribute values */
-    if (pfi->packflg) {
-      /* initialize values */
-      pvr->scale=1.0;
-      pvr->add=0.0;
-      /* get the scale factor attribute value */
-      if (pfi->packflg == 1 || pfi->packflg == 2) {
-	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->scattr, &val) != NC_NOERR) {
-	  if (first) gaprnt(1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
-	  pvr->scale = 1.0;
-	}
-	else {
-	  pvr->scale = val;
-	}
-      }
-      /* get add offset if required */
-      if (pfi->packflg == 2 || pfi->packflg == 3) {
-	/* get the add offset attribute value */
-	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->ofattr, &val) != NC_NOERR) {
-	  if (first) gaprnt(1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
-	  pvr->add = 0.0;
-	}
-	else {
-	  pvr->add = val;
-	}
-      } 
-    }  
+    gancvalues(first);
 
 #if HAVENETCDF4 == 1
     /* Set the cache size, and check it against the chunk size */

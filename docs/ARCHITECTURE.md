@@ -111,9 +111,9 @@ grads main loop (grads.c)
 | `cola/src/gaset.c` | The `set` command: a table of its options, and a function for each that is more than a number or one of several words | A new option needs a line in the table and one in `gahelp.c`. Read all arguments first, then set. |
 | `cola/src/gaquery.c` | The `query` command: a table of its questions, and a function that answers each | A new question needs a line in the table and one in `gahelp.c`. |
 | `cola/src/gapict.c` | The record of commands behind the picture, `q commands`, `gxprint name.gs` | A new `set` option that acts outside `struct gacmn`, or that a flag switches, needs an entry in its table `opts`. |
-| `cola/src/gaddes.c` | `.ctl` descriptor parser and `gafile` population | Parses explicit `dtype bp5`/`dtype adios2` descriptors and native BP array-dimension mappings. |
+| `cola/src/gaddes.c` | `.ctl` descriptor parser and `gafile` population | A table has the records of a descriptor with a function for each, and another one those of `xdfopen`. Parses explicit `dtype bp5`/`dtype adios2` descriptors and native BP array-dimension mappings. |
 | `cola/src/gaadios.c` | ADIOS2 BP5 metadata discovery, backend lifetime, and typed row and bulk X/Y reads | Extend BP5 attributes, selections, supported array kinds, or diagnostics. |
-| `cola/src/gasdf.c` | NetCDF/HDF self-describing open and metadata inference | Reference for metadata conventions; BP5 self-discovery belongs in `gaadios.c`. |
+| `cola/src/gasdf.c` | NetCDF/HDF self-describing open and metadata inference | `gadsdf` goes through the axes, the times, the members of an ensemble, and the variables, with a function for each. Reference for metadata conventions; BP5 self-discovery belongs in `gaadios.c`. |
 | `cola/src/gaio.c` | Grid allocation, bounds handling, row dispatch, native reads, caches | Dispatches BP5 bulk X/Y reads and row fallbacks alongside legacy formats; first refactor file-scope request state if adding threads. |
 | `cola/src/gaexpr.c` | Expression parsing and grid arithmetic | CPU/vector expression acceleration after profiling. |
 | `cola/src/gafunc.c` | Built-in scientific functions | Add/accelerate a built-in function; preserve masks and dimension compatibility. |

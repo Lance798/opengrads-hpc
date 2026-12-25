@@ -49,10 +49,11 @@ for q in asked:
     assert 'Invalid QUERY %s argument: x'%q.upper() in word,(q,word)
 
 # What set gxout takes is what q gxout tells, so that a script can set it back
-names=('contour','shaded','shade1','shade2b','grid','fgrid','fwrite','grfill','geotiff','kml')
+names=['contour','shaded','shade1','shade2b','grid','fgrid','fwrite','grfill','kml']
+if re.search(r'^#define GEOTIFF 1$',Path(build,'src/config.h').read_text(),re.M): names.append('geotiff')
 out=run(*sum((('set gxout '+n,'q gxout') for n in names),()))
 told=[re.search(r'2D Graphic, 1 expr = (\S+)',o).group(1) for o in out[1::2]]
-assert [t.lower() for t in told]==list(names),told
+assert [t.lower() for t in told]==names,told
 out=run(*sum((('set gxout '+n,'q gxout') for n in ('value','barb','findstn','model','wxsym','vector','stnmark')),()))
 assert [re.search(r'Station data = (\S+)',o).group(1) for o in out[1::2]]==['Value','Barb','Findstn','Model','Wxsym','Vector','Stnmark'],out
 

@@ -88,6 +88,8 @@ OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSetCommand.sh"
 OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestQueryCommand.sh"
 OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestCommands.sh"
 OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDescriptor.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSelfDescribing.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestBuildOptions.sh"
 
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeLoader.sh"
 if grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h"; then

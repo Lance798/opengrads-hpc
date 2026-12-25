@@ -65,6 +65,7 @@ DIFFERENT = [
     ('pictures', r'set log1d logv ', '', 'the axes of log1d have their labels at the powers of ten here'),
     ('pictures', r'set z 1 5 .*d t-h', '', 'a variable without levels has its value at every level here'),
     ('pictures', r'set gxout model ', '', 'symbols with fewer than nine variables come from whatever is in memory in the original'),
+    ('texts', r'> (sdf|xdf)open nofile', '', 'one message for a file that is not there, and that of open for a descriptor (1.0.19)'),
     ('texts', r'(> |; )q gxout$', r'= (16|17|6)$', 'the kinds of output have the names that set gxout takes, here (1.0.19)'),
     ('texts', r'(> |; )q gxout$', '^General = (Stat|Print)', 'the general type is what set gxout made it, here'),
     ('texts', r'> set (axlim|rband|strmden|warn)( ;|$| $)', '', 'a mistake is said to be in the option that was given, here (1.0.19)'),

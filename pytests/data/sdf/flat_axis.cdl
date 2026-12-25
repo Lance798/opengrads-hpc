@@ -1,0 +1,17 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// A model that left the longitudes empty.
+netcdf flat_axis {
+dimensions:
+  lat = 2 ;
+  lon = 3 ;
+variables:
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(lat, lon) ;
+data:
+  lat = 10, 20 ;
+  lon = 0, 0, 0 ;
+  v = 1, 2, 3, 4, 5, 6 ;
+}

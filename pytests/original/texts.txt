@@ -4539,20 +4539,30 @@
  SDFOPEN error: missing self-describing file pathname
  SDFOPEN error: missing self-describing file pathname
 > sdfopen nofile.nc
- Error: nc_open failed to open file nofile.nc
- No such file or directory
- gadsdf: Couldn't ingest SDF metadata.
- Scanning self-describing file: nofile.nc
- Error: nc_open failed to open file nofile.nc
- No such file or directory
- gadsdf: Couldn't ingest SDF metadata.
+! one message for a file that is not there, and that of open for a descriptor (1.0.19)
+-Error: nc_open failed to open file nofile.nc
+-No such file or directory
+-gadsdf: Couldn't ingest SDF metadata.
+-Scanning self-describing file: nofile.nc
+-Error: nc_open failed to open file nofile.nc
+-No such file or directory
+-gadsdf: Couldn't ingest SDF metadata.
++Error: nc_open failed to open file nofile.nc
++No such file or directory
++Scanning self-describing file: nofile.nc
++Error: nc_open failed to open file nofile.nc
++No such file or directory
 > xdfopen
  XDFOPEN error: missing data descriptor file name
  XDFOPEN error: missing data descriptor file name
 > xdfopen nofile
- gadxdf: Can't open description file
- Scanning Descriptor File: nofile
- gadxdf: Can't open description file
+! one message for a file that is not there, and that of open for a descriptor (1.0.19)
+-gadxdf: Can't open description file
+-Scanning Descriptor File: nofile
+-gadxdf: Can't open description file
++Open Error: Can't open description file
++Scanning Descriptor File: nofile
++Open Error: Can't open description file
 > zz
  Unknown command: zz
  Unknown command: zz

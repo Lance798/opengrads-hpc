@@ -226,7 +226,7 @@ class Plots(unittest.TestCase):
                      'gxprint no.png x200 y150 -b %s.png\n' % (deep, deep, deep, 'n'*4200))
         self.assertIn('Created PNG file on.png ; bgImage = %s/short.png\n' % deep, text)
         self.assertIn('Created PNG file both.png ; bgImage = short.png ; fgImage = %s/short.png\n' % deep, text)
-        self.assertIn('Background image file name is too long', text)
+        self.assertIn('failed to import background image', text)
         self.assertFalse((ROOT/'no.png').exists())
         # the name of the data in full, and a descriptor without its suffix
         (deep/'full.ctl').write_text((ROOT/'grid.ctl').read_text().replace('^', str(deep)+'/'))
