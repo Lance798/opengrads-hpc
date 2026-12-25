@@ -197,7 +197,8 @@ static adios2_engine *gaadios_engine (adios2_io *io, const char *path, gaint not
 
 struct gaadios_meta_var {
   const char *name;
-  char alias[16];
+  const char *alias;     /* its name in GrADS */
+  const char *was;       /* the one up to version 1.0.18 */
   adios2_type type;
   size_t rank;
   size_t shape[GA_ADIOS_MAX_DIMS];
@@ -485,7 +486,9 @@ static void gaadios_set_undefined (struct gafile *pfi, size_t count,
   }
 }
 
-static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
+/* The name that a variable had up to version 1.0.18, with 15 letters at most.
+   It still finds the variable. */
+static void gaadios_old_alias(struct gaadios_meta_var *vars, size_t current) {
   const char *source, *slash;
   char base[16], candidate[16], tail[16];
   size_t i, j, limit, length;
@@ -508,7 +511,7 @@ static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
   while (1) {
     collision = 0;
     for (i=0;i<current;i++) {
-      if (vars[i].included && !strcmp(candidate,vars[i].alias)) {
+      if (vars[i].included && !strcmp(candidate,vars[i].was)) {
         collision = 1;
         break;
       }
@@ -529,7 +532,38 @@ static void gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
     memcpy(candidate+limit,tail,length);
     candidate[limit+length] = '\0';
   }
-  snprintf(vars[current].alias,sizeof(vars[current].alias),"%s",candidate);
+  vars[current].was = gakeep(candidate,strlen(candidate));
+}
+
+/* A name for a variable: what follows the last slash, in small letters, and
+   not the same as that of another one */
+static gaint gaadios_make_alias(struct gaadios_meta_var *vars, size_t current) {
+  const char *source, *slash;
+  char *base;
+  size_t i, j, length;
+  gaint suffix;
+
+  source = vars[current].name;
+  slash = strrchr(source,'/');
+  if (slash && slash[1]) source = slash+1;
+  base = (char *)galloc(strlen(source)+24,"bpalias");
+  if (!base) return 1;
+  j = 0;
+  if (!isalpha((unsigned char)source[0])) base[j++] = 'v';
+  for (i=0;source[i];i++) {
+    if (isalnum((unsigned char)source[i]) || source[i]=='_')
+      base[j++] = (char)tolower((unsigned char)source[i]);
+  }
+  length = j;
+  base[length] = '\0';
+  for (suffix=2; ; suffix++) {
+    for (i=0;i<current;i++) if (vars[i].included && !strcmp(base,vars[i].alias)) break;
+    if (i==current) break;
+    snprintf(base+length,12,"_%d",suffix);
+  }
+  vars[current].alias = gakeep(base,strlen(base));
+  gree(base,"bpalias");
+  return 0;
 }
 
 /*
@@ -1207,7 +1241,11 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
         gaprnt(1,pout);
         continue;
       }
-      gaadios_make_alias(vars,i);
+      gaadios_old_alias(vars,i);
+      if (gaadios_make_alias(vars,i)) {
+        gaprnt(0,"BPOPEN error: Unable to allocate memory for a name\n");
+        goto cleanup;
+      }
       gaadios_make_description(io,&vars[i]);
       if (vars[i].steps>steps) steps = vars[i].steps;
       included++;
@@ -1287,11 +1325,15 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   rc = gaopen(temporary,pcm);
   if (!rc) {
     struct gafile *opened;
+    size_t n;
     opened = pcm->pfi1;
     while (opened && opened->pforw) opened = opened->pforw;
     if (opened) {
       snprintf(opened->dnam,sizeof(opened->dnam),"BP5 metadata: %.4081s",pathname);
       opened->sdfopener=3;
+      for (i=n=0;i<name_count;i++) {
+        if (vars[i].included && n<(size_t)opened->vnum) opened->pvar1[n++].was = vars[i].was;
+      }
     }
     snprintf(pout,1255,
              "BP5 dataset opened without a descriptor: %lu fields, %lux%lux%lu, %lu steps\n",

@@ -41,7 +41,8 @@ line that starts with a blank is the answer of both programs. Where they differ,
 Calculations are asked in several ways: with the settings as they are, point by
 point (`GA_SPATIAL_BATCH=off`, one thread), from whole sections
 (`GA_SPATIAL_BATCH=force`, four threads), and from files that hold the same
-numbers in another order or in one file for each time. All have to give the same.
+numbers in another order, in one file for each time, or under long names, which
+the original does not take. All have to give the same.
 
 ## When an answer changes
 

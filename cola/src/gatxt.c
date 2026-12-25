@@ -205,7 +205,7 @@ char *gatxtp(char *str, char *color) {
   return buffer;
 }
 
-char *gatxts(char *str, char *color) { /* colorize the string */
+const char *gatxts(const char *str, char *color) { /* colorize the string */
   char *seq;
 
   if ( !color_on ) return str;
@@ -217,7 +217,7 @@ char *gatxts(char *str, char *color) { /* colorize the string */
   return buffer;
 }
 
-char *gatxtl(char *str, gaint level) { /* colorize according to level */
+const char *gatxtl(const char *str, gaint level) { /* colorize according to level */
 
   if ( scheme==0 ) {
     if (level==-1) return gatxts(str,"Green"); /* prompt */

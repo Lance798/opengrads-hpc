@@ -235,7 +235,7 @@ static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volum
     }
   }
   if (oflg || pvr->h5varflg<0) {
-    char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
+    const char *name=ganameinfile(pvr);
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
     if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
@@ -468,7 +468,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   gaint incr,rc,dflag,size,done,level;
 #if USEHDF5==1
   hid_t dsid,vid;
-  char *vname;
+  const char *vname;
 #endif
 
   if (cflag) gree(cache,"f105");
@@ -662,10 +662,7 @@ gaint gaggrd (struct gagrid *pgrid) {
     /* check of variable is already opened */
     if (pvr->h5varflg < 0) {   
       /* get the variable name */
-      if (pvr->longnm[0] != '\0')
-	vname = pvr->longnm;
-      else
-	vname = pvr->abbrv;
+      vname = ganameinfile(pvr);
       /* open the variable */
       rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
       if (rc) {
@@ -1028,7 +1025,7 @@ static gaint gah5zslice(struct gagrid *grid, const gaint *indices,
     }
   }
   if (oflg || pvr->h5varflg<0) {
-    char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
+    const char *name=ganameinfile(pvr);
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
     if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
@@ -1439,7 +1436,7 @@ static gaint gah5zint(struct gagrid *grid, struct gazint *integral) {
     if (t==-88888) return 0;
   }
   if (oflg || pvr->h5varflg<0) {
-    char *name=pvr->longnm[0] ? pvr->longnm : pvr->abbrv;
+    const char *name=ganameinfile(pvr);
     if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
     pvr->dataspace=dsid; pvr->h5varflg=vid;
     if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
@@ -1629,7 +1626,7 @@ gaint gagrdzint(struct gagrid *grid, struct gazint *integral) {
   gaint rc,i=0,tt,ee,oflg;
   off_t fposlf;
 #if USEHDF5==1
-  char *vname;
+  const char *vname;
   hid_t dsid,vid;
 #endif
 
@@ -1673,10 +1670,7 @@ gaint gagrdzint(struct gagrid *grid, struct gazint *integral) {
     if (pfi->ncflg==3) {
       if (oflg || pvr->h5varflg<0) { 
 	/* get the variable name */
-	if (pvr->longnm[0] != '\0')
-	  vname = pvr->longnm;
-	else
-	  vname = pvr->abbrv;
+	vname = ganameinfile(pvr);
 	/* open the variable */
 	rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
 	if (rc) {
@@ -3079,7 +3073,7 @@ gaint diag=0;
   newbuff->t    = t;
   newbuff->e    = e;
   newbuff->size = gfld->ngrdpts;
-  for (i=0;i<16;i++) *(newbuff->abbrv+i)=*(pvr->abbrv+i);
+  newbuff->abbrv = pvr->abbrv;
   /* size = structure + data + undef mask */
   newbuffsize = sizeof(struct g2buff) + newbuff->size*(sizeof(gafloat) + sizeof(char));
 
@@ -3302,7 +3296,7 @@ gaint size;
 	  (buff->z == z) &&
 	  (buff->t == t) &&
 	  (buff->e == e) &&
-	  (cmpwrd(buff->abbrv,pvr->abbrv)) &&
+	  (!strcmp(buff->abbrv,pvr->abbrv)) &&
 	  (buff->size == size)) {
 	/* found grid in the cache */
 	return(buff);
@@ -3681,7 +3675,7 @@ gaint i,d,k,n,vid,left=ndims,theirs[MAXLISTED];
   for (i=0; i<pfi->vnum && left>0; i++, pv++) {
     units = pv->ngiven ? pv->given : pv->units;
     n = galisted(units);
-    if (nc_inq_varid(pfi->ncid, pv->longnm[0]!='\0' ? pv->longnm : pv->abbrv, &vid)!=NC_NOERR ||
+    if (nc_inq_varid(pfi->ncid, ganameinfile(pv), &vid)!=NC_NOERR ||
         nc_inq_varndims(pfi->ncid,vid,&k)!=NC_NOERR || k!=n ||
         nc_inq_vardimid(pfi->ncid,vid,theirs)!=NC_NOERR) continue;
     for (k=0; k<n; k++) for (d=0; d<ndims; d++)
@@ -3717,21 +3711,11 @@ gaint gancsetup (void) {
     error=0;
     first = pvr->opened==0;
     pvr->opened = pfi->opens;
-    if (pvr->longnm[0] != '\0') {
-      rc = nc_inq_varid(pfi->ncid, pvr->longnm, &vid);
-    }
-    else {
-      rc = nc_inq_varid(pfi->ncid, pvr->abbrv, &vid);
-    }
+    rc = nc_inq_varid(pfi->ncid, ganameinfile(pvr), &vid);
     if (rc != NC_NOERR) error=1;
     if (error) {
       pvr->ncvid = -888;  /* set flag so we won't try this variable ever again */
-      if (pvr->longnm[0] != '\0') {
-	snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",pvr->longnm);
-     }
-      else {
-	snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",pvr->abbrv);
-      }
+      snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",ganameinfile(pvr));
       gaprnt (0,pout);
       ncopts = oldncopts ;
       return (1);
@@ -3744,7 +3728,7 @@ gaint gancsetup (void) {
     if (rc==NC_NOERR && ndims<d) gancaxes(ndims,ids,axis);
     if (rc!=NC_NOERR || !gafitdims(ndims,len,ndims<d ? axis : NULL)) {
       snprintf(pout,1255,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
-	       pvr->longnm[0]!='\0' ? pvr->longnm : pvr->abbrv,ndims,pvr->nvardims);
+	       ganameinfile(pvr),ndims,pvr->nvardims);
       gaprnt (0,pout);
       pvr->ncvid = -888;
       ncopts = oldncopts ;
@@ -4498,6 +4482,7 @@ gaint rc,i,yy,zz;
 int32  start[16],count[16];
 int32  sd_id, v_id, sds_id;
 int32  data_dtype, n_atts, rank, dim_sizes[H4_MAX_VAR_DIMS];
+char   sdsname[H4_MAX_NC_NAME+1];
 gadouble  val,ulow,uhi;
 int8    *bval=NULL;
 uint8   *ubval=NULL;
@@ -4515,20 +4500,10 @@ size_t sz;
   if (pvr->sdvid == -999) {
 
     /* Get the variable index number from the variable name */
-    if (pvr->longnm[0] != '\0') {
-      v_id = SDnametoindex(sd_id, pvr->longnm);
-    }
-    else {
-      v_id = SDnametoindex(sd_id, pvr->abbrv);
-    }
+    v_id = SDnametoindex(sd_id, (char *)ganameinfile(pvr));
     if (v_id==FAIL) {
       pvr->sdvid = -888;
-      if (pvr->longnm[0] != '\0') {
-	snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",pvr->longnm);
-      }
-      else {
-	snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",pvr->abbrv);
-      }
+      snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",ganameinfile(pvr));
       gaprnt(0,pout);
       return (1);
     }
@@ -4541,12 +4516,7 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	if (pvr->longnm[0] != '\0') {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-	}
-	else {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-	}
+	snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	gaprnt(0,pout);
 	return (1);
       }
@@ -4587,12 +4557,7 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	if (pvr->longnm[0] != '\0') {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-	}
-	else {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-	}
+	snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	gaprnt(0,pout);
 	return (1);
       }
@@ -4620,12 +4585,7 @@ size_t sz;
   sds_id = SDselect(sd_id,v_id);
 
   if (sds_id==FAIL) {
-    if (pvr->longnm[0] != '\0') {
-      snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-    }
-    else {
-      snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-    }
+    snprintf(pout,1255,"Error: SDselect failed for %s \n",ganameinfile(pvr));
     gaprnt(0,pout);
     return (1);
   }
@@ -4670,12 +4630,7 @@ size_t sz;
   }
 
   /* Get the data type */
-  if (pvr->longnm[0] != '\0') {
-    rc = SDgetinfo(sds_id, pvr->longnm, &rank, dim_sizes, &data_dtype, &n_atts);
-  }
-  else {
-    rc = SDgetinfo(sds_id, pvr->abbrv,  &rank, dim_sizes, &data_dtype, &n_atts);
-  }
+  rc = SDgetinfo(sds_id, sdsname, &rank, dim_sizes, &data_dtype, &n_atts);
 
   /* Data types that are handled are 8-bit ints (int8 and uint8), shorts (int16), 
      ints (int32) and float. shorts and ints are converted to float. 
@@ -4873,7 +4828,7 @@ gaint h5setup(void) {
 #if USEHDF5 == 1
   hid_t vid=0, dsid, plid;
   gadouble val,preemption;
-  char *vname;
+  const char *vname;
   gaint rank,first; 
   size_t size,nslots,cache,chunk[H5S_MAX_RANK];
 
@@ -4885,10 +4840,7 @@ gaint h5setup(void) {
   if (pvr->dataspace > 0) dsid = pvr->dataspace;
 
   /* get the variable name */
-  if (pvr->longnm[0] != '\0')
-    vname = pvr->longnm;
-  else
-    vname = pvr->abbrv;
+  vname = ganameinfile(pvr);
 
   /* Retrieve the HDF5 undef attribute value */
   if (pfi->undefattrflg) {
@@ -4951,7 +4903,7 @@ gaint h5setup(void) {
 */
 
 #if USEHDF5==1
-static gaint h5opencache (gah5id, char *, hid_t *, hid_t *, long);
+static gaint h5opencache (gah5id, const char *, hid_t *, hid_t *, long);
 
 /* The chunks of a variable: returns their rank, or 0 if it has none */
 
@@ -4970,7 +4922,7 @@ static gaint h5chunks (hid_t vid, size_t *chunk, size_t *width) {
   return (*width>0 ? rank : 0);
 }
 
-gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
+gaint h5openvar (gah5id h5id, const char *vname, hid_t *dataspace, hid_t *h5varflg) {
   size_t chunk[H5S_MAX_RANK],shape[H5S_MAX_RANK],width,want;
   hsize_t dims[H5S_MAX_RANK];
   long cache=cachesf*pfi->cachesize;
@@ -4997,7 +4949,7 @@ gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
 
 /* cache: bytes of chunk cache, or 0 for the library default */
 
-static gaint h5opencache (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg, long cache) {
+static gaint h5opencache (gah5id h5id, const char *vname, hid_t *dataspace, hid_t *h5varflg, long cache) {
   hid_t fid,vid,plid,dsid;
   size_t nslots;
   gadouble pp;
@@ -5362,7 +5314,7 @@ return (0);
 
 /* Retrieves a numeric HDF5 Attribute. */
 
-gaint h5attr(gah5id varid, char *vname, char *aname, gadouble *value) {
+gaint h5attr(gah5id varid, const char *vname, char *aname, gadouble *value) {
 #if USEHDF5 == 1
   hid_t vid=(hid_t)varid,aid=-1,atype=-1,aspace=-1;
   H5T_class_t aclass;
@@ -5564,7 +5516,7 @@ size_t sz;
 /* Print a NetCDF attribute that holds numbers, with the name of their type.
    Every whole number but the largest type fits in a long long.  Returns 0 for
    a type that is not a number. */
-static gaint ncpnumbers(gaint ncid, gaint varid, char *abbrv, char *name, nc_type type, size_t n) {
+static gaint ncpnumbers(gaint ncid, gaint varid, const char *abbrv, char *name, nc_type type, size_t n) {
 static const struct { nc_type type; const char *label; } kinds[] = {
   {NC_BYTE,"Byte"},     {NC_UBYTE,"Byte"},   {NC_SHORT,"Int16"},   {NC_USHORT,"UInt16"},
   {NC_INT,"Int32"},     {NC_UINT,"UInt32"},  {NC_INT64,"Int64"},   {NC_UINT64,"UInt64"},
@@ -5608,7 +5560,7 @@ size_t i;
 #endif
 
 /* Subroutine to print out NetCDF attributes */
-gaint ncpattrs(gaint ncid, char *varnam, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+gaint ncpattrs(gaint ncid, const char *varnam, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USENETCDF == 1
 char  *cattr_val;
 char **strattr_val;
@@ -5681,7 +5633,7 @@ size_t i,asize;
 
 
 /* Subroutine to print out HDF attributes */
-gaint hdfpattrs(gaint sdid, char *varname, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+gaint hdfpattrs(gaint sdid, const char *varname, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USEHDF == 1
 gaint     attr_index, rc, i;
 char    attr_name[H4_MAX_NC_NAME];
@@ -5935,7 +5887,7 @@ size_t sz;
 }
 
 /* Subroutine to print out HDF5 (variable) attributes */
-gaint h5pattrs(gah5id fid, char *vname, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+gaint h5pattrs(gah5id fid, const char *vname, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USEHDF5 == 1
 H5O_info_t oinfo;
 H5T_class_t aclass=-1;
@@ -6212,24 +6164,24 @@ gadouble *dval=NULL;
 }
 
 /* routine to print out a string attribute that may have carriage returns in it */
-void prntwrap(char *vname, char *aname, char *str ) {
-  char *pos, *line;
-  pos = line = str;        
-  while (*pos != '\0') { 
-    if (*pos == '\n') {
-      *pos = '\0';         /* swap null for carriage return */
+void prntwrap(const char *vname, const char *aname, const char *str ) {
+  const char *end;
+  char *line;
+
+  while ((end=strchr(str,'\n'))!=NULL) {
+    line = (char *)galloc(end-str+1,"attline");
+    if (line!=NULL) {
+      memcpy (line,str,end-str);
+      line[end-str] = '\0';
       gaprnt(2,line);
-      /* add varname, attr_type, and attr_name after carriage return */
-      snprintf(pout,1255," \n%s String %s ",vname,aname); 
-      gaprnt(2,pout);
-      *pos = '\n';         /* put the carriage return back in */
-      line = pos+1;
+      gree (line,"attline");
     }
-    pos++;
+    /* add varname, attr_type, and attr_name after carriage return */
+    snprintf(pout,1255," \n%s String %s ",vname,aname); 
+    gaprnt(2,pout);
+    str = end+1;
   }
-  if (line < pos) {    /* Print string that has no carriage returns in it */
-    gaprnt(2,line); 
-  }
+  gaprnt(2,str);
   gaprnt(2,"\n");
 }
 

@@ -1125,13 +1125,13 @@ const struct gahelp *h;
 
 /* ---- what failed while a command ran ---- */
 
-static char failfn[32];                  /* the first function that failed */
-static char badname[32];                 /* a name that is neither variable nor function */
+static const char *failfn="";            /* the first function that failed */
+static const char *badname="";           /* a name that is neither variable nor function */
 static gaint failed;                     /* the command failed, though it says it did not */
 
 void gahelpclear (void) {
-  failfn[0] = '\0';
-  badname[0] = '\0';
+  failfn = "";
+  badname = "";
   failed = 0;
 }
 
@@ -1140,12 +1140,10 @@ void gahelpclear (void) {
    query and draw do with an unknown option. */
 
 void gahelpnote (gaint what, const char *name) {
-char *to = what==1 ? badname : failfn;
-size_t i;
-  if (what==3) { failed = 1; return; }
-  if (*to || name==NULL) return;
-  for (i=0; name[i] && i<sizeof(failfn)-1; i++) to[i] = tolower((unsigned char)name[i]);
-  to[i] = '\0';
+  if (what==3) failed = 1;
+  if (name==NULL) return;
+  if (what==1 && !*badname) badname = gakeep(name,strlen(name));
+  if (what==2 && !*failfn) failfn = gakeep(name,strlen(name));
 }
 
 /* ---- the hints ---- */
@@ -1165,7 +1163,9 @@ char line[512];
 
 static gaint edits (const char *a, const char *b) {
 gaint la,lb,i,j,c,d[33][33];
+  while (*a && *a==*b) { a++; b++; }             /* only where they differ */
   la = strlen(a); lb = strlen(b);
+  while (la>0 && lb>0 && a[la-1]==b[lb-1]) { la--; lb--; }
   if (la>32 || lb>32) return (3);
   if (la-lb>2 || lb-la>2) return (3);
   for (i=0; i<=la; i++) d[i][0] = i;
@@ -1186,7 +1186,7 @@ gaint la,lb,i,j,c,d[33][33];
    files' variables and the defined ones too. They follow "Did you mean:";
    when the closest is in t, its usage follows that. Gives how many. */
 
-struct near { char name[40]; gaint d; const struct gahelp *h; };
+struct near { const char *name; gaint d; const struct gahelp *h; };
 
 static void consider (struct near *best, gaint *n, const char *name, const struct gahelp *h,
                       const char *word) {
@@ -1197,7 +1197,7 @@ gaint d,i,j;
   for (i=0; i<*n && best[i].d<=d; i++) ;
   if (i>=3) return;
   for (j=(*n<3 ? *n : 2); j>i; j--) best[j] = best[j-1];
-  snprintf(best[i].name,sizeof(best[i].name),"%s",name);
+  best[i].name = gakeep(name,strlen(name));
   best[i].d = d;
   best[i].h = h;
   if (*n<3) (*n)++;
@@ -1207,7 +1207,6 @@ static gaint suggest (const char *word, const struct gahelp *t, gaint vars, stru
 struct near best[3];
 struct gafile *pfi;
 struct gadefn *pdf;
-char line[256];
 gaint n=0,i,v;
 
   for (; t && t->name; t++) consider(best,&n,t->name,t,word);
@@ -1217,13 +1216,12 @@ gaint n=0,i,v;
     for (pdf=pcm->pdf1; pdf; pdf=pdf->pforw) consider(best,&n,pdf->abbrv,NULL,word);
   }
   if (n==0) return (0);
-  snprintf(line,sizeof(line),"  Did you mean:");
+  gaprnt(0,"  Did you mean:");
   for (i=0; i<n; i++) {
-    strncat(line,i ? ", " : " ",sizeof(line)-strlen(line)-1);
-    strncat(line,best[i].name,sizeof(line)-strlen(line)-1);
+    gaprnt(0,i ? ", " : " ");
+    gaprnt(0,best[i].name);
   }
-  strncat(line,"?\n",sizeof(line)-strlen(line)-1);
-  gaprnt(0,line);
+  gaprnt(0,"?\n");
   if (best[0].h) say(best[0].h);
   return (n);
 }

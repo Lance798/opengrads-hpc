@@ -860,7 +860,7 @@ void CodeTable5p0 (gaint i) {
   else if (i==51) printf ("(Spectral Data - Simple Packing)");
 }
 
-void gaprnt (gaint i, char *ch) {
+void gaprnt (gaint i, const char *ch) {
   printf ("%s",ch);
 }
 char *gxgsym(char *ch) {

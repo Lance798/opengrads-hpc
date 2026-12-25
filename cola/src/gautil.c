@@ -86,7 +86,7 @@ gaint gadimsize (struct gafile *first, struct gafile *dfile,
   return 0;
 }
 
-char *gatxtl(char *str, gaint color);
+const char *gatxtl(const char *str, gaint color);
 char *gatxtlp(char *str);
 
 /* Set while GrADS waits for a command line, so that Ctrl-C starts a fresh
@@ -624,7 +624,7 @@ char id[3];
    blank-delimited words in the two strings match.  CR and NULL also
    serve as delimiters.                                               */
 
-gaint cmpwrd (char *ch1, char *ch2) {
+gaint cmpwrd (const char *ch1, const char *ch2) {
 
   while (*ch1==' '||*ch1=='\t') ch1++;  /* Advance past leading blanks.     */
   while (*ch2==' '||*ch2=='\t') ch2++;
@@ -732,14 +732,9 @@ gadouble gr;
 }
 
 /* Convert from ensemble number to ensemble name */
-char *e2ens (struct gafile *pfi, gadouble e) {
-
-  char *name;
-  if ((gaint)(e-0.99) < pfi->dnum[4]) {
-    name = pfi->ens1[(gaint)(e-0.99)].name;
-    return name;
-  }
-  else return NULL;
+const char *e2ens (struct gafile *pfi, gadouble e) {
+  if ((gaint)(e-0.99) < pfi->dnum[4]) return (pfi->ens1[(gaint)(e-0.99)].name);
+  return (NULL);
 }
 
 
@@ -898,13 +893,13 @@ char op;
 char *dimprs (char *ch, struct gastat *pst, struct gafile *pfi,
               gaint *dim, gadouble *d, gaint type, gaint *wflag) {
 struct dt dtim;
-struct gaens *ens;
 gadouble (*conv) (gadouble *, gadouble);
 gadouble *cvals,v;
 /* gadouble g1,g2; */
-gaint i,op,len,enum1;
+gaint i,op,enum1;
 char *pos;
-char name[15],ename[20];
+char name[15];
+const char *ename=NULL;
   
   /* parse the dimension name */
   i = 0;
@@ -952,14 +947,8 @@ char name[15],ename[20];
   /* dimension is ENS */
   else if (cmpwrd("ens",name)) {
     /* parse the ensemble name */
-    pos = ch;
-    len=0;
-    while (len<16 && *pos!=')' ) {
-      ename[len] = *pos;
-      len++; 
-      pos++;
-    }
-    ename[len] = '\0';
+    for (pos=ch; *pos!=')' && *pos!=',' && *pos!='\0' && *pos!='\n'; pos++);
+    ename = gakeep(ch,pos-ch);
   }
   /* all other dimensions */
   else {
@@ -1071,14 +1060,7 @@ char name[15],ename[20];
     }
 
     if (*dim == 4) {
-      /* loop over ensembles, looking for matching name */
-      ens = pfi->ens1;
-      i=0;
-      enum1=-1;
-      while (i<pfi->dnum[*dim]) {
-	if (strcmp(ename,ens->name) == 0) enum1=i;  /* grid coordinate of matching name */
-	i++; ens++;
-      }
+      enum1 = gaensnamed(pfi,ename);
       if (enum1<0) {
 	gaprnt (0,"Syntax Error:  Invalid dimension expression\n");
 	snprintf(pout,1255,"  Ensemble name \"%s\" not found\n",ename);
@@ -1167,16 +1149,177 @@ char *ch;
 /* Copies a word of a specified length, or when \0 or \n or \r or ' ' is
    encountered.  The word is terminated with '\0'. ch2 is src, ch1 is dest */
 
-void getwrd (char *ch1, char *ch2, gaint len) {
-char *ch;
+void getwrd (char *ch1, const char *ch2, gaint len) {
 
-  ch = ch1;
   while (len>0 && *ch2!='\n' && *ch2!='\0' && *ch2!='\r' && *ch2!=' ' ) {
     *ch1 = *ch2;
     len--;
     ch1++;  ch2++;
   }
   *ch1 = '\0';
+}
+
+/* Names of variables, of what is defined, and of ensemble members have any
+   length.  They are kept once for all by gakeep, so that nobody has to give one
+   back, and what holds a name can be copied and thrown away as it is.  */
+
+/* Can this letter be in the name of a variable?  Those of other scripts have
+   bytes from 0x80 on (UTF-8). */
+
+gaint ganamechar (char ch) {
+  return (ganameletter(ch) || (ch>='0' && ch<='9') || ch=='_');
+}
+
+/* Can it be the first letter of what is defined? */
+
+gaint ganameletter (char ch) {
+  return ((ch>='a' && ch<='z') || (unsigned char)ch>=0x80);
+}
+
+/* Between vars and endvars, does a line begin with the name of a variable?
+   Those that begin with another sign than a letter or a digit are comments. */
+
+gaint gavarline (const char *rec) {
+  return (isalnum((unsigned char)*rec) || (unsigned char)*rec>=0x80);
+}
+
+/* What follows the name that begins here */
+
+char *ganamend (const char *ch) {
+  while (ganamechar(*ch)) ch++;
+  return ((char *)ch);
+}
+
+/* One copy of a text, that stays for good.  The same text gives the same copy. */
+
+const char *gakeep (const char *text, size_t len) {
+static struct gakept {
+  struct gakept *next;
+  size_t len;
+  char text[1];
+} *kept[1024];
+struct gakept **slot, *one;
+unsigned long hash=5381;
+size_t i;
+
+  for (i=0; i<len; i++) hash = hash*33 + (unsigned char)text[i];
+  slot = &kept[hash%1024];
+  for (one=*slot; one; one=one->next) {
+    if (one->len==len && !memcmp(one->text,text,len)) return (one->text);
+  }
+  one = (struct gakept *)malloc(sizeof(struct gakept)+len);
+  if (one==NULL) {
+    gaprnt (0,"Memory Allocation Error:  name \n");
+    return ("");
+  }
+  one->len = len;
+  memcpy (one->text,text,len);
+  one->text[len] = '\0';
+  one->next = *slot;
+  *slot = one;
+  return (one->text);
+}
+
+/* The same for the word that begins here */
+
+const char *gakeepword (const char *ch) {
+size_t len=0;
+  while (ch[len]!=' ' && ch[len]!='\t' && ch[len]!='\0' && ch[len]!='\n' && ch[len]!='\r') len++;
+  return (gakeep(ch,len));
+}
+
+/* Give a variable its name: in small letters, and with an underscore for what
+   can't be in a name, so that it can be asked for.  Up to version 1.0.18 only
+   the first 15 letters were kept; what was written for that still finds it. */
+
+void gavarname (struct gavar *pvar, const char *name, size_t len) {
+char *low;
+size_t i;
+
+  pvar->abbrv = "";
+  pvar->was = NULL;
+  low = (char *)galloc(len+1,"varname");
+  if (low==NULL) {
+    gaprnt (0,"Memory Allocation Error:  name of a variable \n");
+    return;
+  }
+  memcpy (low,name,len);
+  low[len] = '\0';
+  lowcas (low);
+  pvar->was = gakeep(low,len<15 ? len : 15);
+  for (i=0; i<len; i++) if (!ganamechar(low[i])) low[i] = '_';
+  pvar->abbrv = gakeep(low,len);
+  if (pvar->was==pvar->abbrv) pvar->was = NULL;
+  gree (low,"varname");
+}
+
+/* The variable of a file that has this name, or had it before.  NULL if there
+   is none. */
+
+struct gavar *gavarnamed (struct gafile *pfi, const char *name) {
+struct gavar *pvar;
+gaint i;
+
+  for (i=0,pvar=pfi->pvar1; i<pfi->vnum; i++,pvar++) {
+    if (!strcmp(name,pvar->abbrv)) return (pvar);
+  }
+  for (i=0,pvar=pfi->pvar1; i<pfi->vnum; i++,pvar++) {
+    if (pvar->was && cmpwrd(name,pvar->was)) return (pvar);
+  }
+  return (NULL);
+}
+
+/* The name of a variable in its netcdf or hdf file */
+
+const char *ganameinfile (struct gavar *pvar) {
+  return (pvar->longnm[0]!='\0' ? pvar->longnm : pvar->abbrv);
+}
+
+/* What is defined under the name that begins here, or NULL */
+
+struct gadefn *gadefnamed (struct gadefn *pdf, const char *name) {
+  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  return (pdf);
+}
+
+/* Does the name of a variable begin here, in an expression?  It does with a
+   letter.  With a digit or an underscore it does if the file has a variable of
+   that name, such as 2m_temperature. */
+
+gaint ganamestart (const char *ch, struct gastat *pst) {
+struct gafile *pfi;
+const char *end, *num;
+gaint i, fnum;
+
+  if (ganameletter(*ch)) return (1);
+  if (!ganamechar(*ch)) return (0);
+  end = ganamend(ch);
+  for (num=ch; *num>='0' && *num<='9'; num++);
+  if (num==end) return (0);                      /* nothing but digits */
+  pfi = pst->pfid;
+  if (*end=='.' && *(end+1)>='0' && *(end+1)<='9') {
+    fnum = 0;
+    for (num=end+1; *num>='0' && *num<='9'; num++) if (fnum<100000) fnum = fnum*10+(*num-'0');
+    pfi = pst->pfi1;
+    for (i=1; i<fnum && pfi!=NULL; i++) pfi = pfi->pforw;
+  }
+  for (i=0; pfi!=NULL && i<pfi->vnum; i++) {
+    if (strlen((pfi->pvar1+i)->abbrv)==(size_t)(end-ch) &&
+        !memcmp((pfi->pvar1+i)->abbrv,ch,end-ch)) return (1);
+  }
+  return (0);
+}
+
+/* Take the name that begins at *pos, which is then behind it */
+
+const char *ganamehere (char **pos) {
+char *end;
+const char *name;
+
+  end = ganamend(*pos);
+  name = gakeep(*pos,end-*pos);
+  *pos = end;
+  return (name);
 }
 
 /* Read a line, however long it is, into *buf, which grows as needed. Returns
@@ -2562,62 +2705,61 @@ size_t sz;
     or just the abbrv with no long name */
 
 gaint getvnm (struct gavar *pvar, char *mrec) {
-gaint ib,i,j,k,len,flag;
+char *ch, *end, *name;
+size_t i, len;
 
-  ib = 0;
-  while (*(mrec+ib)==' ') ib++;
-
-  if (*(mrec+ib)=='\0' || *(mrec+ib)=='\n') return(1);
+  for (ch=mrec; *ch==' '; ch++);
+  if (*ch=='\0' || *ch=='\n') return (1);
 
   /* Scan for the '=>' string */
-  len = 0;
-  i = ib;
-  flag = 0;
-
-  while (1) {
-    if (*(mrec+i)==' ' || *(mrec+i)=='\0' || *(mrec+i)=='\n') break;
-    if (*(mrec+i)=='=' && *(mrec+i+1)=='>') {
-      flag = 1;
-      break;
-    }
-    len++ ; i++; 
+  for (end=ch; *end!=' ' && *end!='\0' && *end!='\n'; end++) {
+    if (*end=='=' && *(end+1)=='>') break;
   }
 
-  if (flag) {
-    if (len>(gaint)sizeof(pvar->longnm)-1) return (1);
-    for (j=ib; j<i; j++) {
-      k = j-ib;
-      pvar->longnm[k] = *(mrec+j); 
-      /* substitute ~ for spaces in longname */
-      if (pvar->longnm[k]=='~') pvar->longnm[k]=' '; 
-    }
-    pvar->longnm[len] = '\0';
-    i+=2;
-  } else {
-    i = 0;
-    pvar->longnm[0] = '\0';
-  } 
+  pvar->longnm = "";
+  if (*end=='=') {
+    len = end-ch;
+    name = (char *)galloc(len+1,"longname");
+    if (name==NULL) return (1);
+    /* substitute ~ for spaces in longname */
+    for (i=0; i<len; i++) name[i] = (ch[i]=='~') ? ' ' : ch[i];
+    pvar->longnm = gakeep(name,len);
+    gree (name,"longname");
+    ch = end+2;
+  }
 
-  if (*(mrec+i)=='\n' || *(mrec+i)=='\0') return (1);
+  for (end=ch; *end!=' ' && *end!='\0' && *end!='\n' && *end!='\r'; end++);
+  gavarname (pvar,ch,end-ch);
 
-  getwrd (pvar->abbrv, mrec+i, 15);
-  lowcas(pvar->abbrv);
-
-  /* Check if 1st character is lower-case alphabetic */
-  if (islower(*(pvar->abbrv))) return(0);
-  else return (1);
+  /* A name is not only a number, which would be the levels without a name */
+  for (ch=(char *)pvar->abbrv; *ch>='0' && *ch<='9'; ch++);
+  return (*ch=='\0');
 }
 
 
 /*  Parse ensemble names in EDEF record */
 gaint getenm (struct gaens *ens, char *mrec) {
-gaint i;
-
-  i = 0;
-  if (*(mrec+i)=='\n' || *(mrec+i)=='\0') return (1);
-  getwrd (ens->name, mrec+i, 15);
+  if (*mrec=='\n' || *mrec=='\0') return (1);
+  ens->name = gakeepword(mrec);
   return(0);
+}
 
+/* The member of an ensemble that has this name, counted from zero, or -1.
+   Expressions are in small letters.  Names were cut after 15 letters up to
+   version 1.0.18. */
+
+gaint gaensnamed (struct gafile *pfi, const char *name) {
+gaint i, way;
+
+  for (way=0; way<3; way++) {
+    if (way==2 && strlen(name)!=15) break;
+    for (i=pfi->dnum[4]-1; i>=0; i--) {
+      if (way==0 && !strcmp(name,(pfi->ens1+i)->name)) return (i);
+      if (way==1 && !strcasecmp(name,(pfi->ens1+i)->name)) return (i);
+      if (way==2 && !strncasecmp(name,(pfi->ens1+i)->name,15)) return (i);
+    }
+  }
+  return (-1);
 }
 
 /* Test if two doubles are equal; returns 1 if args are not equal */

@@ -246,9 +246,11 @@ class Plots(unittest.TestCase):
             (ROOT/(name+'.ctl')).write_text(text)
             said = grads('open %s.ctl\nset z 1 100\nset gxout print\nset prnopts %%.3f 100 1\nd lev' % name)
             self.assertIn('\n'+' '.join(levels)+' \n', said, name+said[:1500])
-        # the name in the file, before =>, has room for 256 characters
-        (ROOT/'name.ctl').write_text(head+'zdef 1 linear 1 1\n'+(tail % 'q').replace('q 100', 'n'*600+'=>q 0'))
-        self.assertIn('Invalid variable record', grads('open name.ctl'))
+        # so have the name in the file, before =>, the one in GrADS, and the description
+        (ROOT/'name.ctl').write_text(head+'zdef 1 linear 1 1\n'+(tail % words).replace('q 100', 'n'*600+'=>'+'q'*700+' 0'))
+        said = grads('open name.ctl\nq ctlinfo\nset gxout stat\nd %s+1\nd %s' % ('q'*700, 'q'*699))
+        self.assertIn('\n'+'n'*600+'=>'+'q'*700+'  0  99  '+words.rstrip()+'\n', said)
+        self.assertEqual(said.count('Valid count = 1\n'), 1, said)
 
     def test_formats(self):
         """A format for a number may be %d, may have text and a percent sign, and is refused when it is not one."""

@@ -126,7 +126,7 @@ gaint size,level=-1,done=0;
         pos++;
       }
 
-      else if (*pos>='0' && *pos<='9') {  /* Handle numeric value   */
+      else if (*pos>='0' && *pos<='9' && !ganamestart(pos,pst)) {  /* Handle numeric value   */
         if ((ptr=getdbl(pos,&val))==NULL) {
           cont=0; err=1;
           i = 1 + pos - expr;
@@ -146,7 +146,7 @@ gaint size,level=-1,done=0;
         }
       }
 
-      else if (*pos>='a' && *pos<='z') {  /* Handle variable        */
+      else if (ganamestart(pos,pst)) {    /* Handle variable        */
         if ((ptr=varprs(pos, pst))==NULL) {
           cont=0; err=1;
         } else {
@@ -884,7 +884,8 @@ struct gagrid *pgr;
 char *varprs (char *ch, struct gastat *pst) {
 struct gagrid *pgr,*pgr2=NULL;
 struct gafile *pfi;
-struct gavar  *pvar, *pvar2, vfake;
+struct gavar  *pvar, *pvar2;
+static struct gavar vfake[3];              /* lon, lat, and lev */
 gadouble (*conv) (gadouble *, gadouble);
 gadouble dmin[5],dmax[5],d1,d2;
 gadouble *cvals,*r,*r2;
@@ -892,19 +893,15 @@ gafloat wrot;
 gaint i,fnum,ii,jj,rc,dotflg,dim,sbu;
 gaint id[5],toff=0;
 gaint size,j,dotest,defined;
-char *ru, *r2u, name[20], vnam[32], *pos;
+char *ru, *r2u, *pos;
+const char *name, *vnam;
 
-  /* Get the variable or function name.  It must start with a
-     letter, and consist of letters or numbers or underscore.  */
-  i=0;
-  while ( (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9' ) || (*ch == '_') ) {
-    name[i] = *ch;
-    vnam[i] = *ch;
-    ch++; i++;
-    if (i>16) break;
-  }
-  name[i] = '\0';
-  vnam[i] = '\0';  /* Save 'i' for next loop */
+  /* Get the variable or function name.  vnam is that together with the
+     file number, for messages.  */
+
+  pos = ch;
+  name = ganamehere(&ch);
+  vnam = name;
 
   /* Check for the data set number in the variable name.  If there,
      then this has to be a variable name.                            */
@@ -913,20 +910,13 @@ char *ru, *r2u, name[20], vnam[32], *pos;
   dotflg=0;
   if (*ch == '.') {
     dotflg=1;
-    ch++;
-    pos = intprs(ch,&fnum);
-    if (pos==NULL || fnum<1) {
+    ch = intprs(ch+1,&fnum);
+    if (ch==NULL || fnum<1) {
       snprintf(pout,1255,"Syntax error: Bad file number for variable %s \n",name);
       gaprnt (0,pout);
       return (NULL);
     }
-    vnam[i] = '.';
-    i++;
-    while (ch<pos) {
-      if (i<(gaint)sizeof(vnam)-1) vnam[i++] = *ch;
-      ch++;
-    }
-    vnam[i] = '\0';
+    vnam = gakeep(pos,ch-pos);
   }
 
   /* Check for a predefined data object. */
@@ -962,12 +952,13 @@ char *ru, *r2u, name[20], vnam[32], *pos;
     if ( cmpwrd(name,"lat") ||
          cmpwrd(name,"lon") ||
          cmpwrd(name,"lev") ) {
-      pvar = &vfake;
-      vfake.levels = -999;
-      vfake.vecpair = -999;
-      if (cmpwrd(name,"lon")) {vfake.offset = 0; snprintf(vfake.abbrv,5,"lon");}
-      if (cmpwrd(name,"lat")) {vfake.offset = 1; snprintf(vfake.abbrv,5,"lat");}
-      if (cmpwrd(name,"lev")) {vfake.offset = 2; snprintf(vfake.abbrv,5,"lev");}
+      i = cmpwrd(name,"lon") ? 0 : (cmpwrd(name,"lat") ? 1 : 2);
+      pvar = vfake+i;
+      pvar->levels = -999;
+      pvar->vecpair = -999;
+      pvar->offset = i;
+      pvar->abbrv = pvar->varnm = name;
+      pvar->longnm = "";
       if (pfi->type==2 || pfi->type==3) {
         snprintf(pout,1255,"Data Request Error:  Predefined variable %s\n", vnam);
         gaprnt (0,pout);
@@ -981,9 +972,8 @@ char *ru, *r2u, name[20], vnam[32], *pos;
       /* See if this is a variable name.  
 	 If not, give an error message (if a file number was specified) 
 	 or check for a function call via rtnprs.   */
-      pvar = pfi->pvar1;
-      for (i=0; (i<pfi->vnum)&&(!cmpwrd(name,pvar->abbrv)); i++) pvar++;
-      if (i>=pfi->vnum) {
+      pvar = gavarnamed(pfi,name);
+      if (pvar==NULL) {
         if (dotflg) {
           gaprnt (0,"Data Request Error:  Invalid variable name \n");
           snprintf(pout,1255,"  Variable '%s' not found in file %i\n",vnam,fnum);
@@ -1385,19 +1375,18 @@ struct dt dtim1,dtim2;
 
 /* Check for defined data object. If found, make copy and return descriptor. */
 
-struct gafile *getdfn (char *name, struct gastat *pst) {
+struct gafile *getdfn (const char *name, struct gastat *pst) {
 struct gadefn *pdf;
 
   /* See if the name is a defined grid */
-  pdf = pst->pdf1;
-  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  pdf = gadefnamed(pst->pdf1,name);
   if (pdf==NULL) return (NULL);
   return (pdf->pfi);
 }
 
 /* Handle a station data request variable.                      */
 
-char *stnvar (char *ch, char *vnam, struct gafile *pfi,
+char *stnvar (char *ch, const char *vnam, struct gafile *pfi,
               struct gavar *pvar, struct gastat *pst) {
 struct gastn *stn;
 gadouble dmin[5],dmax[5],d,radius;

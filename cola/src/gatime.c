@@ -44,7 +44,7 @@ extern char **environ;
 
 #define TIME_MAX_WORKERS 128
 #define TIME_TEXT 4096
-#define TIME_CONFIG 0x47544334 /* v4 adds command-local native file inputs */
+#define TIME_CONFIG 0x47544335 /* v5 has longer names than v4 */
 #define TIME_JOB 0x47544a31
 #define TIME_MAX_DEFINITIONS 32
 #define TIME_MAX_SOURCES 32
@@ -54,7 +54,7 @@ extern char **environ;
 struct time_definition {
   int size[5],offset[5],linear[5],axis[2][5],calendar;
   double undef;
-  char name[20];
+  char name[260];                    /* one that is longer stays in this process */
 };
 struct time_input {
   struct time_definition wire;
@@ -199,8 +199,8 @@ static int time_expression(char *expr, struct gastat *pst,struct time_inputs *in
     "aminlocx","aminlocy","amaxlocx","amaxlocy",NULL};
   static const char *words[]={"x","y","z","t","e","lon","lat","lev","ens","auto","global",
     "xp","xm","yp","ym","zp","zm",NULL};
-  char name[32],*p=expr,*end,*start; int n,i,field=0,id,slot,qualified;
-  size_t used=0,length;struct gavar *v;struct gafile *defined,*file;
+  const char *name; char *p=expr,*end,*start; int i,field=0,id,slot,qualified;
+  size_t used=0,length;struct gafile *defined,*file;
   struct time_inputs local;struct time_sources local_sources;
   if(!inputs)inputs=&local;
   if(!sources)sources=&local_sources;
@@ -210,15 +210,10 @@ static int time_expression(char *expr, struct gastat *pst,struct time_inputs *in
   for(file=pst->pfi1;file && file!=pst->pfid;file=file->pforw)sources->ids[0]++;
   while (*p) {
     start=p;qualified=0;slot=0;
-    if (isdigit((unsigned char)*p) || (*p=='.' && isdigit((unsigned char)p[1]))) {
+    if ((isdigit((unsigned char)*p) || (*p=='.' && isdigit((unsigned char)p[1]))) && !ganamestart(p,pst)) {
       (void)strtod(p,&end); if(end==p)return 0; p=end;
-    } else if (isalpha((unsigned char)*p)) {
-      n=0;
-      while(isalnum((unsigned char)*p) || *p=='_') {
-        if(n==(int)sizeof(name)-1)return 0;
-        name[n++]=*p++;
-      }
-      name[n]=0;file=pst->pfid;
+    } else if (ganamestart(p,pst)) {
+      name=ganamehere(&p);file=pst->pfid;
       if(*p=='.') {
         qualified=1;p++;id=0;
         if(!isdigit((unsigned char)*p))return 0;
@@ -248,9 +243,7 @@ static int time_expression(char *expr, struct gastat *pst,struct time_inputs *in
         if(defined) {
           if(!time_capture(inputs,name,defined))return 0;
         } else {
-          v=file->pvar1;
-          for(i=0;i<file->vnum && strcmp(name,v[i].abbrv);i++);
-          if(i<file->vnum)field=1;
+          if(gavarnamed(file,name))field=1;
           else if(qualified) {
             if(strcmp(name,"lon") && strcmp(name,"lat") && strcmp(name,"lev"))return 0;
           } else {
@@ -293,7 +286,7 @@ static int time_supported(char *expr, struct gastat *pst) {
   /* BP5 already batches an unmodified native field across steps. Keep that
      path; isolated evaluators are useful for complete expressions instead. */
   if(f && f->adios2flg) {
-    while(isalnum((unsigned char)*p) || *p=='_')p++;
+    p=ganamend(p);
     if(p>expr && !*p)return 0;
   }
   return !time_child && time_file(f) && strlen(expr)<TIME_TEXT &&
@@ -475,8 +468,7 @@ static int time_receiveinputs(int fd,struct time_config *c,struct gacmn *pcm) {
      c->definition_bytes>TIME_DEFINITION_BUDGET)return 1;
   for(i=0;i<c->definitions;i++) {
     if(time_read(fd,&w,sizeof(w)) || !memchr(w.name,0,sizeof(w.name)) ||
-       !isalpha((unsigned char)w.name[0]))return 1;
-    for(d=1;w.name[d];d++)if(!isalnum((unsigned char)w.name[d]) && w.name[d]!='_')return 1;
+       !w.name[0] || *ganamend(w.name))return 1;
     for(previous=pcm->pdf1;previous;previous=previous->pforw)
       if(!strcmp(previous->abbrv,w.name))return 1;
     count=time_definition_count(w.size);if(!count)return 1;
@@ -496,7 +488,7 @@ static int time_receiveinputs(int fd,struct time_config *c,struct gacmn *pcm) {
     f=getpfi();if(!f) { gree(node,"timedef");return 1; }
     for(d=0;d<5;d++)f->grvals[d]=f->abvals[d]=NULL;
     f->type=4;f->climo=0;f->cysiz=0;f->calendar=w.calendar;f->undef=w.undef;
-    node->pfi=f;snprintf(node->abbrv,sizeof(node->abbrv),"%s",w.name);
+    node->pfi=f;node->abbrv=gakeep(w.name,strlen(w.name));
     node->pforw=pcm->pdf1;pcm->pdf1=node;
     for(d=0;d<5;d++) {
       f->dnum[d]=w.size[d];f->dimoff[d]=w.offset[d];f->linear[d]=w.linear[d];

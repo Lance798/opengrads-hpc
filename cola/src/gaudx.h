@@ -71,7 +71,7 @@
 
 /* Public Function prototypes */
 int   gaudc (char *com ); /* Execute a UDC */
-void* gaudf (char *name); /* Return pointer to UDF handler */
+void* gaudf (const char *name); /* Return pointer to UDF handler */
 
 /* Level 1 API */
 

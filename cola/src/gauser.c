@@ -57,7 +57,7 @@
 #include "gaudx.h"
 #endif
 
-char *gatxtl(char *str, int level);
+const char *gatxtl(const char *str, int level);
 
 extern struct gamfcmn mfcmn;
 static char *cdims[7] = {"None","Lon","Lat","Lev","Time","Ens","Val"};
@@ -734,23 +734,15 @@ FILE *pdefid=NULL;
 
   /* Check for implied define */
   flag = 0;
-  if (*cmd>='a' && *cmd<='z') {
-    i = 0;
-    ch = cmd;
+  if (ganameletter(*cmd)) {
     /* Names start with a letter, then allow letters, digits, and underscores,
        matching the variable parser and explicit DEFINE. */
-    while ( (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9' ) || *ch=='_' ) {
-      i++;
-      if (i>16) break;
+    ch = ganamend(cmd);
+    while (*ch==' ') ch++;
+    if (*ch=='=') {
+      flag = 1;
       ch++;
-    }
-    if (i<17) {
       while (*ch==' ') ch++;
-      if (*ch=='=') {
-        flag = 1;
-        ch++;
-        while (*ch==' ') ch++;
-      }
     }
     if (flag) {
       performance=ga_perf_begin(com,performance_start);
@@ -2885,7 +2877,7 @@ retrn:
 gaint gaudef (char *cmd, struct gacmn *pcm) {
 struct gafile *pfi;
 struct gadefn *pdf, *opdf;
-char name[20];
+const char *name;
 gaint i;
 
   /* Get the define name */
@@ -2893,13 +2885,7 @@ gaint i;
     gaprnt (0,"UNDEFINE error:  name is missing \n");
     return(1);
   }
-  i=0;
-  while (*cmd!='\0' && *cmd!='\n') {
-    name[i] = *cmd;
-    cmd++; i++;
-    if (i>16) break;
-  }
-  name[i] = '\0';
+  name = gakeepword(cmd);
 
   pdf = pcm->pdf1;
   opdf = NULL;
@@ -2935,21 +2921,13 @@ gaint gaqdef (char *cmd, struct gacmn *pcm, gaint flag) {
 struct gafile *pfi;
 struct gadefn *pdf;
 gadouble grval,*gr;
-gaint i,gri,grj;
-char name[20];
-char *ch;
+gaint gri,grj;
+const char *name;
 char *gru;
 
   /* Get the defined variable name */
   if ((cmd=nxtwrd(cmd)) == NULL) goto err;
-  i=0;
-  ch = cmd;
-  while (*ch!='\0' && *ch!='\n') {
-    name[i] = *ch;
-    ch++; i++;
-    if (i>16) break;
-  }
-  name[i] = '\0';
+  name = gakeepword(cmd);
 
   /* Get i, j, and value */
   if ((cmd=nxtwrd(cmd)) == NULL) goto err;
@@ -2963,11 +2941,7 @@ char *gru;
   }
 
   /* Locate defined object in link list */
-  pdf = pcm->pdf1;
-  while (pdf!=NULL) {
-    if (cmpwrd(name,pdf->abbrv)) break;
-    pdf = pdf->pforw;
-  }
+  pdf = gadefnamed(pcm->pdf1,name);
   if (pdf==NULL) {
     gaprnt (1,"Warning:  defined name not found\n");
     return (0);
@@ -3040,7 +3014,6 @@ struct gafile *pfi;
 struct dt dtim,otim;
 gadouble t1,t2,d1;
 gaint i,flg;
-char name[20];
 
   /* Get the name of the defined grid (2nd arg) */
   if ((cmd=nxtwrd(cmd)) == NULL) {
@@ -3048,19 +3021,12 @@ char name[20];
     return (1);
   }
 
-  i=0;
-  while (*(cmd+i)!=' ' && *(cmd+i)!='\n' && *(cmd+i)!='\0' && i<17) {
-    name[i] = *(cmd+i);
-    i++;
-  }
-  name[i] = '\0';
-
   /* See if the name is a defined grid */
-  pdf = pcm->pdf1;
-  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  pdf = gadefnamed(pcm->pdf1,cmd);
   if (pdf==NULL) {
-    snprintf(pout,1255,"MODIFY Error: Defined grid %s not found\n",name);
-    gaprnt (0,pout);
+    gaprnt (0,"MODIFY Error: Defined grid ");
+    gaprnt (0,gakeepword(cmd));
+    gaprnt (0," not found\n");
     return (1);
   }
 
@@ -3153,7 +3119,7 @@ gaint itmin,itmax,it,izmin,izmax,iz,iemin,iemax,ie;
 gaint i,rc,gsiz,vdz,vdt,vde,ndone;
 size_t sz,siz;
 char *resu,*gru;
-char name[20];
+const char *name;
 
   pdf = NULL;
   pst = NULL;
@@ -3179,20 +3145,14 @@ char name[20];
     }
   }
   garemb (cmd);
-  if (*cmd<'a' || *cmd>'z') {
+  if (!ganameletter(*cmd)) {
     gaprnt (0,"DEFINE error: The variable name must start with a letter\n");
     goto retrn;
   }
-  i=0;
-  while ( (*cmd>='a' && *cmd<='z') || (*cmd>='0' && *cmd<='9' ) || *cmd=='_' ) {
-    name[i] = *cmd;
-    cmd++; i++;
-    if (i>16) break;
-  }
-  name[i] = '\0';
+  name = ganamehere(&cmd);
   if (*cmd!='=') {
     gaprnt (0,"DEFINE error: Failed to find '=' after parsing the defined variable name \n");
-    gaprnt (0,"              The name may be too long or contain characters other than letters, digits, or '_'\n");
+    gaprnt (0,"              The name may contain characters other than letters, digits, or '_'\n");
     goto retrn;
   }
   cmd++;
@@ -3631,7 +3591,7 @@ time_define_done:
 
   *prev = pdf;          /* Chain it up */
   pdf->pforw = NULL;
-  getwrd(pdf->abbrv,name,19);
+  pdf->abbrv = name;
 
   gree(pst,"f97");
   if (pgr1) gree(pgr1,"f96"); 
@@ -3716,6 +3676,34 @@ gaint j;
   }
 }
 
+/* An axis of a file or of what is defined, as a descriptor has it.  There an
+   increment can't be negative, so that such an axis is written as levels. */
+
+static void gaprntaxis (struct gafile *pfi, gaint dim, const char *def, const char *more) {
+gadouble (*conv) (gadouble *, gadouble)=pfi->gr2ab[dim];
+gaint i,cnt;
+
+  snprintf(pout,1255,"%s %i",def,pfi->dnum[dim]);
+  gaprnt (2,pout);
+  if (pfi->linear[dim] && *(pfi->grvals[dim])>0.0) {
+    snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[dim],1.0+pfi->dimoff[dim]),*(pfi->grvals[dim]));
+    gaprnt (2,pout);
+    return;
+  }
+  gaprnt (2," levels");
+  cnt = 3;
+  for (i=1; i<=pfi->dnum[dim]; i++) {
+    snprintf(pout,1255," %g",conv(pfi->grvals[dim],(gadouble)(i+pfi->dimoff[dim])));
+    gaprnt (2,pout);
+    cnt++;
+    if (cnt>10 && i!=pfi->dnum[dim]) {
+      gaprnt (2,more);
+      cnt = 1;
+    }
+  }
+  gaprnt (2,"\n");
+}
+
 gaint gaqury (char *cmd, char *ccc, struct gacmn *pcm) {
 struct gafile *pfi;
 struct gavar *pvar;
@@ -3730,8 +3718,9 @@ gadouble (*conv) (gadouble *, gadouble);
 gadouble x, y, v, v1, v2, lon, lat, rinfo[10];
 gaint i, j, cnt, fnum, flag, etype, info[10], fn;
 gaint closethisfilelater=0, hdrflg, hdrflgd;
-char *arg, lab[20], lab2[20], *ch, *name, *name2;
-char *varnam;
+char *arg, lab[20], lab2[20], *ch;
+const char *name, *name2;
+const char *varnam;
 short *sptr=NULL;
 long *lptr=NULL;
 gafloat *fptr=NULL;
@@ -4086,8 +4075,7 @@ gadouble minvals[4], maxvals[4],dval;
     i=0;
     gaprnt(2,"ens String grads_name ");
     while (i<pfi->dnum[4]) {
-      snprintf(pout,1255,"%s",ens->name);
-      gaprnt(2,pout);
+      gaprnt(2,ens->name);
       if (i<pfi->dnum[4]-1) gaprnt(2,",");
       i++; ens++;
     }
@@ -4843,69 +4831,9 @@ gadouble minvals[4], maxvals[4],dval;
       gaprnt(2,pout);
     } 
     else {
-      snprintf(pout,1255,"xdef %i",pfi->dnum[0]);
-      gaprnt(2,pout);
-      if (pfi->linear[0]) {
-        conv = pfi->gr2ab[0];
-        snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[0],1.0),*(pfi->grvals[0]));
-        gaprnt (2,pout);
-      } 
-      else {
-        gaprnt(2," levels");
-        conv = pfi->gr2ab[0];
-        cnt = 3;
-        for (i=1; i<=pfi->dnum[0]; i++) {
-          snprintf(pout,1255," %g",conv(pfi->grvals[0],(gadouble)i));
-          gaprnt (2,pout);
-          cnt++;
-          if (cnt>10 && i!=pfi->dnum[0]) {
-            gaprnt (2,"\n"); cnt = 1;
-          }
-        }
-        gaprnt (2,"\n");
-      }
-
-      snprintf(pout,1255,"ydef %i",pfi->dnum[1]);
-      gaprnt(2,pout);
-      if (pfi->linear[1]) {
-        conv = pfi->gr2ab[1];
-        snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[1],1.0),*(pfi->grvals[1]));
-        gaprnt (2,pout);
-      } else {
-        gaprnt(2," levels");
-        conv = pfi->gr2ab[1];
-        cnt = 3;
-        for (i=1; i<=pfi->dnum[1]; i++) {
-          snprintf(pout,1255," %g",conv(pfi->grvals[1],(gadouble)i));
-          gaprnt (2,pout);
-          cnt++;
-          if (cnt>10 && i!=pfi->dnum[1]) {
-            gaprnt (2,"\n"); cnt = 1;
-          }
-        }
-        gaprnt (2,"\n");
-      }
-
-      snprintf(pout,1255,"zdef %i",pfi->dnum[2]);
-      gaprnt(2,pout);
-      if (pfi->linear[2]) {
-        conv = pfi->gr2ab[2];
-        snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[2],1.0),*(pfi->grvals[2]));
-        gaprnt (2,pout);
-      } else {
-        gaprnt(2," levels");
-        conv = pfi->gr2ab[2];
-        cnt = 3;
-        for (i=1; i<=pfi->dnum[2]; i++) {
-          snprintf(pout,1255," %g",conv(pfi->grvals[2],(gadouble)i));
-          gaprnt (2,pout);
-          cnt++;
-          if (cnt>10 && i!=pfi->dnum[2]) {
-            gaprnt (2,"\n"); cnt = 1;
-          }
-        }
-        gaprnt (2,"\n");
-      }
+      gaprntaxis (pfi,0,"xdef","\n");
+      gaprntaxis (pfi,1,"ydef","\n");
+      gaprntaxis (pfi,2,"zdef","\n");
 
       gr2t (pfi->grvals[3],1.0,&dtim);
       if (dtim.mn==0) gat2ch (&dtim,4,lab,20);
@@ -4925,7 +4853,8 @@ gadouble minvals[4], maxvals[4],dval;
 	  gaprnt(2,pout);
 	  for (i=0; i<pfi->dnum[4]; i++) {
 	    gat2ch(&(pfi->ens1[i].tinit),4,lab,20);
-	    snprintf(pout,1255,"%s %d %s\n", pfi->ens1[i].name, pfi->ens1[i].length, lab);
+	    gaprnt(2,pfi->ens1[i].name);
+	    snprintf(pout,1255," %d %s\n", pfi->ens1[i].length, lab);
 	    gaprnt(2,pout);
 	  }
 	  gaprnt(2,"endedef\n");
@@ -4937,15 +4866,18 @@ gadouble minvals[4], maxvals[4],dval;
       pvar = pfi->pvar1;
       for (i=0;i<pfi->vnum;i++) {
 	/* print out the variable name and the number of levels */
-	if (pvar->longnm[0] != '\0')
-	  snprintf(pout,1255,"%s=>%s  %i  ",pvar->longnm,pvar->abbrv,pvar->levels);
-	else
-	  snprintf(pout,1255,"%s  %i  ",pvar->abbrv,pvar->levels);
+	if (pvar->longnm[0] != '\0') {
+	  gaprnt(2,pvar->longnm);
+	  gaprnt(2,"=>");
+	}
+	gaprnt(2,pvar->abbrv);
+	snprintf(pout,1255,"  %i  ",pvar->levels);
 	gaprnt(2,pout);
 	gaprntunits(pvar);
 	/* print out the description */
-	snprintf(pout,1255,"  %s\n",pvar->varnm);
-        gaprnt(2,pout);
+	gaprnt(2,"  ");
+	gaprnt(2,pvar->varnm);
+	gaprnt(2,"\n");
         pvar++;
       }
       gaprnt (2,"endvars\n");
@@ -5008,12 +4940,15 @@ gadouble minvals[4], maxvals[4],dval;
     pvar = pfi->pvar1;
     for (i=0;i<pfi->vnum;i++) {
       /* print out the variable name and the number of levels */
-      snprintf(pout,1255,"     %s  %i  ",pvar->abbrv,pvar->levels);
+      gaprnt(2,"     ");
+      gaprnt(2,pvar->abbrv);
+      snprintf(pout,1255,"  %i  ",pvar->levels);
       gaprnt(2,pout);
       gaprntunits(pvar);
       /* print out the description */
-      snprintf(pout,1255,"  %s\n",pvar->varnm);
-      gaprnt(2,pout);
+      gaprnt(2,"  ");
+      gaprnt(2,pvar->varnm);
+      gaprnt(2,"\n");
       pvar++;
     }
   }
@@ -5166,23 +5101,16 @@ gadouble minvals[4], maxvals[4],dval;
       pdf = pcm->pdf1;
       while (pdf) {
         pfi = pdf->pfi;
-        snprintf(pout,1255,"%s %g\n",pdf->abbrv,*(pfi->rbuf));
+        gaprnt(2,pdf->abbrv);
+        snprintf(pout,1255," %g\n",*(pfi->rbuf));
 	gaprnt(2,pout);
         pdf = pdf->pforw;
       }
     } else {
-      /* parse the user-provided variable name */
-      i = 0;
-      while (*arg!=' '&&*arg!='\0'&&*arg!='\n'&&i<19) {
-	lab[i] = *arg;
-	arg++;
-	i++;
-      }
-      lab[i] = '\0';
       /* see if it matches any defined variables */
       pdf = pcm->pdf1;
       while (pdf) {
-        if (!strcmp(pdf->abbrv, lab)) {       
+        if (cmpwrd(pdf->abbrv, arg)) {
           pfi = pdf->pfi;
 	  /* print relevant information about the defined variable */
           if (pfi->type==4) {
@@ -5199,75 +5127,10 @@ gadouble minvals[4], maxvals[4],dval;
 		   pfi->dnum[0],pfi->dnum[1],pfi->dnum[2],pfi->dnum[3],pfi->dnum[4]);
           gaprnt(2,pout);
 	  
-	  snprintf(pout,1255,"  XDEF %i",pfi->dnum[0]);
-	  gaprnt(2,pout);
-	  if (pfi->linear[0]) {
-	    conv = pfi->gr2ab[0];
-	    v1=(gadouble)(1+pfi->dimoff[0]);
-	    snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[0],v1),*(pfi->grvals[0]));
-	    gaprnt (2,pout);
-	  } 
-	  else {
-	    gaprnt(2," levels");
-	    conv = pfi->gr2ab[0];
-	    cnt = 3;
-	    for (i=1; i<=pfi->dnum[0]; i++) {
-	      v1=(gadouble)(i+pfi->dimoff[0]);
-	      snprintf(pout,1255,"   %g",conv(pfi->grvals[0],v1));
-	      gaprnt (2,pout);
-	      cnt++;
-	      if (cnt>10 && i!=pfi->dnum[0]) {
-		gaprnt (2,"\n"); cnt = 1;
-	      }
-	    }
-	    gaprnt (2,"\n");
-	  }
-	  snprintf(pout,1255,"  YDEF %i",pfi->dnum[1]);
-	  gaprnt(2,pout);
-	  if (pfi->linear[1]) {
-	    conv = pfi->gr2ab[1];
-	    v1=(gadouble)(1+pfi->dimoff[1]);
-	    snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[1],v1),*(pfi->grvals[1]));
-	    gaprnt (2,pout);
-	  } else {
-	    gaprnt(2," levels");
-	    conv = pfi->gr2ab[1];
-	    cnt = 3;
-	    for (i=1; i<=pfi->dnum[1]; i++) {
-	      v1=(gadouble)(i+pfi->dimoff[1]);
-	      snprintf(pout,1255," %g",conv(pfi->grvals[1],v1));
-	      gaprnt (2,pout);
-	      cnt++;
-	      if (cnt>10 && i!=pfi->dnum[1]) {
-		gaprnt (2,"\n   "); cnt = 1;
-	      }
-	    }
-	    gaprnt (2,"\n");
-	  }
-	  
-	  snprintf(pout,1255,"  ZDEF %i",pfi->dnum[2]);
-	  gaprnt(2,pout);
-	  if (pfi->linear[2]) {
-	    conv = pfi->gr2ab[2];
-	    v1=(gadouble)(1+pfi->dimoff[2]);
-	    snprintf(pout,1255," linear %g %g\n",conv(pfi->grvals[2],v1),*(pfi->grvals[2]));
-	    gaprnt (2,pout);
-	  } else {
-	    gaprnt(2," levels");
-	    conv = pfi->gr2ab[2];
-	    cnt = 3;
-	    for (i=1; i<=pfi->dnum[2]; i++) {
-	      v1=(gadouble)(i+pfi->dimoff[2]);
-	      snprintf(pout,1255," %g",conv(pfi->grvals[2],v1));
-	      gaprnt (2,pout);
-	      cnt++;
-	      if (cnt>10 && i!=pfi->dnum[2]) {
-		gaprnt (2,"\n   "); cnt = 1;
-	      }
-	    }
-	    gaprnt (2,"\n");
-	  }
-	  
+	  gaprntaxis (pfi,0,"  XDEF","\n   ");
+	  gaprntaxis (pfi,1,"  YDEF","\n   ");
+	  gaprntaxis (pfi,2,"  ZDEF","\n   ");
+
           v1=(gadouble)(1+pfi->dimoff[3]);
 	  gr2t (pfi->grvals[3],v1,&dtim);
 	  if (dtim.mn==0) gat2ch (&dtim,4,lab,20);
@@ -5368,6 +5231,7 @@ gadouble minvals[4], maxvals[4],dval;
       pvar = pfi->pvar1;           
       for (i=0; i<pfi->vnum; i++) {
 	hdrflgd = prntgaattr (pfi, pvar->abbrv, hdrflgd, fnum);
+	if (pvar->was) hdrflgd = prntgaattr (pfi, pvar->was, hdrflgd, fnum);
 	pvar++;
       }  
       /* Print a blank line between descriptor attrbutes and native attributes for GDS parsing */
@@ -6137,7 +6001,6 @@ gaint gaset (char *cmd, char *com, struct gacmn *pcm) {
 struct dt tdef;
 struct gawgds *wgds;
 struct gafile *pfi;
-struct gaens *ens;
 struct gaattr *attr,*newattr=NULL;
 #if USESHP==1
 struct dbfld *fld, *newfld=NULL;
@@ -6149,7 +6012,6 @@ gaint kwrd,i,i1,i2,num,id,itt,itt1,itt2,itmp[20];
 gaint enum1,enum2;
 gaint xx,yy,red,green,blue;
 char *ch=NULL,*ch2=NULL,*strng,*pat,*cmd1;
-char ename1[16],ename2[16];
 size_t sz;
 char *tileimg=NULL;
 static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
@@ -8307,33 +8169,12 @@ static char *kwds[130] = {"X","Y","Z","T","LON","LAT","LEV","TIME",
   else if (cmpwrd("ens",cmd)) {
     kwrd=112;
     if (pcm->pfid==NULL) goto errf;
-    pfi = pcm->pfid;
-    /* get the first ensemble name */
+    /* one member, or the first and the last one, by their names */
     if ((cmd = nxtwrd (cmd)) == NULL) goto err;
-    num = 1;
-    getwrd(ename1,cmd,15);
-    /* get the second ensemble name */
-    if ((cmd = nxtwrd (cmd)) != NULL) {
-      num = 2;
-      getwrd(ename2,cmd,15);
-      if (strcmp(ename1,ename2) == 0) num=1;
-    }
-    ens = pfi->ens1;
-    i=0;
-    enum1=enum2=-1;
-    while (i<pfi->dnum[4]) {
-      if (strcmp(ename1,ens->name) == 0) {
-	enum1=i;
-      }
-      if (num>1) {
-	if (strcmp(ename2,ens->name) == 0) enum2=i;
-      }
-      i++; ens++;
-    }
-    if (enum1<0) goto err;
-    if ((num>1) && (enum2<0)) goto err; 
-    if (num==1) enum2=enum1;
-    pcm->vdim[4] = num-1;
+    enum1 = enum2 = gaensnamed(pcm->pfid,gakeepword(cmd));
+    if ((cmd = nxtwrd (cmd)) != NULL) enum2 = gaensnamed(pcm->pfid,gakeepword(cmd));
+    if (enum1<0 || enum2<0) goto err;
+    pcm->vdim[4] = (enum1!=enum2);
     pcm->dmin[4] = enum1+1;  
     pcm->dmax[4] = enum2+1;
     snprintf(pout,1255,"E set to %g %g \n", pcm->dmin[4], pcm->dmax[4]);
@@ -8980,7 +8821,7 @@ gadouble lo,hi,step;
   opnotes[0] = '\0';
 }
 
-void gaprnt (gaint level, char *msg) {
+void gaprnt (gaint level, const char *msg) {
 gaint len;
 
   if (level<2 && gacut()) return;      /* not an error: Ctrl-C stopped it (gacutend) */
@@ -9019,7 +8860,7 @@ gaint len;
   }
 }
 
-gaint prntgaattr (struct gafile *pfi, char *name, gaint hdrflg, gaint fnum) {
+gaint prntgaattr (struct gafile *pfi, const char *name, gaint hdrflg, gaint fnum) {
   struct gaattr *attr;
   short *sptr=NULL;
   long *lptr=NULL;
@@ -9255,7 +9096,7 @@ gaint gahistory(char*cmd, char *com, struct gacmn *pcm) {
 #endif /* READLINE==1 */
 
 /* Routine to write out attribute metadata for self-describing output file */
-gaint sdfwatt (struct gacmn *pcm, gaint varid, char *varname, char *attname, char *attval) {
+gaint sdfwatt (struct gacmn *pcm, gaint varid, const char *varname, char *attname, char *attval) {
 #if USENETCDF == 1
   gaint rc;
   struct gaattr *attr=NULL;
@@ -9461,7 +9302,8 @@ size_t start[5],count[5],*chunksize=NULL;
 gaint xdimid,ydimid,zdimid,tdimid,edimid;
 gaint xvarid,yvarid,zvarid,tvarid,evarid,varid;
 gaint padX,padY,padZ,padT,padE,recflg;
-char name[20],tunit[256];
+char tunit[256];
+const char *name;
 gafloat flundef,*flbuf=NULL;
 char *filename={"grads.sdfwrite.nc"};
 
@@ -9471,20 +9313,13 @@ char *filename={"grads.sdfwrite.nc"};
     gaprnt (0,"ncwrite error: name of defined grid is missing \n");
     goto err;
   }
-  /* copy defined variable name */
-  i=0;
-  while (*(cmd+i)!=' ' && *(cmd+i)!='\n' && *(cmd+i)!='\0' && i<17) {
-    name[i] = *(cmd+i);
-    i++;
-  }
-  name[i] = '\0';
-
   /* See if the name is a defined grid */
-  pdf = pcm->pdf1;
-  while (pdf!=NULL && !cmpwrd(name,pdf->abbrv)) pdf = pdf->pforw;
+  name = gakeepword(cmd);
+  pdf = gadefnamed(pcm->pdf1,name);
   if (pdf==NULL) {
-    snprintf(pout,1255,"ncwrite error: defined grid %s not found\n",name);
-    gaprnt (0,pout);
+    gaprnt (0,"ncwrite error: defined grid ");
+    gaprnt (0,name);
+    gaprnt (0," not found\n");
     goto err;
   }
   pfi = pdf->pfi;

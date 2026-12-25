@@ -4380,9 +4380,9 @@
 -DEFINE error: Failed to find '=' after parsing the defined variable name
 -The name may be too long or contain non-alphanumeric characters
 +DEFINE error: Failed to find '=' after parsing the defined variable name
-+The name may be too long or contain characters other than letters, digits, or '_'
++The name may contain characters other than letters, digits, or '_'
 +DEFINE error: Failed to find '=' after parsing the defined variable name
-+The name may be too long or contain characters other than letters, digits, or '_'
++The name may contain characters other than letters, digits, or '_'
 > define a=u
  Define memory allocation size = 5624 bytes
 > define a = u*2
@@ -9364,34 +9364,63 @@
  Time values set: 2020:1:1:0 2020:1:1:0
  E set to 1 1
 > q ctlinfo
- dset grid.dat
- title one of many
- undef -9.99e+08
- xdef 36 linear 0 10
- ydef 19 linear -90 10
- zdef 6 levels 1000 850 700 500 300 200
- tdef 26 linear 00Z01JAN2020 360mn
- vars 6
- u=>zonal 6 99 with a name of its own
- avariablewithal 6 99 fifteen letters are kept
- w,2=>other 6 99 with a number
- x_1 0 99 with an underscore
- surface 0 99 one level
- code 6 33,100 with codes
- endvars
+! names are not cut after fifteen letters here (1.0.19)
+-dset grid.dat
+-title one of many
+-undef -9.99e+08
+-xdef 36 linear 0 10
+-ydef 19 linear -90 10
+-zdef 6 levels 1000 850 700 500 300 200
+-tdef 26 linear 00Z01JAN2020 360mn
+-vars 6
+-u=>zonal 6 99 with a name of its own
+-avariablewithal 6 99 the original keeps fifteen letters
+-w,2=>other 6 99 with a number
+-x_1 0 99 with an underscore
+-surface 0 99 one level
+-code 6 33,100 with codes
+-endvars
++dset grid.dat
++title one of many
++undef -9.99e+08
++xdef 36 linear 0 10
++ydef 19 linear -90 10
++zdef 6 levels 1000 850 700 500 300 200
++tdef 26 linear 00Z01JAN2020 360mn
++vars 6
++u=>zonal 6 99 with a name of its own
++avariablewithalongname 6 99 the original keeps fifteen letters
++w,2=>other 6 99 with a number
++x_1 0 99 with an underscore
++surface 0 99 one level
++code 6 33,100 with codes
++endvars
 > q file
- File 1 : one of many
- Descriptor: names.ctl
- Binary: grid.dat
- Type = Gridded
- Xsize = 36 Ysize = 19 Zsize = 6 Tsize = 26 Esize = 1
- Number of Variables = 6
- zonal 6 99 with a name of its own
- avariablewithal 6 99 fifteen letters are kept
- other 6 99 with a number
- x_1 0 99 with an underscore
- surface 0 99 one level
- code 6 33,100 with codes
+! names are not cut after fifteen letters here (1.0.19)
+-File 1 : one of many
+-Descriptor: names.ctl
+-Binary: grid.dat
+-Type = Gridded
+-Xsize = 36 Ysize = 19 Zsize = 6 Tsize = 26 Esize = 1
+-Number of Variables = 6
+-zonal 6 99 with a name of its own
+-avariablewithal 6 99 the original keeps fifteen letters
+-other 6 99 with a number
+-x_1 0 99 with an underscore
+-surface 0 99 one level
+-code 6 33,100 with codes
++File 1 : one of many
++Descriptor: names.ctl
++Binary: grid.dat
++Type = Gridded
++Xsize = 36 Ysize = 19 Zsize = 6 Tsize = 26 Esize = 1
++Number of Variables = 6
++zonal 6 99 with a name of its own
++avariablewithalongname 6 99 the original keeps fifteen letters
++other 6 99 with a number
++x_1 0 99 with an underscore
++surface 0 99 one level
++code 6 33,100 with codes
 > q dims
  Default file number is: 1
  X is varying Lon = 0 to 360 X = 1 to 37
@@ -9545,18 +9574,112 @@
  Expression = u
 @ open numbername.ctl
 > reinit ; open numbername.ctl
+! a name may begin with a digit here (1.0.19)
+-All files closed; all defined objects released;
+-All GrADS attributes have been reinitialized
+-All files closed; all defined objects released;
+-All GrADS attributes have been reinitialized
+-Open Error: Invalid variable record
+---> The invalid description file record is:
+---> 1u 6 99 starts with a number
+-The data file was not opened.
+-Scanning description file: numbername.ctl
+-Open Error: Invalid variable record
+---> The invalid description file record is:
+---> 1u 6 99 starts with a number
+-The data file was not opened.
++All files closed; all defined objects released;
++All GrADS attributes have been reinitialized
++All files closed; all defined objects released;
++All GrADS attributes have been reinitialized
++Scanning description file: numbername.ctl
++Data file grid.dat is open as file 1
++LON set to 0 360
++LAT set to -90 90
++LEV set to 1000 1000
++Time values set: 2020:1:1:0 2020:1:1:0
++E set to 1 1
+> q ctlinfo
+! a name may begin with a digit here (1.0.19)
+-No Files Open
+-No Files Open
++dset grid.dat
++title one of many
++undef -9.99e+08
++xdef 36 linear 0 10
++ydef 19 linear -90 10
++zdef 6 levels 1000 850 700 500 300 200
++tdef 26 linear 00Z01JAN2020 360mn
++vars 1
++1u 6 99 starts with a number
++endvars
+> q file
+! a name may begin with a digit here (1.0.19)
+-No Files Open
+-No Files Open
++File 1 : one of many
++Descriptor: numbername.ctl
++Binary: grid.dat
++Type = Gridded
++Xsize = 36 Ysize = 19 Zsize = 6 Tsize = 26 Esize = 1
++Number of Variables = 1
++1u 6 99 starts with a number
+> q dims
+! a name may begin with a digit here (1.0.19)
+-No files open
+-No files open
++Default file number is: 1
++X is varying Lon = 0 to 360 X = 1 to 37
++Y is varying Lat = -90 to 90 Y = 1 to 19
++Z is fixed Lev = 1000 Z = 1
++T is fixed Time = 00Z01JAN2020 T = 1
++E is fixed Ens = 1 E = 1
+> q attr
+! a name may begin with a digit here (1.0.19)
+-No Files Open
+-No Files Open
++No Descriptor Attributes for File 1 : one of many
++No Native Attributes for File 1 : one of many
+> set x 3 ; set y 4 ; set z 2 ; set t 2 ; d u
+! a name may begin with a digit here (1.0.19)
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-SET Error: No files open yet
+-DISPLAY error: no file open yet
+-DISPLAY error: no file open yet
++LON set to 20 20
++LAT set to -60 -60
++LEV set to 850 850
++Time values set: 2020:1:1:6 2020:1:1:6
++Syntax Error: Invalid Operand
++'u' not a variable or function name
++Error ocurred at column 1
++DISPLAY error: Invalid expression
++Expression = u
++Syntax Error: Invalid Operand
++'u' not a variable or function name
++Error ocurred at column 1
++DISPLAY error: Invalid expression
++Expression = u
+@ open onlynumber.ctl
+> reinit ; open onlynumber.ctl
  All files closed; all defined objects released;
  All GrADS attributes have been reinitialized
  All files closed; all defined objects released;
  All GrADS attributes have been reinitialized
  Open Error: Invalid variable record
  --> The invalid description file record is:
- --> 1u 6 99 starts with a number
+ --> 12 6 99 is no name
  The data file was not opened.
- Scanning description file: numbername.ctl
+ Scanning description file: onlynumber.ctl
  Open Error: Invalid variable record
  --> The invalid description file record is:
- --> 1u 6 99 starts with a number
+ --> 12 6 99 is no name
  The data file was not opened.
 > q ctlinfo
  No Files Open
@@ -11225,7 +11348,7 @@
  Time values set: 1:1:1:0 1:1:1:0
  E set to 1 1
 > q ctlinfo
-! a variable is described by its long_name here
+! names are not cut here (1.0.19), and a variable is described by its long_name
 -dset long_names.nc
 -title
 -undef 9.96921e+36
@@ -11246,10 +11369,10 @@
 +zdef 1 linear 0 1
 +tdef 1 linear 00Z01JAN0001 1mn
 +vars 1
-+a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words=>a_variable_name 0 y,x found by its long name
++a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words=>a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words 0 y,x found by its long name
 +endvars
 > q file
-! a variable is described by its long_name here
+! names are not cut here (1.0.19), and a variable is described by its long_name
 -File 1 :
 -Descriptor: long_names.nc
 -Binary: long_names.nc
@@ -11263,7 +11386,7 @@
 +Type = Gridded
 +Xsize = 3 Ysize = 2 Zsize = 1 Tsize = 1 Esize = 1
 +Number of Variables = 1
-+a_variable_name 0 y,x found by its long name
++a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words 0 y,x found by its long name
 > q dims
  Default file number is: 1
  X is varying Lon = 100 to 120 X = 1 to 3
@@ -11272,12 +11395,19 @@
  T is fixed Time = 00Z01JAN0001 T = 1
  E is fixed Ens = 1 E = 1
 > q attr
- No Descriptor Attributes for File 1 :
- Native Attributes for File 1 :
- lat String units degrees_north
- lon String units degrees_east
- a_variable_name String long_name found by its long name
- a_variable_name String an_attribute_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words the long attribute
+! names are not cut here (1.0.19), and a variable is described by its long_name
+-No Descriptor Attributes for File 1 :
+-Native Attributes for File 1 :
+-lat String units degrees_north
+-lon String units degrees_east
+-a_variable_name String long_name found by its long name
+-a_variable_name String an_attribute_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words the long attribute
++No Descriptor Attributes for File 1 :
++Native Attributes for File 1 :
++lat String units degrees_north
++lon String units degrees_east
++a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words String long_name found by its long name
++a_variable_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words String an_attribute_name_with_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words_many_words the long attribute
 > d a_variable_name
  Contouring: 1 to 6 interval 0.5
 > set x 1 ; set y 1 ; set z 1 ; set t 1 ; d a_variable_name

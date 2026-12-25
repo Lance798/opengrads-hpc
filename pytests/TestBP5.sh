@@ -408,6 +408,34 @@ GRADS_COMMANDS
   fi
 done
 
+# Names: whole, made different where they agree, and as they were when they had
+# fifteen letters at most, in a file with fields of 100, 200, 300, and 400.
+LD_LIBRARY_PATH="$adios2_root/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  "$test_root/bp5_writer" "$test_root/long/bp5_names.bp" --names
+output="$(
+  OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_COLOR=0 \
+    "$launcher" -bl -d gxdummy -h gxdummy 2>&1 <<GRADS_COMMANDS
+bpopen $test_root/long/bp5_names.bp
+q file
+set gxout print
+set prnopts %g 12 1
+set y 1
+d mass_mixing_ratio_of_cloud
+d mass_mixing_ratio_of_rain
+d mass_mixing_ratio_of_rain_2
+d v2m_temperature
+d mass_mixing_rat
+d mass_mixing_r_2
+d mass_mixing_r_3
+quit
+GRADS_COMMANDS
+)"
+check_text 'Number of Variables = 4'
+check_count '100 101 102' 2
+check_count '200 201 202' 2
+check_count '300 301 302' 2
+check_count '400 401 402' 1
+
 # A copy of a run that has not ended: the index promises more steps than the
 # data file holds, and says that the writer is still at work. ADIOS2 would wait
 # for them for good. GrADS says so, gives an error for what is missing, and

@@ -35,7 +35,7 @@
 #include <stdio.h>
 int gaudi (void *pcm) { return 0; }
 int   gaudc (char *com ) {return -1; }              /* Execute a UDC */
-void* gaudf (char *name) { return (void *) NULL; }  /* Return pointer to UDF handler */
+void* gaudf (const char *name) { return (void *) NULL; }  /* Return pointer to UDF handler */
 
 #else
 
@@ -68,7 +68,7 @@ static struct gacmn *Pcm = (struct gacmn *) NULL;
 static gaudx_t * gaudx_create  (char *filename);
 static void      gaudx_destroy (gaudx_t *self);
 
-static gaudx_t * gaudx_find    (gaudx_t *self, char *name, int which);
+static gaudx_t * gaudx_find    (gaudx_t *self, const char *name, int which);
 static void      gaudx_summary (gaudx_t *udx, int which, int fmt);
 static void      gaudx_query   (gaudx_t *self, int fmt);
 static void      gaudx_append  (gaudx_t *self, gaudx_t *another);
@@ -213,7 +213,7 @@ int gaudf_ (struct gafunc *pfc, struct gastat *pst) {
 }
 
 /* -- Return pointer to handler of UDF 'name' -- */
-void* gaudf (char *name) {                
+void* gaudf (const char *name) {                
   gaudx_t *udx_;
   int (*fpntr)(struct gafunc *, struct gastat *);  
   /* Check if initialized */
@@ -463,7 +463,7 @@ static void gaudx_summary (gaudx_t *udx, int which, int fmt) {
 
 /* Check whether an extention exists; returns UDX_CMD, UDX_FUN or -1 (error) */
 
-static gaudx_t * gaudx_find(gaudx_t *udx, char *name, int which) {
+static gaudx_t * gaudx_find(gaudx_t *udx, const char *name, int which) {
   udx = (gaudx_t *) udx->root;
   while (udx) { 
     if ( cmpwrd(udx->name,name) && udx->type==which ) return udx;

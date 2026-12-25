@@ -513,6 +513,21 @@ class Functions(unittest.TestCase):
                 self.assertEqual(got[:3], got[3:], text)
                 self.assertIn('Time = 12:00Z01JAN2020  Val = 2' if 'gone.ctl' in setup[0] else 'Lev = 850', got[0])
 
+    def test_names_of_members(self):
+        """The names of ensemble members have any length, and an expression, which is in small letters, finds them."""
+        names = ['Member_With_A_Long_Name_01', 'Member_With_A_Long_Name_02', 'r1i1p1f1']
+        for number, name in enumerate(names, 1):
+            (ROOT/('member_%s.dat' % name)).write_bytes(struct.pack('<2f', 100*number, 100*number+1))
+        text = 'dset ^member_%%e.dat\noptions template little_endian\nundef -999\nxdef 2 linear 0 1\nydef 1 linear 0 1\n' \
+               'zdef 1 levels 1000\ntdef 1 linear 00z01jan2020 1hr\nedef 3%s\nvars 1\nu 0 99 u\nendvars\n'
+        for given in (' names '+' '.join(names), '\n'+'\n'.join(name+' 1 00z01jan2020' for name in names)+'\nendedef'):
+            (ROOT/'member.ctl').write_text(text % given)
+            got = grads('open member.ctl\nset gxout print\nset prnopts %%g 2 1\n%s\nset e 1\nd u(ens=%s)-u(ens=%s)\nq ens' % (
+                '\n'.join('set ens %s\nd u' % name for name in names), names[1], names[2]))
+            self.assertEqual(re.findall(r'^(-?\d+) (-?\d+) $', got, re.M), [('100', '101'), ('200', '201'), ('300', '301'), ('-100', '-100')], got)
+            for name in names:
+                self.assertIn('named '+name+' has 1', got)
+
     def test_define_while_looping(self):
         text = grads('open globe.ctl\nset t 1 3\nset looping on\ndefine a=u\nset looping off\nset t 2\nset x 4\nset y 4\n'
                      'set gxout print\nset prnopts %.9g 1 1\nd a\nd u')

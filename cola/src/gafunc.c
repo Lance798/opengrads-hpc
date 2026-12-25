@@ -146,7 +146,7 @@ gaint ffdimsize (struct gafunc *pfc, struct gastat *pst) {
 }
 
 /* Handles function calls from gaexpr.c  */
-char *rtnprs (char *ch, char *name, struct gastat *pst) {
+char *rtnprs (char *ch, const char *name, struct gastat *pst) {
 struct gafunc *pfc;
 struct gastat *pst2;
 struct gaupb *upb=NULL;
@@ -1945,15 +1945,12 @@ gaint rc;
 /* Bare defined variables can be reduced through a private read-only view.
    The view is never returned to the evaluator, whose operators mutate grids. */
 static struct gafile *reduction_defined(char *expression, struct gastat *pst) {
-  char name[17],*p=expression;
-  gaint n=0;
+  char *p=expression;
+  const char *name;
   while (*p==' ') p++;
-  while ((*p>='a' && *p<='z') || (*p>='0' && *p<='9') || *p=='_') {
-    if (n==16) return NULL;
-    name[n++]=*p++;
-  }
-  name[n]=0; while (*p==' ') p++;
-  return n && !*p ? getdfn(name,pst) : NULL;
+  name=ganamehere(&p);
+  while (*p==' ') p++;
+  return *name && !*p ? getdfn(name,pst) : NULL;
 }
 
 static char doaave_stride(struct gagrid *, gadouble, gadouble, gadouble, gadouble,
@@ -2024,23 +2021,22 @@ gaint i,again;
 /* Add the grids that an expression reads, by the names in it: th, th.2,
    qv.3*rhobar.4, or a defined variable. */
 
-static void globe_scan (struct globe *g, const char *ch, struct gastat *pst, gadouble edge) {
+static void globe_scan (struct globe *g, const char *expr, struct gastat *pst, gadouble edge) {
 struct gafile *pfi;
-struct gavar *pvar;
-char name[20];
+const char *name;
+char *ch=(char *)expr;
 gaint i,num;
 
   while (*ch) {
-    if ((*ch>='0' && *ch<='9') || *ch=='.') {                /* a number, 1.5e-3 */
-      while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
-      if (*ch=='e') ch++;
+    if (!ganamestart(ch,pst)) {
+      if ((*ch>='0' && *ch<='9') || *ch=='.') {              /* a number, 1.5e-3 */
+        while ((*ch>='0' && *ch<='9') || *ch=='.') ch++;
+        if (*ch=='e') ch++;
+      }
+      else ch++;
       continue;
     }
-    if (*ch<'a' || *ch>'z') { ch++; continue; }
-    for (i=0; (*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_'; ch++) {
-      if (i<(gaint)sizeof(name)-1) name[i++] = *ch;
-    }
-    name[i] = '\0';
+    name = ganamehere(&ch);
     if (*ch=='.') {
       num = 0;
       for (ch++; *ch>='0' && *ch<='9'; ch++) if (num<100000) num = num*10+(*ch-'0');
@@ -2048,11 +2044,7 @@ gaint i,num;
       for (i=1; i<num && pfi!=NULL; i++) pfi = pfi->pforw;
     } else {
       pfi = getdfn(name,pst);
-      if (pfi==NULL && pst->pfid!=NULL) {
-        pvar = pst->pfid->pvar1;
-        for (i=0; i<pst->pfid->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
-        if (i<pst->pfid->vnum) pfi = pst->pfid;
-      }
+      if (pfi==NULL && pst->pfid!=NULL && gavarnamed(pst->pfid,name)) pfi = pst->pfid;
     }
     globe_add (g,pfi,edge,-1);
   }
@@ -3237,40 +3229,43 @@ static inline void ave_accumulate (gaint sel, gaint d, gadouble wt,
   *sumu = 1;
 }
 
-/* The file variable an averaging argument names when it is nothing else: a
-   bare variable of the default file, not a defined grid, a function, or an
-   expression. Only then can many times be read at once rather than through
-   gaexpr one time at a time; pgr, the grid gaexpr returned for the first
-   time, must have come from that variable. */
+/* The name in an expression that is nothing but a variable, th or th.2, and
+   the gridded file it belongs to.  NULL for anything else, such as what is
+   defined, a function, or an offset. */
+static const char *plain_name (char *expr, struct gastat *pst, struct gafile **pfi) {
+  const char *name;
+  gaint i, fnum;
+
+  while (*expr==' ') expr++;
+  if (!ganamestart(expr,pst)) return NULL;
+  name = ganamehere(&expr);
+  *pfi = pst->pfid;
+  if (*expr=='.') {
+    expr = intprs(expr+1,&fnum);
+    if (expr==NULL || fnum<1) return NULL;
+    *pfi = pst->pfi1;
+    for (i=1; i<fnum && *pfi!=NULL; i++) *pfi = (*pfi)->pforw;
+  }
+  else if (getdfn(name,pst)!=NULL) return NULL;
+  while (*expr==' ') expr++;
+  if (*expr!='\0' || *pfi==NULL || (*pfi)->type!=1) return NULL;
+  return name;
+}
+
+/* The file variable an averaging argument names when it is nothing else, and
+   of the default file.  Only then can many times be read at once rather than
+   through gaexpr one time at a time; pgr, the grid gaexpr returned for the
+   first time, must have come from that variable. */
 static struct gavar *ave_plain_var (char *expr, struct gastat *pst,
                                     struct gagrid *pgr) {
   struct gafile *pfi;
   struct gavar *pvar;
-  char name[20], *ch;
-  gaint i, fnum;
+  const char *name;
 
-  ch = expr;
-  while (*ch==' ') ch++;
-  if (*ch<'a' || *ch>'z') return NULL;
-  i = 0;
-  while ((*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_') {
-    if (i>=16) return NULL;
-    name[i++] = *ch++;
-  }
-  name[i] = '\0';
-  pfi = pst->pfid;
-  if (*ch=='.') {
-    ch = intprs(ch+1,&fnum);
-    if (ch==NULL || fnum<1) return NULL;
-    pfi = pst->pfi1;
-    for (i=1; i<fnum && pfi!=NULL; i++) pfi = pfi->pforw;
-  }
-  else if (getdfn(name,pst)!=NULL) return NULL;
-  while (*ch==' ') ch++;
-  if (*ch!='\0' || pfi==NULL || pfi!=pst->pfid || pfi->type!=1) return NULL;
-  pvar = pfi->pvar1;
-  for (i=0; i<pfi->vnum && !cmpwrd(name,pvar->abbrv); i++) pvar++;
-  if (i>=pfi->vnum) return NULL;
+  name = plain_name(expr,pst,&pfi);
+  if (name==NULL || pfi!=pst->pfid) return NULL;
+  pvar = gavarnamed(pfi,name);
+  if (pvar==NULL) return NULL;
   if (pgr && (pgr->pvar!=pvar || pgr->pfile!=pfi || pgr->toff)) return NULL;
   return pvar;
 }
@@ -3333,22 +3328,19 @@ static gaint spatial_plan(char *expr, struct gastat *pst, struct spatial_plan *p
     "asin","acos","pow","mag","atan2","maskout","if","const","esat","qvsat",NULL};
   struct gafile *file;
   struct gavar *var;
-  char name[32],*p=expr,*start,*end,alias[17];
+  const char *name;
+  char *p=expr,*start,*end,alias[17];
   size_t used=0,len;
   gaint i,j,n,id,qualified,slot,compatible,d,k,literal;
   memset(plan,0,sizeof(*plan));
   if (!spatial_enabled() || !pst->pfid || strlen(expr)>=sizeof(plan->expression)) return 0;
   while (*p) {
     start=p; slot=-1;
-    if ((*p>='0' && *p<='9') || (*p=='.' && p[1]>='0' && p[1]<='9')) {
+    if (((*p>='0' && *p<='9') || (*p=='.' && p[1]>='0' && p[1]<='9')) && !ganamestart(p,pst)) {
       (void)strtod(p,&end); if (end==p) return 0; p=end;
-    } else if (*p>='a' && *p<='z') {
-      n=0;
-      while ((*p>='a' && *p<='z') || (*p>='0' && *p<='9') || *p=='_') {
-        if (n>=sizeof(name)-1) return 0;
-        name[n++]=*p++;
-      }
-      name[n]=0; file=pst->pfid; qualified=0;
+    } else if (ganamestart(p,pst)) {
+      name=ganamehere(&p); n=p-start;
+      file=pst->pfid; qualified=0;
       if (*p=='.') {
         qualified=1; p++; end=intprs(p,&id);
         if (!end || id<1) return 0;
@@ -3360,11 +3352,7 @@ static gaint spatial_plan(char *expr, struct gastat *pst, struct spatial_plan *p
               start>expr+1 && start[-1]=='-' && start[-2]==',' && (*p==')' || *p==',');
       var=NULL;
       if ((qualified || !getdfn(name,pst)) && strcmp(name,"lon") &&
-          strcmp(name,"lat") && strcmp(name,"lev")) {
-        for (i=0;i<file->vnum;i++) if (!strcmp(name,file->pvar1[i].abbrv)) {
-          var=file->pvar1+i; break;
-        }
-      }
+          strcmp(name,"lat") && strcmp(name,"lev")) var=gavarnamed(file,name);
       if (*p=='(') {
         if (qualified || var || getdfn(name,pst)) return 0; /* field modifiers */
         for (i=0;calls[i] && strcmp(calls[i],name);i++);
@@ -3483,7 +3471,7 @@ static gaint spatial_volume(char *expr, struct gastat *pst, struct gagrid *box,
     if (rc) goto done;
     ga_perf_source(source);
     spatial_view(&storage[i].file,source,&read,first,last,storage[i].file.rbuf,storage[i].file.ubuf);
-    strcpy(storage[i].node.abbrv,plan.fields[i].alias);
+    storage[i].node.abbrv=plan.fields[i].alias;
     storage[i].node.pfi=&storage[i].file;
     storage[i].node.pforw=sample.pdf1; sample.pdf1=&storage[i].node;
   }
@@ -4164,7 +4152,7 @@ static gaint spatial_series(struct gafunc *pfc, struct gastat *pst, gaint family
     if (!getdfn(alias,pst) && !strstr(pfc->argpnt[0],alias)) break;
   }
   if (i==1000) goto done;
-  memset(&node,0,sizeof(node)); strcpy(node.abbrv,alias); node.pfi=&view;
+  memset(&node,0,sizeof(node)); node.abbrv=alias; node.pfi=&view;
   node.pforw=pst->pdf1; sample.pdf1=&node; call.argpnt[0]=alias;
   for (z=first;z<=last;z+=count) {
     count=last-z+1<chunk ? last-z+1 : chunk;
@@ -5349,32 +5337,13 @@ gaint ffqvsat(struct gafunc *pfc, struct gastat *pst) {
    other expressions use the normal evaluator once per requested Z level. */
 static struct gafile *zslice_field(char *expr, struct gastat *pst,
                                   struct gavar **var, gaint *height) {
-  struct gafile *file = pst->pfid;
-  char name[17], *ch = expr;
-  gaint n=0, number, i;
+  struct gafile *file;
+  const char *name = plain_name(expr,pst,&file);
   *var = NULL; *height = 0;
-  while (*ch==' ') ch++;
-  if (*ch<'a' || *ch>'z') return NULL;
-  while ((*ch>='a' && *ch<='z') || (*ch>='0' && *ch<='9') || *ch=='_') {
-    if (n>=16) return NULL;
-    name[n++] = *ch++;
-  }
-  name[n] = '\0';
-  if (*ch=='.') {
-    ch = intprs(ch+1,&number);
-    if (!ch || number<1) return NULL;
-    file = pst->pfi1;
-    for (i=1; i<number && file; i++) file = file->pforw;
-  } else if (getdfn(name,pst)!=NULL) return NULL;
-  while (*ch==' ') ch++;
-  if (*ch || !file || file->type!=1) return NULL;
-  if (!strcmp(name,"lev")) { *height = 1; return file; }
-  for (i=0; i<file->vnum; i++)
-    if (cmpwrd(name,file->pvar1[i].abbrv)) {
-      *var = file->pvar1+i;
-      return file;
-    }
-  return NULL;
+  if (name==NULL) return NULL;
+  if (!strcmp(name,"lev")) *height = 1;
+  else *var = gavarnamed(file,name);
+  return *height || *var ? file : NULL;
 }
 
 /* Select one (1-based) Z index per horizontal point. Invalid indices remain

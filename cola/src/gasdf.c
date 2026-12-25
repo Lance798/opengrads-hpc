@@ -557,7 +557,7 @@ gadouble time1,time2,lat1,lat2,lev1,lev2,incrfactor,sf;
 gafloat dsec;
 size_t len_time_units,trunc_point,sz ;
 gaint len,noname,notinit,nolength;
-gaint i,j,c,rc,flag,fwflg,numdvars,e,t;
+gaint i,j,rc,flag,fwflg,numdvars,e,t;
 gaint iyr,imo,idy,ihr,imn,isec,ispress,isDatavar ;
 gaint xdimid,ydimid,zdimid,tdimid,edimid ;
 gaint istart,icount,havesf,haveao,xbare=-1,ybare=-1,zbare=-1,tbare=-1,xcart,ycart;
@@ -1406,7 +1406,7 @@ utUnit timeunit ;
 	  goto err1;
 	}
 	pfi->ens1 = ens;
-	snprintf(ens->name,15,"1");
+	ens->name = "1";
 	ens->length = pfi->dnum[TINDEX];
 	ens->gt = 1;
 	gr2t(pfi->grvals[TINDEX],1.0,&ens->tinit);
@@ -1471,18 +1471,16 @@ utUnit timeunit ;
 	i=1;
 	while (i<=pfi->dnum[EINDEX]) {
 	  if (noname) {
-	    snprintf(ens->name,15,"%d",i);   /* default to ensemble index number for a name */
+	    snprintf(pout,1255,"%d",i);   /* default to ensemble index number for a name */
+	    ens->name = gakeepword(pout);
 	  }
 	  else {
 	    /* get the ensemble name */
-	    len=0;
-	    while (len<16 && *pos!=',' ) {
-	      ens->name[len] = *pos;
-	      len++; 
-	      pos++;
-	    }
-	    ens->name[len] = '\0';
-	    pos++;  /* advance past the comma */
+	    while (*pos==' ') pos++;
+	    ch = pos;
+	    while (*pos!=',' && *pos!='\0') pos++;
+	    ens->name = gakeep(ch,pos-ch);
+	    if (*pos==',') pos++;  /* advance past the comma */
 	  }
 	  i++; ens++;
 	}
@@ -1637,7 +1635,8 @@ utUnit timeunit ;
         flag=1;
 	while (j<parms.dvcount && flag) {
 	  if (!strcmp(pvar->longnm, varnames->longnm)) {
-	    for (c=0; c<16; c++) pvar->abbrv[c] = varnames->abbrv[c];
+	    pvar->abbrv = varnames->abbrv;
+	    pvar->was = varnames->was;
 	    numdvars++;
 	    pvar->isdvar=1;
 	    flag=0;
@@ -1650,9 +1649,7 @@ utUnit timeunit ;
 	numdvars++; 
 	pvar->isdvar=1;
 	/* create a GrADS-friendly variable name */
-	strncpy(pvar->abbrv, pvar->longnm, 15);
-	pvar->abbrv[15] = '\0';
-	lowcas(pvar->abbrv);
+	gavarname(pvar, pvar->longnm, strlen(pvar->longnm));
       }
     }
     i++; pvar++;
@@ -1751,6 +1748,7 @@ cleanup:
 
 gaint isdvar(struct gafile *pfi, struct gavar *var, 
 	   gaint xdimid, gaint ydimid, gaint zdimid, gaint tdimid, gaint edimid) {
+  size_t len;
   gaint i, hasX, hasY, hasZ, hasT, hasE;
   struct gaattr *attr; 
 
@@ -1799,19 +1797,11 @@ gaint isdvar(struct gafile *pfi, struct gavar *var,
     attr = NULL;
     attr = find_att(var->longnm, pfi->attr, "long_name");
     if (attr == NULL) attr = find_att(var->longnm, pfi->attr, "standard_name");
-    if (attr == NULL) {
-      strncpy(var->varnm,var->longnm,159);
-      var->varnm[160] = '\0';
-    }
+    if (attr == NULL) var->varnm = var->longnm;
     else {
-      if (attr->len < 160) {
-	strcpy(var->varnm,(char*)attr->value);
-	var->varnm[attr->len-1] = '\0';
-      }
-      else {
-	strncpy(var->varnm,(char*)attr->value,159);
-	var->varnm[160] = '\0';
-      }
+      len = strlen((char*)attr->value);
+      if (attr->len>0 && len>(size_t)(attr->len-1)) len = attr->len-1;
+      var->varnm = gakeep((char*)attr->value,len);
     }
     return Success;
   }
@@ -1829,6 +1819,7 @@ gaint    rc,i,len,flag=0,status=0;
 #if USEHDF == 1
 int32 hstart[16],hcount[16];
 int32 rank,natts,dim_sizes[H4_MAX_VAR_DIMS],dtype,sds_id;
+char sdsname[H4_MAX_NC_NAME+1];
 int32 *idata=NULL;
 uint32 *uidata=NULL;
 #endif
@@ -1863,7 +1854,7 @@ uint32 *uidata=NULL;
   if (pfi->ncflg==2) {
     /* get the data type */
     if ((sds_id = SDselect(pfi->sdid,coord->sdvid))==FAIL) return Failure;
-    rc = SDgetinfo(sds_id, coord->longnm, &rank, dim_sizes, &dtype, &natts);
+    rc = SDgetinfo(sds_id, sdsname, &rank, dim_sizes, &dtype, &natts);
     if (rc == -1) {
       gaprnt(0,"sdfdeflev: unable to determine coordinate axis data type\n");
       goto err1;
@@ -2631,7 +2622,10 @@ err:
 /* gafile structure should already be initialized */
 gaint read_metadata (struct gafile *pfi) {
 struct gavar *pvar;
-gaint rc,i,ii,j,len,ngatts,natts,ndims,nvars,status,oflg,dummy;
+gaint rc,i,ii,ngatts,natts,ndims,nvars,status,oflg,dummy;
+#if USEHDF ==1
+gaint j;
+#endif
 size_t sz,size=0;
 char name[300];
 #if USEHDF ==1
@@ -2828,8 +2822,9 @@ char dimname[H4_MAX_NC_NAME+1];
       pvar->ncvid = i;
     }
 #endif
-    len = strlen(name);
-    strncpy(pvar->longnm,name,len+1);
+    pvar->longnm = gakeep(name,strlen(name));
+    pvar->abbrv = pvar->varnm = "";
+    pvar->was = NULL;
 
     /* Retrieve variable attribute values */
 #if USEHDF==1
@@ -2960,7 +2955,7 @@ gaint init_standard_arrays (gaint time_type) {
 /* Return an attribute structure, given the variable and attribute names.
    The varname argument may be "global", "ALL", or a specific variable name. */
 
-struct gaattr *find_att (char *varname, struct gaattr *first_att, char *attname) {
+struct gaattr *find_att (const char *varname, struct gaattr *first_att, const char *attname) {
   static struct gaattr *attr = NULL;
   
   attr = first_att;
@@ -2987,7 +2982,7 @@ struct gaattr *find_att (char *varname, struct gaattr *first_att, char *attname)
 
 
 /* read netcdf attribute information for a file or variable */
-gaint read_hdfatts (gaint sdid, char *vname, gaint natts, struct gafile *pfi) 
+gaint read_hdfatts (gaint sdid, const char *vname, gaint natts, struct gafile *pfi) 
 {
 #if USEHDF ==1 
 struct gaattr *attrib=NULL,*newattrib=NULL;
@@ -3259,7 +3254,7 @@ size_t sz;
 
 /* read netcdf attribute information for a file or variable */
 /* gaint read_ncatts (gaint cdfid, gaint varid, char *vname, gaint natts, struct gafile *pfi)  */
-gaint read_ncatts (gaint cdfid, gaint varid, char *vname, gaint natts, struct gafile *pfi) 
+gaint read_ncatts (gaint cdfid, gaint varid, const char *vname, gaint natts, struct gafile *pfi) 
 {
 #if USENETCDF == 1
 struct gaattr *attrib=NULL,*newattrib=NULL;
@@ -3501,7 +3496,7 @@ nc_type type;
 
 
 /* find a dimension id, given the dimension name */
-gaint find_dim (struct gafile *pfi, char *name) {
+gaint find_dim (struct gafile *pfi, const char *name) {
   gaint i;
   for (i=0; i<pfi->nsdfdims; i++) {
     if (!strcmp (pfi->sdfdims[i].name, name)) return(pfi->sdfdims[i].id);
@@ -3520,6 +3515,7 @@ gaint read_one_dimension (struct gafile *pfi, struct gavar *coord,
 
 #if USEHDF == 1 
   int32 lst,lcnt,sds_id,dtype,rank,dim_sizes[H4_MAX_NC_DIMS],natts;
+  char sdsname[H4_MAX_NC_NAME+1];
   float32  fdata;
   int32    idata;
   uint32   uidata;
@@ -3530,7 +3526,7 @@ gaint read_one_dimension (struct gafile *pfi, struct gavar *coord,
     lcnt=count;
     /* get the data type */
     if ((sds_id = SDselect(pfi->sdid,coord->sdvid))==FAIL) return Failure;
-    rc = SDgetinfo(sds_id, coord->longnm, &rank, dim_sizes, &dtype, &natts);
+    rc = SDgetinfo(sds_id, sdsname, &rank, dim_sizes, &dtype, &natts);
     if (rc == -1) {
       gaprnt(0,"sdfdeflev: unable to determine coordinate axis data type\n");
       return Failure;
@@ -3590,7 +3586,7 @@ gaint read_one_dimension (struct gafile *pfi, struct gavar *coord,
 
 
 /* find a variable pointer, given the variable name */
-struct gavar *find_var (struct gafile *pfi, char *varname) {
+struct gavar *find_var (struct gafile *pfi, const char *varname) {
   gaint i;
   struct gavar *pvar;
   i=0;
@@ -4226,7 +4222,7 @@ size_t sz;
           goto retrn;
         }
 	/* Allow comments between VARS and ENDVARS */
-        if (!isalnum(*(mrec))) {
+        if (!gavarline(mrec)) {
 	  /* Parse comment if it contains attribute metadata  */
 	  if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
 	    if ((ddfattr(mrec,pfi)) == -1) goto retrn;
@@ -4336,7 +4332,7 @@ size_t sz;
       goto err1;
     }
     pfi->ens1 = ens;
-    snprintf(ens->name,15,"1");
+    ens->name = "1";
     ens->length = pfi->dnum[TINDEX];
     ens->gt = 1;
     gr2t(pfi->grvals[TINDEX],1.0,&ens->tinit);
@@ -4496,48 +4492,13 @@ size_t sz;
     or just the abbrv with no long name */
 
 gaint getncvnm (struct sdfnames *var, char *mrec) {
-gaint ib,i,j,k,len,flag;
+struct gavar names;
 
-  ib = 0;
-  while (*(mrec+ib)==' ') ib++;
-
-  if (*(mrec+ib)=='\0' || *(mrec+ib)=='\n') return(1);
-
-  /* Scan for the '=>' string */
-  len = 0;
-  i = ib;
-  flag = 0;
-
-  while (1) {
-    if (*(mrec+i)==' ' || *(mrec+i)=='\0' || *(mrec+i)=='\n') break;
-    if (*(mrec+i)=='=' && *(mrec+i+1)=='>') {
-      flag = 1;
-      break;
-    }
-    len++ ; i++; 
-  }
-
-  if (flag) {
-    if (len>(gaint)sizeof(var->longnm)-1) return (1);
-    for (j=ib; j<i; j++) {
-      k = j-ib;
-      var->longnm[k] = *(mrec+j); 
-    }
-    var->longnm[len] = '\0';
-    i+=2;
-  } else {
-    i = 0;
-    var->longnm[0] = '\0';
-  } 
-
-  if (*(mrec+i)=='\n' || *(mrec+i)=='\0') return (1);
-
-  getwrd(var->abbrv, mrec+i, 15);
-  lowcas(var->abbrv);
-
-  /* Check if 1st character is lower-case alphabetic */
-  if (islower(*(var->abbrv))) return(0);
-  else return (1);
+  if (getvnm(&names,mrec)) return (1);
+  var->longnm = names.longnm;
+  var->abbrv = names.abbrv;
+  var->was = names.was;
+  return (0);
 }
 
 /* Initialize parms structure */

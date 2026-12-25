@@ -78,7 +78,9 @@ DIFFERENT = [
     ('texts', r'^sdfopen (calendar_noleap|cartesian|no_coords|no_levels|packed_1|profile|zonal_mean)\.nc ', '',
      'sdfopen opens files with 365-day years, with distances, and without some of the coordinates, here'),
     ('texts', r'^sdfopen netcdf4_types\.nc ', '', 'the unsigned and 64-bit numbers of NetCDF-4 are read here, also in attributes'),
-    ('texts', r'^sdfopen long_names\.nc ', '', 'a variable is described by its long_name here'),
+    ('texts', r'^sdfopen long_names\.nc ', '', 'names are not cut here (1.0.19), and a variable is described by its long_name'),
+    ('texts', r'^open names\.ctl > q (ctlinfo|file)$', 'avariablewithal ', 'names are not cut after fifteen letters here (1.0.19)'),
+    ('texts', r'^open numbername\.ctl ', '', 'a name may begin with a digit here (1.0.19)'),
     ('texts', r'^sdfopen uneven_times\.nc ', '', 'sdfopen warns of times that are not evenly spaced, here'),
 ]
 

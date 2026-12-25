@@ -5028,7 +5028,7 @@ gaint write_kml(struct gacmn *pcm, gadouble *tpts) {
  if ((fwrite(pout,sizeof(char),strlen(pout),kmlfp))!=strlen(pout)) {err=1; goto cleanup;}
  snprintf(pout,1255,"  <GroundOverlay>\n");
  if ((fwrite(pout,sizeof(char),strlen(pout),kmlfp))!=strlen(pout)) {err=1; goto cleanup;}
- snprintf(pout,1255,"    <name>%s</name>\n",pgr->pvar->varnm);
+ snprintf(pout,1255,"    <name>%s</name>\n",pgr->pvar ? pgr->pvar->varnm : "");
  if ((fwrite(pout,sizeof(char),strlen(pout),kmlfp))!=strlen(pout)) {err=1; goto cleanup;}
  snprintf(pout,1255,"    <Icon>\n");
  if ((fwrite(pout,sizeof(char),strlen(pout),kmlfp))!=strlen(pout)) {err=1; goto cleanup;}

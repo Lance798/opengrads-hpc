@@ -291,7 +291,7 @@ ENDVARS
 - vars
 + vars 6
 + u=>zonal 6 99 with a name of its own
-+ avariablewithalongname 6 99 fifteen letters are kept
++ avariablewithalongname 6 99 the original keeps fifteen letters
 + w,2=>other 6 99 with a number
 + x_1 0 99 with an underscore
 + surface 0,1000 99 one level
@@ -317,6 +317,11 @@ ENDVARS
 - vars
 + vars 1
 + 1u 6 99 starts with a number
++ endvars
+=== onlynumber
+- vars
++ vars 1
++ 12 6 99 is no name
 + endvars
 === novalue
 - vars

@@ -90,7 +90,7 @@ char *rec;
 #define NEXTREC (garecnext(&line,descr) ? 1 : (rec=line.rec, mrec=line.mrec, 0))
 
 gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
-  struct gavar *pvar,*pvar2;
+  struct gavar *pvar,*pvar2,*pu,*pv;
   struct gaens *ens;
   struct dt tdef,tdefe,tdefi,dt1,dt2;
   struct gaindx *pindx;
@@ -107,7 +107,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
   gaint acumstride=0, npairs, idum;
   gaint size=0,rc,len,swpflg,cnt,flag,tim1,tim2;
   gaint flgs[8],e,t,i,j,ii,jj,err,hdrb,trlb,mflflg,cal365;
-  gaint mcnt,maxlv,foundvar1,foundvar2;
+  gaint mcnt,maxlv;
   size_t sz;
   struct garec line={NULL,NULL,NULL,0,0};
   char *rec, *mrec, *ch, *pos, *sname, *vectorpairs, *pair, *vplist;
@@ -1248,6 +1248,8 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
       i = 0;
       while (i<pfi->vnum) {
 	/* initialize variables in the pvar structure */
+	pvar->abbrv = pvar->longnm = pvar->varnm = "";
+	pvar->was = NULL;
 	pvar->offset = 0; 
 	pvar->recoff = 0;
 	pvar->ncvid = -999;
@@ -1285,7 +1287,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	   test for non-alpha-numeric characters, which normally indicate a comment, 
 	   check if first char is not slash, if so, then it's a comment, otherwise  
 	   it's a legitimate hdf5 variable declaration. */
-        if (!isalnum(*(mrec)) && (strncmp("/",mrec,1)!=0)) {
+        if (!gavarline(mrec) && *mrec!='/') {
 	  /* Parse comment if it contains attribute metadata  */
 	  if ((strncmp("*:attr",mrec,6)==0) || (strncmp("@",mrec,1)==0)) {
 	    if ((ddfattr(mrec,pfi)) == -1) goto retrn;
@@ -1383,7 +1385,9 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	pvar->nh5vardims += pvar->nvardims;  
 
 	/* parse the variable description */
-        getstr (pvar->varnm,mrec+(ch-rec),160);
+	pos = mrec+(ch-rec);
+	for (len=strlen(pos); len>0 && (pos[len-1]=='\n' || pos[len-1]=='\r' || pos[len-1]==' '); len--);
+	pvar->varnm = gakeep(pos,len);
 
 	/* var_t is for data files with dimension sequence: X, Y, Z, T, V */
 	if ((pvar->units[0]==-1) && 
@@ -1482,7 +1486,7 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	goto err8;
       }
       pfi->ens1 = ens;
-      snprintf(ens->name,15,"1");
+      ens->name = "1";
       ens->length = pfi->dnum[3];
       ens->gt = 1;
       gr2t(pfi->grvals[3],1,&ens->tinit);
@@ -1895,28 +1899,12 @@ gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
 	    getstr(var2, pair+(i+1), strlen(pair)-i+1);
 	    npairs++;
 
-	    /* loop through variable list */
-	    foundvar1=foundvar2=0;
-	    pvar = pfi->pvar1;
-	    for (j=1; j<=pfi->vnum; j++) {
-	      /* if variable names match, set flags */
-	      if (cmpwrd(pvar->abbrv,var1)) foundvar1=j;
-	      if (cmpwrd(pvar->abbrv,var2)) foundvar2=j;
-	      pvar++;
-	    }
-	    if (foundvar1 && foundvar2) {
-	      pvar = pfi->pvar1;
-	      for (j=1; j<=pfi->vnum; j++) {
-		/* if we've found both variables, set pvar->vecpair */
-		if (cmpwrd(pvar->abbrv,var1)) {
-		  pvar->vecpair=npairs;
-		  pvar->isu=1;    /* trip flag for u-component */
-		}
-		if (cmpwrd(pvar->abbrv,var2)) {
-		  pvar->vecpair=npairs;
-		}
-		pvar++;
-	      }
+	    /* mark the two variables, the first one as the u-component */
+	    pu = gavarnamed(pfi,var1);
+	    pv = gavarnamed(pfi,var2);
+	    if (pu && pv) {
+	      pu->vecpair = pv->vecpair = npairs;
+	      pu->isu = 1;
 	    }
 	    else {
 	      snprintf(pout,1255,"Warning: VECTORPAIRS variables %s,%s were not found \n",var1,var2);

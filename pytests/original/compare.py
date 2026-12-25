@@ -36,6 +36,17 @@ def noise(seed):
     return lambda: draw()-0.5
 
 
+# The same variables with names of more than fifteen letters, of which some are alike in the first fifteen, and one that
+# begins with a digit
+LONG = {'u': 'component_of_the_wind_along_x', 'v': 'component_of_the_wind_along_y', 'q': '2m_specific_humidity',
+        'ps': 'pressure_at_the_surface'}
+
+
+def in_long_names(asked):
+    """A command for these variables. The last argument of const() is no name but an option: const(v,0,-u)"""
+    return re.sub(r',-u\)|(?<![\w.])(u|v|q|ps)\b', lambda m: LONG[m.group(1)] if m.group(1) else m.group(0), asked)
+
+
 def descriptor(name, dset, axes, variables, options='little_endian', more=()):
     lines = ['dset ^'+dset, 'options '+options, 'undef %.1f' % MISSING, 'title data of '+name, *axes, *more,
              'vars %d' % len(variables), *('%s %d 99 %s' % v for v in variables), 'endvars', '']
@@ -102,6 +113,7 @@ def make_data():
     # the same numbers, stored in other ways
     descriptor('reversed', 'reversed.dat', axes, variables, 'big_endian sequential yrev zrev')
     descriptor('parts', 'part%t3.dat', axes, variables, 'template little_endian')
+    descriptor('longnames', 'grid.dat', axes, [(LONG.get(name, name), levels, title) for name, levels, title in variables])
 
     # A region: uneven latitudes, heights in meters, months
     lats = '10 11.5 13.4 15.6 18 20.3 22.4 24.1 25.6 27 28.2'
@@ -174,7 +186,7 @@ def make_descriptors():
 
 
 # These hold the same numbers; what is calculated from the first is calculated from each
-STORED_ALIKE = {'open grid.ctl': ['open reversed.ctl', 'open parts.ctl']}
+STORED_ALIKE = {'open grid.ctl': ['open reversed.ctl', 'open parts.ctl', 'open longnames.ctl']}
 
 # Averages and the like are calculated point by point, or from whole sections that are read at once. The program
 # chooses, unless it is told to do the one or the other.
@@ -459,9 +471,11 @@ def main():
             for n, (setup, items) in enumerate(load(part)):
                 for k, (opened, settings) in enumerate(ways(part, setup[0])):
                     how = ' '.join('%s=%s' % one for one in settings.items())
-                    jobs.append(([opened, *setup[1:]], how, items, pool.submit(
-                        program.answers, part, '%s%d-%d' % (part[0], n, k), [opened, *setup[1:]],
-                        [item.asked for item in items], settings)))
+                    name = in_long_names if opened == 'open longnames.ctl' else str
+                    first = [opened, *map(name, setup[1:])]
+                    jobs.append((first, how, items, pool.submit(
+                        program.answers, part, '%s%d-%d' % (part[0], n, k), first,
+                        [name(item.asked) for item in items], settings)))
             for setup, how, items, job in jobs:
                 for item, got in zip(items, job.result()):
                     asked += 1

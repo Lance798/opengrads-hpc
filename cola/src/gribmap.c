@@ -239,7 +239,7 @@ printf("   -v        verbose option shows details of the mapping\n");
 printf("\n");
 }
 
-void gaprnt (gaint i, char *ch) {
+void gaprnt (gaint i, const char *ch) {
   printf ("%s",ch);
 }
 
