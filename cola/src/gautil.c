@@ -1948,15 +1948,14 @@ struct gagrid was=*pgr;
   pgr->ivals  = was.jvals;   pgr->jvals  = was.ivals;
   pgr->iavals = was.javals;  pgr->javals = was.iavals;
   pgr->ilinr  = was.jlinr;   pgr->jlinr  = was.ilinr;
+  pgr->alocf  = ((was.alocf&1)<<1) | ((was.alocf&2)>>1);
 }
 
 void gagfre (struct gagrid *pgr) {
 
   if (pgr==NULL) return;
-  if (pgr->alocf) {
-    if (pgr->ivals != NULL) gree(pgr->ivals,"f88");
-    if (pgr->jvals != NULL) gree(pgr->jvals,"f89");
-  }
+  if ((pgr->alocf&1) && pgr->ivals!=NULL) gree(pgr->ivals,"f88");
+  if ((pgr->alocf&2) && pgr->jvals!=NULL) gree(pgr->jvals,"f89");
   if (pgr->idim>-1) {
     if (pgr->grid != &(pgr->rmin)) gree(pgr->grid,"f90");
     if (pgr->umask != &(pgr->umin)) gree(pgr->umask,"f91");

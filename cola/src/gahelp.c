@@ -351,8 +351,8 @@ static const struct gahelp sets[] = {
   {"frame",    "set frame on|off|circle", NULL, "on off circle",
                "The frame around a plot.",
                "gradcomdsetframe"},
-  {"fwrite",   "set fwrite <-be|-le> <-sq|-st> <-ap|-cl> filename", "set fwrite -le ~/out.dat", "-be -le -sq -st -ap -cl",
-               "The file for gxout fwrite, and how numbers are written to it.",
+  {"fwrite",   "set fwrite <-be|-le> <-sq|-st> <-ap|-cl> <-ex> filename", "set fwrite -le ~/out.dat", "-be -le -sq -st -ap -cl -ex",
+               "The file for gxout fwrite, and how numbers are written to it. -ex leaves out the grid points around limits of set x and set y that lie in between.",
                "gradcomdsetfwrite"},
   {"geotiff",  "set geotiff <-flt|-dbl> filename_root", "set geotiff ~/map", "-flt -dbl",
                "The file for gxout geotiff.",
@@ -1315,7 +1315,7 @@ gaint i;
   if (!strcmp(w1,"set")) {
     if (w2[0]=='\0') { say(find(cmds,"set")); return; }
     if ((h=find(sets,w2))!=NULL) { say(h); return; }
-    if (!suggest(w2,sets,0,NULL)) say(find(cmds,"set"));
+    if (!gaisoption(w2) && !suggest(w2,sets,0,NULL)) say(find(cmds,"set"));
     return;
   }
   if (!strcmp(w1,"q") || !strcmp(w1,"query")) {

@@ -121,7 +121,14 @@ options template
 tdef time 72 linear 00z01jul2024 1hr
 ```
 
-檔案裡有系集時，所有成員都會開啟；第一個檔案不在也沒關係 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。
+檔案裡有系集時，所有成員都會開啟；第一個檔案不在也沒關係 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。每個成員各有檔案時，檔名裡用 `%e`，再列出成員 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>：
+
+```text title="members.xdf"
+dset ^%e.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+edef %nodim% 3 names c00 p01 p02
+```
 
 ## 模式網格 {#model-grids}
 

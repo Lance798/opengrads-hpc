@@ -1,6 +1,6 @@
 # 設定總覽
 
-全部都以 `set` 開頭。打完 `set` 加空白後按 `Tab` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span> 也會列出。設定打錯時什麼都不會改 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，並會顯示正確的寫法。
+全部都以 `set` 開頭。打完 `set` 加空白後按 `Tab` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span> 也會列出。出現 `SET error` 時什麼都不會改 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，並會顯示正確的寫法。
 
 和單張圖有關的設定，多半在清掉畫面後失效；頁面、地圖、座標軸的設定則會保留到 `reset`。
 

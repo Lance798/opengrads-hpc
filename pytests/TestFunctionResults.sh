@@ -513,6 +513,17 @@ class Functions(unittest.TestCase):
                 self.assertEqual(got[:3], got[3:], text)
                 self.assertIn('Time = 12:00Z01JAN2020  Val = 2' if 'gone.ctl' in setup[0] else 'Lev = 850', got[0])
 
+    def test_axis_of_a_result_in_a_loop(self):
+        """s2g1d makes a time axis of its own, which went away with the first member while eloop still used it."""
+        write_stations('own', [[('s1', 20, 120, 100+t)] for t in range(4)])
+        (ROOT/'loop.dat').write_bytes(struct.pack('<8f', *range(1, 9)))
+        (ROOT/'loop.ctl').write_text('dset ^loop.dat\noptions little_endian\nundef -999\nxdef 1 linear 120 1\nydef 1 linear 20 1\nzdef 1 levels 1000\n'
+                                     'tdef 4 linear 00z01jan2020 6hr\nedef 2 names a b\nvars 1\nw 0 99 w\nendvars\n')
+        got = grads('open loop.ctl\nopen own.ctl\nset x 1\nset y 1\nset z 1\nset t 1 4\nset e 1 2\nset gxout print\nset prnopts %g 4 1\n'
+                    'd eloop(s2g1d(v.2(stid=s1)))\nd eloop(w)\nset gxout contour\nd eloop(s2g1d(v.2(stid=s1)))\nq w2gr 12z01jan2020 2')
+        self.assertEqual(re.findall(r'^((?:\d+ ){4})$', got, re.M), ['100 101 102 103 ']*2+['1 2 3 4 ', '5 6 7 8 '], got)
+        self.assertIn('Tdim = 3  Edim = 2', got)
+
     def test_names_of_members(self):
         """The names of ensemble members have any length, and an expression, which is in small letters, finds them."""
         names = ['Member_With_A_Long_Name_01', 'Member_With_A_Long_Name_02', 'r1i1p1f1']

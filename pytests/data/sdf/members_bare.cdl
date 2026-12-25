@@ -1,0 +1,22 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// Two members of an ensemble, of which the file has the dimension and nothing else.
+netcdf members_bare {
+dimensions:
+  ens = 2 ;
+  time = 2 ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  double time(time) ;
+    time:units = "days since 2020-01-01" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(ens, time, lat, lon) ;
+data:
+  time = 0, 1 ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 110, 111, 112, 113,  120, 121, 122, 123,  1110, 1111, 1112, 1113,  1120, 1121, 1122, 1123 ;
+}

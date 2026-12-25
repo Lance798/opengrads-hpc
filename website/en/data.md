@@ -135,7 +135,15 @@ tdef time 72 linear 00z01jul2024 1hr
 ```
 
 If the files hold an ensemble, all its members are there, and the first file may be
-missing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
+missing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>. When each member has files of its own, put `%e` into
+their name, and list the members <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>:
+
+```text title="members.xdf"
+dset ^%e.%y4%m2%d2.nc
+options template
+tdef time 72 linear 00z01jul2024 1hr
+edef %nodim% 3 names c00 p01 p02
+```
 
 ## Model grids
 

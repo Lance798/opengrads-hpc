@@ -921,7 +921,16 @@ gadouble *vals=(gadouble *)galloc(sizeof(minute),"tvals");
   return (0);
 }
 
-/* The name %nodim% stands for one time, which is no dimension of the file */
+/* The name %nodim% stands for an axis that is no dimension of the files */
+
+static gaint isnodim (struct xdf *xdf, gaint dim) {
+  if (strncasecmp(xdf->axis[dim].name,"%nodim%",7)) return (0);
+  gree (xdf->axis[dim].name,"argtext");
+  xdf->axis[dim].name = NULL;
+  return (1);
+}
+
+/* There is one time then */
 
 static gaint xdftdef (struct ddf *d) {
 struct xdf *xdf=d->xdf;
@@ -929,11 +938,7 @@ gaint rc,none;
 
   rc = xdfaxisname(d,3);
   if (rc) return (rc);
-  none = !strncasecmp(xdf->axis[3].name,"%nodim%",7);
-  if (none) {
-    gree (xdf->axis[3].name,"argtext");
-    xdf->axis[3].name = NULL;
-  }
+  none = isnodim(xdf,3);
   xdf->axis[3].known = none || goeson(d);
   if (!goeson(d)) return (none && ganotimes(d->pfi) ? NOMEMORY : 0);
   rc = ddftdef(d);
@@ -944,14 +949,16 @@ gaint rc,none;
   return (rc);
 }
 
-/* The size of an ensemble, and the names of its members, are optional, too */
+/* The size of an ensemble, and the names of its members, are optional, too.  With
+   %nodim% each member has files of its own, which %e in their name tells. */
 
 static gaint xdfedef (struct ddf *d) {
 gaint rc;
   rc = xdfaxisname(d,4);
   d->xdf->members = 0;
-  if (rc || !goeson(d)) return (rc);
-  d->xdf->axis[4].known = 1;
+  if (rc) return (rc);
+  d->xdf->axis[4].known = isnodim(d->xdf,4) || goeson(d);
+  if (!goeson(d)) return (0);
   if (axissize(d,4)) return (BADLINE);
   if (gamembers(d->pfi)) return (NOMEMORY);
   if (!argnext(&(d->args)) || !argis(&(d->args),"names")) return (0);
@@ -1297,13 +1304,19 @@ gaint i,j;
 
 static gaint pascals (struct ddf *d) {
 struct gafile *pfi=d->pfi;
+gadouble *levels=pfi->grvals[2],*back=pfi->abvals[2];
 gaint i;
   if (!pfi->pa2mb || d->mflag!=1) return (0);
   if (pfi->idxflg!=2) {
     gaprnt (2,"Do not use Pascals as pressure units unless data format is GRIB2\n");
     return (BADLINE);
   }
-  for (i=1; i<=pfi->dnum[2]; i++) pfi->grvals[2][i] = pfi->grvals[2][i]/100;
+  if (pfi->linear[2]) {            /* the step, and what comes before the first one */
+    levels[0] = levels[0]/100;
+    levels[1] = levels[1]/100;
+    back[0] = back[0]*100;         /* the way back; back[1] is a grid number */
+  }
+  else for (i=1; i<=pfi->dnum[2]; i++) levels[i] = levels[i]/100;
   return (0);
 }
 #endif

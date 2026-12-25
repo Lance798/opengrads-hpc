@@ -36,6 +36,8 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | Numbers of two bytes in a file with `options sequential`<br><small>201 to 206 at the second time. From there on, values came from the place beside.</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="Since this version">1.0.18+</span> |
 | A GRIB descriptor that got or lost a variable after `gribmap`<br><small>Temperature at 500 hPa, 266.4 K. From the second time on, values came from another level or variable.</small> | `set t 2`<br>`d ta` | 288.7 | **`open` says to run `gribmap` again** | <span class="since" title="Since this version">1.0.18+</span> |
 | The second member of an ensemble in files that `xdfopen` takes as one | `set e 2`<br>`d v` | missing | **1210** | <span class="since" title="Since this version">1.0.18+</span> |
+| Levels that a descriptor names for `xdfopen`<br><small>`zdef plev`, with 1000, 850, and 500 hPa in the file. They were upside down.</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="Since this version">1.0.18+</span> |
+| Numbers written with `set fwex`, for a region in degrees<br><small>5 by 6 grid points. The rest came from beside the grid.</small> | `set lon 101 120`<br>`d ts` | 230 numbers | **30 numbers** | <span class="since" title="Since this version">1.0.18+</span> |
 | Title of a NetCDF-4 file, if it is of the type string<br><small>So are the descriptions of the variables, which were empty.</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="Since this version">1.0.18+</span> |
 
 ### Functions

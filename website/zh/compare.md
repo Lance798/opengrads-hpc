@@ -36,6 +36,8 @@ opengrads-hpc 是 OpenGrADS 2.2.1.oga.1 的延續。原本的腳本和 ctl 檔�
 | 用 `options sequential` 讀兩個位元組的整數<br><small>第二個時間應該是 201 到 206。從第二個時間起，讀到的都是旁邊的值。</small> | `set t 2`<br>`d n` | 202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206 &nbsp;12 | **201 &nbsp;202 &nbsp;203 &nbsp;204 &nbsp;205 &nbsp;206** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 跑過 `gribmap` 之後，GRIB 的 ctl 檔又增減了變數<br><small>500 hPa 的溫度應該是 266.4 K。從第二個時間起，讀到的是別層或別的變數。</small> | `set t 2`<br>`d ta` | 288.7 | **`open` 會提醒重跑 `gribmap`** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | 用 `xdfopen` 把多個檔案當成一個時，系集的第二個成員 | `set e 2`<br>`d v` | 缺值 | **1210** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| `xdfopen` 的描述檔指定了高度變數<br><small>`zdef plev`，檔案裡是 1000、850、500 hPa。原版上下顛倒。</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="從這一版開始">1.0.18+</span> |
+| 用度數設範圍後，以 `set fwex` 寫出的數字<br><small>範圍有 5 × 6 個格點，多出來的是網格以外的記憶體內容。</small> | `set lon 101 120`<br>`d ts` | 230 個 | **30 個** | <span class="since" title="從這一版開始">1.0.18+</span> |
 | NetCDF-4 檔的標題，類型是字串時<br><small>變數說明也一樣，原版是空的。</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="從這一版開始">1.0.18+</span> |
 
 ### 函數
