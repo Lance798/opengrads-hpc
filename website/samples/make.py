@@ -8,6 +8,7 @@ cloud.*      an hour of small cumulus clouds over 6 x 6 km, made up
 monthly.*    ten years of monthly surface temperature, made up
 stations.*   temperature and wind at places in Taiwan, made up
 storm/       a run of the model VVMex, as it writes it; see vvmex.py
+taiwan/      another one, with terrain
 
 Needs numpy and netCDF4. The numbers are the same every time.
 """

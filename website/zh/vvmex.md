@@ -2,7 +2,7 @@
 
 [VVMex](https://github.com/Aaron-Hsieh-0129/VVMex) 是雲解析模式。這一頁整理跑完一個個案之後最常畫的圖。其他模式換掉變數名稱也能用。
 
-圖來自真正的模擬：VVMex 的 `p3_bubble_shear` 個案，有垂直風切的對流風暴，512 個 500 公尺的網格、31 個時間。想照著畫，把 [vvmex-samples.zip](vvmex-samples.zip) 解壓縮，在那個資料夾執行 `opengrads -l`。畫自己的個案時，改成開啟自己的 `vvm.ctl`。
+圖來自真正的模擬。前半是 VVMex 的 `p3_bubble_shear` 個案，有垂直風切的對流風暴，512 個 500 公尺的網格、31 個時間。想照著畫，把 [vvmex-samples.zip](vvmex-samples.zip) 解壓縮，在那個資料夾執行 `opengrads -l`。畫自己的個案時，改成開啟自己的 `vvm.ctl`。
 
 ## 開啟輸出 {#open-a-run}
 
@@ -265,6 +265,144 @@ animate 3 last
 ```
 
 ![風暴三小時的發展：冰與雨水](img/vvmex-movie.webp){ width="640" loading=lazy }
+
+## 台灣：地形上的雲 {#taiwan-clouds-over-the-terrain}
+
+從這裡開始是另一個個案 `taiwanvvm`：夏季的一天，當地時間 05:00 到 12:30，網格 4 公里，每 30 分鐘輸出一次。`vvm.ctl` 的日期固定是 1998 年 1 月 1 日，小時則是當地時間。
+
+模式各層的高度固定，山會佔掉下面幾層。`topo` 是地面上第一層的編號，`zslice(lev,topo)` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.13+</span> 就是它的高度。`set rgb` 的第四個數字是透明度，所以薄雲底下看得到地形。
+
+```grads
+open taiwan/vvm.ctl
+set mpdset hires
+set lon 119 123
+set lat 21.5 25.8
+set z 1
+set xlint 1
+set ylint 1
+set t 16
+color -levs 130 400 800 1200 1600 2000 2500 -kind (70,120,170)->(120,170,110)->(210,190,130)->(120,80,50)
+d zslice(lev,topo)
+set rgb 60 255 255 255 0
+set rgb 61 255 255 255 80
+set rgb 62 255 255 255 140
+set rgb 63 255 255 255 200
+set rgb 64 255 255 255 250
+set clevs 0.02 0.05 0.1 0.3
+set ccols 60 61 62 63 64
+d zint((qc+qi)*rhobar)
+draw title Clouds over the terrain
+animate 6 last
+```
+
+![台灣山區上午的雲](img/vvmex-taiwan-clouds.webp){ width="640" loading=lazy }
+
+## 台灣：近地面 {#taiwan-near-the-ground}
+
+`u` 和 `v` 在網格的邊上，`vvmtopo topo` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.15+</span> 會算出它們在地面上的第一層：`topou` 和 `topov`。
+
+```grads
+open taiwan/vvm.ctl
+set mpdset hires
+set lon 119 123
+set lat 21.5 25.8
+set z 1
+set xlint 1
+set ylint 1
+set t 16
+color 14 32 2
+d zslice(th*pibar,topo)-273.15
+cbarn
+vvmtopo topo
+set arrscl 0.5 10
+set cthick 6
+d skip(zslice(u,topou),4,4);zslice(v,topov)
+draw title Temperature [`ao`nC] and wind at the lowest level
+```
+
+![台灣近地面的溫度與風](img/vvmex-taiwan-wind.webp){ width="640" loading=lazy }
+
+## 台灣：穿過山區的剖面 {#taiwan-through-the-mountains}
+
+最後一個 `d` 把地面以下塗成灰色。
+
+```grads
+open taiwan/vvm.ctl
+set mpdraw off
+set t 16
+set lat 24.5
+set lon 120 122.2
+set lev 0 14000
+set parea 1 10.5 1.7 7.8
+set xlint 0.5
+set yaxis 0 14 2
+color -levs 0.01 0.1 0.5 1 2 3 -kind white->(150,200,245)->(20,60,160)
+d (qc+qi)*1000
+xcbar 2 9.5 0.6 0.8 -edge triangle
+set gxout contour
+set clab off
+set ccolor 2
+set cthick 8
+set clevs 0.1 1
+d qr*1000
+set ccolor 1
+set arrscl 0.4 15
+set arrlab off
+d skip(u,2,2);w
+set gxout grfill
+set clevs -9999
+set ccols 15 15
+d maskout(lev,zslice(lev,topo)-lev-1)
+draw title Cloud (shaded), rain (red) [g/kg], and wind at 24.5N
+draw ylab Height [km]
+```
+
+![穿過山區積雨雲的剖面](img/vvmex-taiwan-section.webp){ width="640" loading=lazy }
+
+## 台灣：累積雨量 {#taiwan-rain-so-far}
+
+`precip_liq_surf` 是從上一次輸出到這一次的平均，乘上 1800 秒就是這 30 分鐘的雨量。
+
+```grads
+open taiwan/vvm.ctl
+set mpdset hires
+set lon 119 123
+set lat 21.5 25.8
+set z 1
+set xlint 1
+set ylint 1
+set t 1
+color -levs 1 2 5 10 20 30 40 -kind white->(120,200,255)->(0,90,220)->(255,210,0)->(230,40,30)
+d sum(precip_liq_surf,t=1,t=last)*1800
+cbarn
+set gxout contour
+set clab off
+set ccolor 15
+set clevs 1000 2000
+d zslice(lev,topo)
+draw title Rain until 12:30 [mm], and terrain
+```
+
+![台灣的累積雨量與地形](img/vvmex-taiwan-rain.webp){ width="640" loading=lazy }
+
+## 台灣：地表熱通量 {#taiwan-heat-fluxes}
+
+`hfx` 乘 1004、`le` 乘 2.5e6 就是 W/m²。VVMex 只有陸地有這些值，海面是 0，所以只留下中午有通量的格點來平均。
+
+```grads
+open taiwan/vvm.ctl
+set z 1
+set lon 121
+set lat 23.5
+set t 1 15
+set xlabs 05 | 06 | 07 | 08 | 09 | 10 | 11 | 12
+plot -v aave(maskout(hfx,abs(hfx(t=15))-0.001),g)*1004 aave(maskout(le,abs(hfx(t=15))-0.001),g)*2.5e6 -t Sensible Latent -c 2 4 -m 0 -k 8 -r 0 400
+legend -xo 0.5
+draw title Heat fluxes over land [W/m`a2`n]
+draw xlab Local time
+```
+
+![上午陸地的可感熱與潛熱通量](img/vvmex-taiwan-fluxes.webp){ width="640" loading=lazy }
 
 ## 其他常用的量 {#other-quantities}
 

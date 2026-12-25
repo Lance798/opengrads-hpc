@@ -10,7 +10,11 @@ counted from 0 among those that are taken. make.py calls unpack().
 
 storm.xz     the case p3_bubble_shear with 4 rows and time steps of 4 s: a storm in sheared wind
 
-It was made with VVMex at commit 4882956.
+taiwan.xz    the case taiwanvvm with 128 x 128 columns of 4 km, 42 levels (dz 600, dz1 250), and time steps of
+             10 s, from 05 to 12:30 local time; fix_lonlat is false. The run ended at 12:54, since these time
+             steps are too long for its strongest storm. --at 15 --only-at u v w th qv
+
+Both were made with VVMex at commit 4882956.
 """
 import argparse
 import json
@@ -22,7 +26,7 @@ import netCDF4
 import numpy as np
 
 STEPS = {'u': 0.05, 'v': 0.05, 'w': 0.05, 'th': 0.02, 'qv': 1e-5, 'qc': 2e-6, 'qr': 2e-6, 'qi': 2e-6, 'zeta': 1e-5, 'eta': 1e-5,
-         'precip_liq_surf_mass': 1e-6, 'precip_ice_surf_mass': 1e-6, 'Tg': 0.05, 'hfx': 0.5, 'le': 0.5, 'swdn_sfc': 1, 'lwup_toa': 0.2,
+         'precip_liq_surf_mass': 1e-6, 'precip_ice_surf_mass': 1e-6, 'Tg': 0.05, 'hfx': 1e-3, 'le': 4e-7, 'swdn_sfc': 1, 'lwup_toa': 0.2,
          'topo': 1, 'lon': 1e-4, 'lat': 1e-4}
 
 
