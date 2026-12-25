@@ -1,0 +1,437 @@
+# Descriptors, right ones and wrong ones, for the texts that compare.py asks for. Added in 2026. GPLv2; see COPYING.
+# "=== name" starts name.ctl. Lines that stand in most of them are filled in: a line that starts with + is added to
+# those of "plain", and one that starts with - NAME takes the line with this keyword out of them.
+=== plain
+dset ^grid.dat
+options little_endian
+undef -999000000.0
+title one of many
+xdef 36 linear 0 10
+ydef 19 linear -90 10
+zdef 6 levels 1000 850 700 500 300 200
+tdef 26 linear 00z01jan2020 6hr
+vars 2
+u 6 99 zonal wind [m/s]
+v 6 99 meridional wind [m/s]
+endvars
+=== letters
+DSET ^grid.dat
+* a comment
+OPTIONS Little_Endian
+UnDef	-999000000.0
+
+TITLE   Large  and small,	blanks and tabs
+XDEF 36 LINEAR 0 10
+ydef  19   Linear  -90  10
+@ global String note a comment for all
+ZDEF 6 LEVELS 1000 850 700
+500 300
+200
+TDEF 26 LINEAR 00Z01JAN2020 6HR
+VARS 2
+U 6 99 Zonal Wind
+V 6 99 Meridional Wind
+ENDVARS
+=== gaust62
+- ydef
++ ydef 94 gaust62 1
+=== gausr40
+- ydef
++ ydef 102 gausr40 1
+=== gausr40part
+- ydef
++ ydef 20 gausr40 15
+=== gausr30
+- ydef
++ ydef 80 gausr30 1
+=== gausr20
+- ydef
++ ydef 52 gausr20 1
+=== gausr15
+- ydef
++ ydef 40 gausr15 1
+=== mom32
+- ydef
++ ydef 72 mom32 1
+=== gausr40toomany
+- ydef
++ ydef 30 gausr40 90
+=== xlevels
+- xdef
++ xdef 8 levels 0 10 25
++ 45 70
++ 100 140 200
+=== ylevelsdown
+- ydef
++ ydef 4 levels 30 20 10 0
+=== zdown
+- zdef
++ zdef 6 linear 1000 -100
+=== zheights
+- zdef
++ zdef 6 levels 10 500 1500 3000 6000 12000
+=== zone
+- zdef
++ zdef 1 linear 0 1
+=== zmixed
+- zdef
++ zdef 6 levels 1000 850 900 500 300 200
+=== zshort
+- zdef
++ zdef 6 levels 1000 850 700
+=== months
+- tdef
++ tdef 26 linear jan2000 1mo
+=== minutes
+- tdef
++ tdef 26 linear 12:30z5feb1999 15mn
+=== years
+- tdef
++ tdef 26 linear 00z15jul1950 1yr
+=== days
+- tdef
++ tdef 26 linear 27feb2020 1dy
+=== seconds
+- tdef
++ tdef 26 linear 00z01jan2020 30sc
+=== nocalendar
+- tdef
++ tdef 26 linear 27feb2020 1dy
++ options 365_day_calendar
+=== tzero
+- tdef
++ tdef 26 linear 00z01jan2020 0hr
+=== tbad
+- tdef
++ tdef 26 linear 00z41jan2020 6hr
+=== tword
+- tdef
++ tdef 26 linear yesterday 6hr
+=== yrev
++ options yrev
+=== zrev
++ options zrev
+=== allrev
+- dset
+- options
++ dset ^reversed.dat
++ options yrev zrev big_endian sequential
+=== swapped
+- options
++ options byteswapped
+=== cray
++ options cray_32bit_ieee
+=== pascals
+- zdef
++ zdef 6 levels 100000 85000 70000 50000 30000 20000
++ options pascals
+=== badoption
++ options yrev upside_down
+=== nooption
++ options
+=== template
+- dset
++ dset ^part%t3.dat
++ options template
+=== templatetime
+- dset
++ dset ^some%y4%m2%d2%h2.dat
++ options template
+=== templatemonth
+- dset
+- tdef
++ dset ^some%y2%mc%mh.dat
++ options template
++ tdef 26 linear jan2000 1mo
+=== nottemplate
+- dset
++ dset ^part%t3.dat
+=== chsub
+- dset
++ dset ^part%ch.dat
++ options template
++ chsub 1 9 001
++ chsub 10 26 010
+=== chsubbad
+- dset
++ dset ^part%ch.dat
++ options template
++ chsub 1 9
+=== fileheader
++ fileheader 400
+=== fileheaderbad
++ fileheader many
+=== theader
++ theader 4
+=== xyheader
++ xyheader 8
+=== trailerbytes
++ trailerbytes 8
+=== xytrailer
++ xytrailer 4
+=== headers
++ fileheader 12
++ theader 8
++ xyheader 4
++ options yrev
+=== edefnames
+- dset
++ dset ^ens.dat
++ edef 3 names one two three
+=== edeflong
+- dset
++ dset ^ens.dat
++ edef 2
++ one 26 00z01jan2020
++ two 26 00z01jan2020
++ endedef
+=== edefcodes
+- dset
++ dset ^ens.dat
++ edef 2
++ one 10 00z01jan2020 1,2,3
++ two 26 00z02jan2020 1
++ endedef
+=== edefshort
++ edef 3 names one two
+=== edefbad
++ edef 2
++ one 26
++ endedef
+=== edefopen
++ edef 2
++ one 26 00z01jan2020
+=== enstemplate
+- dset
++ dset ^part_%e.dat
++ options template
++ edef 2 names one two
+=== nps
+- xdef
+- ydef
++ pdef 36 19 nps 18 10 -100 100
++ xdef 60 linear 0 6
++ ydef 40 linear 0 2
+=== sps
+- xdef
+- ydef
++ pdef 36 19 sps 18 10 -100 100
++ xdef 60 linear 0 6
++ ydef 40 linear -80 2
+=== lcc
+- xdef
+- ydef
++ pdef 36 19 lcc 23 120 18 10 10 40 120 100000 100000
++ xdef 60 linear 100 0.7
++ ydef 40 linear 12 0.5
+=== lccr
+- xdef
+- ydef
++ pdef 36 19 lccr 23 120 18 10 10 40 120 100000 100000
++ xdef 60 linear 100 0.7
++ ydef 40 linear 12 0.5
+=== etau
+- xdef
+- ydef
++ pdef 36 19 eta.u -97 41 0.7 0.65
++ xdef 60 linear -130 1
++ ydef 40 linear 20 1
+=== rotll
+- xdef
+- ydef
++ pdef 36 19 rotll 30 -100 1 1 -18 -9
++ xdef 60 linear 60 1
++ ydef 40 linear 30 1
+=== rotllr
+- xdef
+- ydef
++ pdef 36 19 rotllr 30 -100 1 1 -18 -9
++ xdef 60 linear 60 1
++ ydef 40 linear 30 1
+=== pse
+- xdef
+- ydef
++ pdef 36 19 pse 90 0 90 180 100 100 1
++ xdef 60 linear 0 6
++ ydef 40 linear 0 2
+=== ops
+- xdef
+- ydef
++ pdef 36 19 ops 40 -100 0 0 0 0 18 10 100000 100000
++ xdef 60 linear 230 1
++ ydef 40 linear 20 1
+=== bilin
+- dset
+- xdef
+- ydef
+- zdef
++ dset ^grid.dat
++ pdef 36 19 bilin stream binary-little ^nofile.dat
++ xdef 10 linear 0 10
++ ydef 10 linear 0 10
++ zdef 1 levels 1000
+=== pdefbad
++ pdef 36 19 square 1 2 3
+=== pdefshort
++ pdef 36 19 lcc 23 120
+=== vectorpairs
++ vectorpairs u,v
+=== vectorpairsbad
++ vectorpairs u,w
+=== attributes
++ @ global String comment some words here
++ @ global Float32 numbers 1.5,2.5
++ @ u String units m/s
++ @ u Int32 level 5
++ @ w String units m/s
+=== attributesbad
++ @ u String
++ @
+=== names
+- vars
++ vars 6
++ u=>zonal 6 99 with a name of its own
++ avariablewithalongname 6 99 fifteen letters are kept
++ w,2=>other 6 99 with a number
++ x_1 0 99 with an underscore
++ surface 0,1000 99 one level
++ code 6 33,100 with codes
++ endvars
+=== types
+- vars
++ vars 5
++ a 1 -1,20 four dimensions in another order
++ b 1 -1,30 levels last
++ c 1 -1,40,1 bytes
++ d 1 -1,40,2 two bytes
++ e 1 -1,40,4 four bytes
++ endvars
+=== signedtypes
+- vars
++ vars 3
++ a 1 -1,40,2,-1 two bytes with a sign
++ b 6 -1,40,1 bytes
++ c 1 -1,40,9 what
++ endvars
+=== numbername
+- vars
++ vars 1
++ 1u 6 99 starts with a number
++ endvars
+=== novalue
+- vars
++ vars 1
++ u
++ endvars
+=== levels99
+- vars
++ vars 1
++ u many 99 how many
++ endvars
+=== toomanyvars
+- vars
++ vars 1
++ u 6 99 one
++ v 6 99 two
++ endvars
+=== toofewvars
+- vars
++ vars 3
++ u 6 99 one
++ endvars
+=== noendvars
+- vars
++ vars 1
++ u 6 99 one
+=== novars
+- vars
+=== zerovars
+- vars
++ vars 0
++ endvars
+=== negativevars
+- vars
++ vars -1
++ u 6 99 one
++ endvars
+=== nodset
+- dset
+=== noundef
+- undef
+=== notitle
+- title
+=== noxdef
+- xdef
+=== noydef
+- ydef
+=== nozdef
+- zdef
+=== notdef
+- tdef
+=== twoxdef
++ xdef 10 linear 0 1
+=== undefname
+- undef
++ undef 1e20 missing_value
+=== undefbad
+- undef
++ undef none
+=== unpack
++ unpack scale_factor add_offset
+=== nodata
+- dset
++ dset ^nofile.dat
+=== grib
+- dset
++ dset ^nofile.grb
++ dtype grib
+=== gribindex
+- dset
++ dset ^nofile.grb
++ dtype grib
++ index ^nofile.idx
+=== station
++ dtype station
+=== stationmap
++ dtype station
++ stnmap ^nofile.map
+=== wrongtype
++ dtype tape
+=== netcdf
+- dset
++ dset ^nofile.nc
++ dtype netcdf
+=== hdf5
+- dset
++ dset ^nofile.h5
++ dtype hdf5_grid
+=== cachesize
++ cachesize 100000
+=== unknown
++ colour blue
++ zdefs 3
+=== xzero
+- xdef
++ xdef 0 linear 0 10
+=== xword
+- xdef
++ xdef many linear 0 10
+=== xkind
+- xdef
++ xdef 36 round 0 10
+=== xstep
+- xdef
++ xdef 36 linear 0 0
+=== xnostep
+- xdef
++ xdef 36 linear 0
+=== empty
+- dset
+- options
+- undef
+- title
+- xdef
+- ydef
+- zdef
+- tdef
+- vars

@@ -36,6 +36,8 @@ This is a mature, global-state-heavy C codebase. Prefer small, well-tested seams
 9. Avoid unrelated formatting churn. Much of the code uses older C style, and large mechanical changes make scientific behavior difficult to review.
 10. Before handing off, report the exact build/test command, enabled optional features, and any untested hardware/backend.
 11. For a new built-in expression function, follow [ADDING_FUNCTIONS.md](ADDING_FUNCTIONS.md) and run `python3 pytests/check_function_catalog.py`. Update evaluator registration, the shared Tab/usage catalog, numerical tests, and user documentation together; acceleration allowlists need separate equivalence validation.
+12. After a change of the source, run `pytests/TestOriginal.sh`. It compares about 10,000 calculations, pictures, and printed texts with stored answers, those of OpenGrADS 2.2.1.oga.1 where this program does not differ from it on purpose. [`pytests/original/README.md`](../pytests/original/README.md) tells what to do when an answer is meant to change.
+13. `pytests/memory-checks.sh BUILD` builds with AddressSanitizer and UndefinedBehaviorSanitizer and runs most suites with that program; give it the name of a suite to run only that one. CI runs both for every pull request.
 
 
 ## Repository map
@@ -50,7 +52,7 @@ This is a mature, global-state-heavy C codebase. Prefer small, well-tested seams
 | `etc/udpt`, `etc/udpt-local` | Bundle and local-build graphics plug-in tables | Maps display/print backend names (`Cairo`, `X11`, `gxdummy`, `GD`) to shared libraries. Runtime lookup also honors `GAUDPT`. |
 | `lib/scripts/` | GrADS scripts and GUIs | Plot helpers, color bars, interpolation, meteorological products, and example GUIs. These are runtime assets, not core C tests. |
 | `data/` | Extension/sample support data | Shapefiles and satellite TLE data. Core fonts/maps are under `cola/data`. |
-| `pytests/` | Integration tests and fixtures | Includes GRIB, GRIB2, NetCDF, HDF, PDEF, and raw test data. The test runner and bundled `pytests/lib/grads` client use Python 2 syntax and do not run under Python 3 unchanged. |
+| `pytests/` | Integration tests and fixtures | `Test*.sh` are the suites that the release scripts run; `pytests/original/` holds the answers of the original program. Includes GRIB, GRIB2, NetCDF, HDF, PDEF, and raw test data. The test runner and bundled `pytests/lib/grads` client use Python 2 syntax and do not run under Python 3 unchanged. |
 | `bundle/` | Relocatable bundle builder | Builds into `opengrads/Contents`, gathers libraries/assets, and generates Perl wrappers that set `GADDIR`, `GASCRP`, `GAUDPT`, and related variables. |
 | `doc/` and `doc/opengrads/` | Bundled/OpenGrADS web documentation | Mostly generated or mirrored HTML/PHP assets. Core command/function documentation is easier to locate in `cola/doc`. |
 | `win32/` | Historical Windows/Cygwin packaging | Contains installer definitions, Xming runtime assets, fonts, and binary payloads. It is large and usually unrelated to Linux core work. |
