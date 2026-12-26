@@ -1370,18 +1370,18 @@ gaint i;
    begins each of them with it.  With "keep", the options from before come back when
    the command ends that the user gave: animate does not change what is set.  What
    belongs to the picture stays as the script leaves it: the dimensions, the virtual
-   page, and the scaling. */
+   page, and the scaling, unless the user had set it (bringscaling). */
 
 static struct gacmn *kept=NULL;    /* the options from before, with texts of their own */
+static struct gawgds keptgds;
 static gaint keptfont,kepthersh;
 
 #define FROMTO(f,l) offsetof(struct gacmn,f), offsetof(struct gacmn,l)
 #define ONE(f) offsetof(struct gacmn,f), offsetof(struct gacmn,f)+sizeof(((struct gacmn *)0)->f)
 static const size_t keptparts[][2] = {
-  {FROMTO(paflg,clstr)}, {FROMTO(rainmn,shdcls)}, {FROMTO(ccolor,rmin)}, {FROMTO(grflag,arrflg)}, {ONE(arlflg)}, {ONE(ahdsiz)},
-  {FROMTO(hemflg,prstr)}, {FROMTO(prlnum,mpdset)}, {FROMTO(mpcols,ylpos)}, {FROMTO(xlevs,xlstr)}, {FROMTO(xlab,xlabs)},
-  {FROMTO(tlsupp,shpfname)}, {FROMTO(grdsflg,dbflg)}, {FROMTO(statflg,impnam)}, {ONE(impcmd)}, {FROMTO(ptflg,cachesf)},
-  {FROMTO(fillpoly,xgeom)}, {ONE(loopincr)} };
+  {FROMTO(loopdim,pfi1)}, {FROMTO(paflg,clstr)}, {FROMTO(rainmn,shdcls)}, {FROMTO(ccolor,rmin)}, {FROMTO(grflag,prstr)},
+  {FROMTO(prlnum,mpdset)}, {FROMTO(mpcols,ylpos)}, {FROMTO(xlevs,xlstr)}, {FROMTO(xlab,xlabs)}, {FROMTO(tlsupp,shpfname)},
+  {FROMTO(grdsflg,dbflg)}, {FROMTO(statflg,impnam)}, {ONE(impcmd)}, {FROMTO(ptflg,xgeom)}, {ONE(loopincr)} };
 #undef FROMTO
 #undef ONE
 
@@ -1393,7 +1393,12 @@ gaint i;
   if (of->xlabs) gree (of->xlabs,"f200");
   if (of->ylabs) gree (of->ylabs,"f201");
   if (of->prstr) gree (of->prstr,"f202");
+  if (of->impflg && of->impnam) gree (of->impnam,"settext");
+  if (of->wgds->fname) gree (of->wgds->fname,"settext");
+  if (of->wgds->opts) gree (of->wgds->opts,"settext");
   of->clstr = of->xlstr = of->ylstr = of->xlabs = of->ylabs = of->prstr = NULL;
+  of->impnam = of->wgds->fname = of->wgds->opts = NULL;
+  of->impflg = 0;
   if (maps) for (i=0; i<8; i++) {
     if (of->mpdset[i]) gree (of->mpdset[i],"g1");
     of->mpdset[i] = NULL;
@@ -1410,6 +1415,10 @@ gaint i;
   to->ylabs = gaundostr (from->ylabs,from->iylabs);
   to->ixlabs = from->ixlabs;
   to->iylabs = from->iylabs;
+  to->impnam = from->impflg ? gaundostr (from->impnam,1) : NULL;
+  to->impflg = (to->impnam!=NULL);
+  to->wgds->fname = gaundostr (from->wgds->fname,1);
+  to->wgds->opts = gaundostr (from->wgds->opts,1);
   for (i=0; i<8; i++) to->mpdset[i] = gaundostr (from->mpdset[i],1);
 }
 
@@ -1425,20 +1434,46 @@ static void keepoptions (struct gacmn *pcm) {
   kept = (struct gacmn *)galloc(sizeof(struct gacmn),"keptopts");
   if (kept==NULL) return;
   memcpy (kept,pcm,sizeof(struct gacmn));
+  kept->wgds = &keptgds;
   copytexts (kept,pcm);
   keptfont = gxqdf();
   kepthersh = gxdbqhersh();
 }
 
+/* What the user can set and a plot sets as well: the ranges of the axes (-1: set, 1: from
+   the plot), and the place of the Y axis.  A range that the script had set is over, but
+   for what is drawn over a picture that has such an axis. */
+
+static void bringscaling (struct gacmn *pcm) {
+  if (kept->aflag==-1) {
+    pcm->aflag = -1;
+    pcm->rmin = kept->rmin; pcm->rmax = kept->rmax; pcm->rint = kept->rint;
+  }
+  else if (pcm->aflag==-1) pcm->aflag = (pcm->xdim==5 || pcm->ydim==5);
+  if (kept->aflag2==-1) {
+    pcm->aflag2 = -1;
+    pcm->rmin2 = kept->rmin2; pcm->rmax2 = kept->rmax2; pcm->rint2 = kept->rint2;
+  }
+  else if (pcm->aflag2==-1) pcm->aflag2 = (pcm->xdim==5 && pcm->ydim==5);
+  if (kept->ylpflg) pcm->ylpos = kept->ylpos;
+  else if (pcm->pass==0) pcm->ylpos = 0.0;       /* nothing has moved it */
+}
+
 static void bringback (struct gacmn *pcm) {
 size_t i,at;
   if (kept==NULL) return;
+  droptexts (pcm,1);
   for (i=0; i<sizeof(keptparts)/sizeof(keptparts[0]); i++) {
     at = keptparts[i][0];
     memcpy ((char *)pcm+at,(char *)kept+at,keptparts[i][1]-at);
   }
-  droptexts (pcm,1);
   copytexts (pcm,kept);
+  bringscaling (pcm);
+  setcachesf (pcm->cachesf);
+  if (pcm->aaflg!=kept->aaflg) {
+    pcm->aaflg = kept->aaflg;
+    gxsignal (pcm->aaflg ? 3 : 2);
+  }
   gxdbsethersh (kepthersh);
   gxchdf (keptfont);
   forgetkept();
@@ -3031,15 +3066,18 @@ gadouble *vals,v;
 gadouble xl,yl,s1,s2;
 gaint llen, labsv, aflgsv, aflg2sv;
 gaint l,l1,l2,vcnt,i,lflg,ldim,rc,gen,level;
-char lab[30];
+char lab[30],*run;
 static gaint dcolor[10] = {-1, 1, 3, 7, 2, 6, 9, 10, 11, 12 };
 static gaint within=0;
 
-  /* The script of set imprun, but not for what that script displays itself */
+  /* The script of set imprun, but not for what that script displays itself.  It can
+     change or end the setting, or reset them all. */
   if (pcm->impflg && !within) {
+    run = gaundostr (pcm->impnam,1);
     within = 1;
-    gacmd (pcm->impnam, pcm, 0);
+    if (run) gacmd (run, pcm, 0);
     within = 0;
+    if (run) gree (run,"undostr");
   }
   if ((cmd=nxtwrd(cmd)) == NULL) {
     gaprnt (0,"Display command error:  No expression provided\n");
@@ -4074,12 +4112,19 @@ char *filename={"grads.sdfwrite.nc"};
 
   /* X is varying or user wants to pad the output with non-varying dims */
   if (pfi->dnum[0]>1 || padX) {
-    /* define the dimension */
-    if (sdfdefdim (pcm->ncwid, "lon", pfi->dnum[0], &xdimid, &xvarid, 0, pcm->sdfwtype)) goto err;
-    /* assign default and user-defined attributes */
-    if (sdfwatt(pcm, xvarid, "lon", "units", "degrees_east")) goto err;
-    if (sdfwatt(pcm, xvarid, "lon", "long_name", "Longitude")) goto err;
-    if (sdfwatt(pcm, xvarid, "lon", NULL, NULL)) goto err;
+    /* define the dimension, and assign default and user-defined attributes */
+    if (gacounted(pfi->gr2ab[0])) {          /* no longitudes, but numbers of grid points */
+      if (sdfdefdim (pcm->ncwid, "x", pfi->dnum[0], &xdimid, &xvarid, 0, pcm->sdfwtype)) goto err;
+      if (sdfwatt(pcm, xvarid, "x", "units", "1")) goto err;
+      if (sdfwatt(pcm, xvarid, "x", "axis", "X")) goto err;
+      if (sdfwatt(pcm, xvarid, "x", "long_name", "Number of the grid point")) goto err;
+      if (sdfwatt(pcm, xvarid, "x", NULL, NULL)) goto err;
+    } else {
+      if (sdfdefdim (pcm->ncwid, "lon", pfi->dnum[0], &xdimid, &xvarid, 0, pcm->sdfwtype)) goto err;
+      if (sdfwatt(pcm, xvarid, "lon", "units", "degrees_east")) goto err;
+      if (sdfwatt(pcm, xvarid, "lon", "long_name", "Longitude")) goto err;
+      if (sdfwatt(pcm, xvarid, "lon", NULL, NULL)) goto err;
+    }
     /* increment the number of varying dimensions */
     vdims[nvdims] = 0;
     nvdims++;
@@ -4091,12 +4136,19 @@ char *filename={"grads.sdfwrite.nc"};
 
   /* Y is varying or user wants to pad the output with non-varying dims  */
   if (pfi->dnum[1]>1 || padY) {                    
-    /* define the dimension */
-    if (sdfdefdim (pcm->ncwid, "lat", pfi->dnum[1], &ydimid, &yvarid, 0, pcm->sdfwtype)) goto err;
-    /* assign default and user-defined attributes */
-    if (sdfwatt(pcm, yvarid, "lat", "units", "degrees_north")) goto err;
-    if (sdfwatt(pcm, yvarid, "lat", "long_name", "Latitude")) goto err;
-    if (sdfwatt(pcm, yvarid, "lat", NULL, NULL)) goto err;
+    /* define the dimension, and assign default and user-defined attributes */
+    if (gacounted(pfi->gr2ab[1])) {
+      if (sdfdefdim (pcm->ncwid, "y", pfi->dnum[1], &ydimid, &yvarid, 0, pcm->sdfwtype)) goto err;
+      if (sdfwatt(pcm, yvarid, "y", "units", "1")) goto err;
+      if (sdfwatt(pcm, yvarid, "y", "axis", "Y")) goto err;
+      if (sdfwatt(pcm, yvarid, "y", "long_name", "Number of the grid point")) goto err;
+      if (sdfwatt(pcm, yvarid, "y", NULL, NULL)) goto err;
+    } else {
+      if (sdfdefdim (pcm->ncwid, "lat", pfi->dnum[1], &ydimid, &yvarid, 0, pcm->sdfwtype)) goto err;
+      if (sdfwatt(pcm, yvarid, "lat", "units", "degrees_north")) goto err;
+      if (sdfwatt(pcm, yvarid, "lat", "long_name", "Latitude")) goto err;
+      if (sdfwatt(pcm, yvarid, "lat", NULL, NULL)) goto err;
+    }
     /* increment the number of varying dimensions */
     vdims[nvdims] = 1;
     nvdims++;

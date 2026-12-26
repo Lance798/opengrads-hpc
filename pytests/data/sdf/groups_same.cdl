@@ -1,0 +1,67 @@
+netcdf groups_same {
+dimensions:
+	time = 2 ;
+	lat = 3 ;
+	lon = 4 ;
+variables:
+	double time(time) ;
+		time:units = "days since 2020-01-01" ;
+	double lat(lat) ;
+		lat:units = "degrees_north" ;
+	double lon(lon) ;
+		lon:units = "degrees_east" ;
+data:
+
+ time = 0, 1 ;
+
+ lat = 0, 30, 60 ;
+
+ lon = 0, 90, 180, 270 ;
+
+group: OWN {
+  dimensions:
+  	lat = 2 ;
+  	lon = 3 ;
+  variables:
+  	double lat(lat) ;
+  		lat:units = "degrees_north" ;
+  	double lon(lon) ;
+  		lon:units = "degrees_east" ;
+  	float v(time, lat, lon) ;
+  data:
+
+   lat = 21, 22 ;
+
+   lon = 120, 121, 122 ;
+
+   v =
+  111, 112, 113,
+  121, 122, 123,
+  211, 212, 213,
+  221, 222, 223 ;
+  } // group OWN
+
+group: BARE {
+  dimensions:
+  	lat = 2 ;
+  	lon = 3 ;
+  variables:
+  	float v(lat, lon) ;
+  data:
+
+   v =
+  11, 12, 13,
+  21, 22, 23 ;
+  } // group BARE
+
+group: OUTER {
+  variables:
+  	float v(lat, lon) ;
+  data:
+
+   v =
+  11, 12, 13, 14,
+  21, 22, 23, 24,
+  31, 32, 33, 34 ;
+  } // group OUTER
+}

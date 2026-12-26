@@ -162,11 +162,48 @@ _,_,got,_=opened('sdfopen large.nc',*[(c,) for c in ('d aave(v,g)','d aave(v,x=1
 assert got==[149.5,149.5,149.5,108000,108000,149.5,300,300],got
 out=run('sdfopen large.nc','draw map','define w=v','d aave(w,g)','d v')
 assert 'there is no map' in out[1] and '149.5' in out[3] and 'latitude goes from' not in out[0],out
+# also where only one of the two counts: no metres, and no cosine of the latitude
+netcdf('zonal.nc',dict(lat=3,nx=4),{'lat':(['lat'],north,[0,40,80]),'u':(['lat','nx'],{},[3*i for j in range(3) for i in range(4)]),'w':(['lat','nx'],{},[5*j for j in range(3) for i in range(4)])})
+out=run('sdfopen zonal.nc','define h=hdivg(u,w)','define c=hcurl(w,u)','define a=grarea(u)','set x 2','set y 2','d h','d c','d a','set y 3','d gint(u*0+1,x=1,x=4)','d aave(w,g)')
+got=[float(m) for m in re.findall(r'Result value = (\S+)',''.join(out))]; assert got==[8,-2,0.524005,4,2.95061],(got,out)
+# a plot of grid points has the shape of the grid, whatever is said of maps; one that is long and narrow fills the area
+netcdf('swath.nc',dict(line=100,pixel=5),{'v':(['line','pixel'],{},grid(1)*500)})
+shape=lambda *commands: [float(n) for n in re.findall(r'^[XY] Limits = (\S+) to (\S+)',run(*commands,'d %s'%('v' if 'swath' in commands[0] else 'total'),'q gxinfo')[-1],re.M) for n in n]
+for more in (),('set yflip on',),('set xflip on','set yflip on'),('set mproj nps',),('set mproj robinson',):
+    assert shape('sdfopen plain.nc',*more)==[0.5,10.5,0.916667,7.58333],(more,shape('sdfopen plain.nc',*more))
+for commands in ('sdfopen plain.nc','set mproj scaled'),('sdfopen swath.nc',),('sdfopen swath.nc','set yflip on'): assert shape(*commands)==[0.5,10.5,0.75,7.75],commands
+# they get no place on the globe in a file, and stay what they are in one that sdfwrite makes
+out=run('sdfopen plain.nc','set gxout kml','set kml out','d total','set x 2 4','define part=total','set sdfwrite part.nc','sdfwrite part')
+assert 'has no longitudes and latitudes for a KML file' in out[3] and not list(root.glob('out*')),out
+said,size,got,_=opened('sdfopen part.nc',('d part','x 1','y 3'),('d part','lon 4','lat 1')); assert size==(3,3,1,1,1) and got==[32,14],(said,size,got)
+assert 'there is no map' in run('sdfopen part.nc','draw map')[1]
+netcdf('pixels.nc',dict(scan=3,pixel=4),{'scan':(['scan'],{'units':'1','axis':'Y'},[0,1,2]),'pixel':(['pixel'],{'units':'1','axis':'X'},[0,1,2,3]),'v':(['scan','pixel'],{},grid(3,4))})
+said,size,got,_=opened('sdfopen pixels.nc',('d v','lon 3','lat 2'),('d aave(v,g)',)); assert size==(4,3,1,1,1) and got==[34,22.5] and 'no longitudes' in said,(said,size,got)
 # the variable with the values of a dimension has another name
 netcdf('named.nc',dict(nt=2,nz=2,nlat=3,nlon=4),{'time':(['nt'],{'units':'hours since 2020-05-01'},[0,6]),'lev':(['nz'],{'units':'hPa'},[1000,500]),
     'latitude':(['nlat'],{},[23,22,21]),'lon':(['nlon'],east,[179,180,-179,-178]),'v':(['nt','nz','nlat','nlon'],{},grid(2,2,3,4))})
 said,size,got,about=opened('sdfopen named.nc',('d v','lon 181','lat 21','lev 500','time 06z01may2020'),('d lat',),('d v','x 1','y 3'))
 assert size==(4,3,2,2,1) and got==[2233,21,2211] and 'X has the values of the variable lon, for dimension nlon.' in said and 'Number of Variables = 1\n' in about,(said,size,got,about)
+# and the descriptor can name it, as well as the dimension
+(root/'named.xdf').write_text('dset ^named.nc\nxdef lon\nydef latitude\nzdef lev\ntdef time\n')
+(root/'sized.xdf').write_text('dset ^named.nc\nxdef lon 4 linear 179 1\nydef latitude 3 linear 21 1\nzdef lev\ntdef nt 2 linear 1may2020 6hr\noptions yrev\n')
+for name in 'named','sized':
+    said,size,got,_=opened('xdfopen %s.xdf'%name,('d v','lon 181','lat 21','lev 500','time 06z01may2020')); assert size==(4,3,2,2,1) and got==[2233],(name,said,size,got)
+# heights and pressures are levels by their units, heights first, and no other profile is
+for name,has,levels in ('pressures',('pbar','theta'),(1000,500)),('heights',('pbar','zmid','theta'),(10,90)),('profile',('theta','dz'),(1,2)):
+    profiles={'pbar':(['nz'],{'units':'Pa'},[100000,50000]),'zmid':(['nz'],{'units':'m'},[10,90]),'theta':(['nz'],{'units':'K'},[300,310]),'dz':(['nz'],{'units':'m'},[20,80])}
+    netcdf(name+'.nc',dict(nz=2,ny=3,nx=4),dict({n:profiles[n] for n in has},v=(['nz','ny','nx'],{},grid(2,3,4))))
+    out=run('sdfopen %s.nc'%name,'set z 1 2','q dims','set z 2','set x 1','set y 1','d v')
+    assert 'Lev = %d to %d '%levels in out[2] and 'Result value = 211' in out[-1],(name,out)
+# what a series, a profile of temperatures, or a list of places has is no axis, though it goes one way only
+netcdf('surface.nc',dict(nt=2,ny=2,nx=2),{'ps':(['nt'],{'units':'hPa'},[1000,1005]),'height':(['nt'],{},[10,20]),'v':(['nt','ny','nx'],{},grid(2,2,2))})
+said,size,got,_=opened('sdfopen surface.nc',('d v','x 2','y 1','t 2')); assert size==(2,2,1,2,1) and got==[212] and 'T counts its steps' in said,(said,size,got)
+netcdf('dated.nc',dict(nt=2,ny=2,nx=2),{'ps':(['nt'],{'units':'hPa'},[1000,1005]),'time':(['nt'],{'units':'hours since 2020-01-01'},[0,6]),'v':(['nt','ny','nx'],{},grid(2,2,2))})
+said,size,got,_=opened('sdfopen dated.nc',('d v','x 2','y 1','time 06z01jan2020')); assert size==(2,2,1,2,1) and got==[212],(said,size,got)
+netcdf('sounding.nc',dict(nz=3,ny=2,nx=2),{'t':(['nz'],{'units':'K'},[300,290,280]),'v':(['nz','ny','nx'],{},grid(3,2,2))})
+said,size,got,_=opened('sdfopen sounding.nc',('d v','x 2','y 1','z 3')); assert size==(2,2,3,1,1) and got==[312],(said,size,got)
+netcdf('towers.nc',dict(time=3,tower=2),{'lon':(['tower'],east,[121,122]),'lat':(['tower'],north,[24,25]),'altitude':(['tower'],{'units':'m'},[10,500]),'v':(['time','tower'],{},grid(3,2))})
+said,size,got,_=opened('sdfopen towers.nc',('d v','x 2','t 3')); assert size==(2,1,1,3,1) and got==[32],(said,size,got)
 # longitudes and latitudes with two dimensions are those of the axes if the grid is not turned
 def lonlat(turn): return {'XLONG':(['ny','nx'],east,[120+i-turn*j for j in range(3) for i in range(4)]),'lat':(['ny','nx'],north,[21+2*j+turn*i for j in range(3) for i in range(4)])}
 for name,turn in ('straight.nc',0.0),('curved.nc',0.1): netcdf(name,dict(ny=3,nx=4),dict(lonlat(turn),v=(['ny','nx'],{},grid(3,4))))
@@ -183,16 +220,25 @@ netcdf('series.nc',dict(time=2,lev=3,flag=8,bnds=2),{'time':(['time'],{'units':'
 said,size,_,about=opened('sdfopen series.nc'); assert size==(1,1,3,2,1) and 'Number of Variables = 1\n' in about,(said,size,about)
 netcdf('matrix.nc',dict(n=9),{'cov':(['n','n'],{},[1]*81)}); out=run('sdfopen matrix.nc','q file')
 assert 'does not have any non-coordinate variables' in out[0] and '  cov(n=9,n=9)' in out[0] and 'No Files Open' in out[1],out
+# members without a variable, in files that have some of the times each
+for year in 2020,2021: netcdf('grow_%d.nc'%year,dict(ens=3,time=2,lat=2,lon=2),{'lat':(['lat'],north,[1,2]),'lon':(['lon'],east,[1,2]),'v':(['ens','time','lat','lon'],{},[10000*(year-2019)+n for n in grid(3,2,2,2)])})
+for name,more in ('grow','edef ens\n'),('grow2',''): (root/(name+'.xdf')).write_text('dset ^grow_%y4.nc\noptions template\ntdef time 4 linear 01jan2020 6mo\n'+more)
+for name in 'grow','grow2':
+    said,size,got,_=opened('xdfopen %s.xdf'%name,('d v','x 2','y 1','t 4','e 3'),('d v','t 1','e 2'),('d v','t 3','e 1')); assert size==(2,2,1,4,3) and got==[23212,12112,21112],(name,said,size,got)
 # a descriptor can name the dimensions, too
 (root/'rows.xdf').write_text('dset ^plain.nc\nxdef ROW\nydef nx\n')
 said,size,got,_=opened('xdfopen rows.xdf',('d voc','x 2','y 4','z 1')); assert size==(3,4,2,1,1) and got==[124],(said,size,got)
 # variables in a group of a NetCDF-4 file, also with a template and in time workers
 if re.search(r'^#define HAVENETCDF4 1$',Path(build,'src/config.h').read_text(),re.M):
     said,size,got,_=opened('sdfopen groups.nc',('d v','lon 121','lat 22')); assert size==(3,2,1,2,1) and got==[122] and 'those of group /PRODUCT' in said,(said,size,got)
-    said,size,got,_=opened('sdfopen groups.nc/MORE',('d w','x 2','y 1')); assert size==(3,2,1,2,1) and got==[7],(said,size,got)
+    said,size,got,_=opened('sdfopen groups.nc/MORE',('d w','x 2','y 1')); assert size==(3,2,1,1,1) and got==[7],(said,size,got)
     assert 'there is no group /NONE' in run('sdfopen groups.nc/NONE')[0]
     # the values of the dimensions are outside of the group
     said,size,got,_=opened('sdfopen groups_shared.nc',('d v','lon 121','lat 22','t 2')); assert size==(3,2,1,2,1) and got==[222],(said,size,got)
+    # a dimension of the group can have the name of one outside of it, which is another
+    said,size,got,_=opened('sdfopen groups_same.nc/OWN',('d v','lon 121','lat 22','t 2')); assert size==(3,2,1,2,1) and got==[222],(said,size,got)
+    said,size,got,_=opened('sdfopen groups_same.nc/BARE',('d v','x 3','y 2')); assert size==(3,2,1,1,1) and got==[23] and 'X counts grid points, 1 to 3' in said,(said,size,got)
+    said,size,got,_=opened('sdfopen groups_same.nc/OUTER',('d v','lon 270','lat 60')); assert size==(4,3,1,1,1) and got==[34],(said,size,got)
     shutil.copy(str(root/'groups.nc'),str(root/'groups_01.nc')); shutil.copy(str(root/'groups.nc'),str(root/'groups_03.nc'))
     (root/'groups.xdf').write_text('dset ^groups_%d2.nc\noptions template\ntdef time 4 linear 01jan2020 1dy\n')
     said,size,got,_=opened('xdfopen groups.xdf',('d v','x 1','y 1','t 1'),('d v','t 3'),('q attr',)); assert got==[111,111],(said,size,got)

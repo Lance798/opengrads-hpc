@@ -49,9 +49,10 @@ and says so: `X counts grid points`, `T counts its steps`.
 | What the file has | The axis |
 | --- | --- |
 | A variable with the name of the dimension, `lon(lon)` | Its values |
-| A variable with another name, `lon(nlon)`, `time(nt)` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Its values |
+| A variable with another name, `lon(nlon)`, `time(nt)`, or `p(nz)` in hPa <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Its values |
 | Longitude and latitude of each point, `lon(ny,nx)`, on a straight grid <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Their values |
 | The same on a turned or curved grid: Lambert projection, swath of a satellite | Numbers. See the coordinates with `d lons` and `d lats` |
+| Numbers of pixels with the unit `1`, as in files of TROPOMI <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | These numbers |
 | No coordinates, but dimensions such as `nx`, `ROW`, `nlev`, or `month` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Numbers, for X, Y, Z, or T by the name |
 | No coordinates, and names that tell nothing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Numbers. The last dimension is X, before it are Y, Z, and T |
 
@@ -67,8 +68,9 @@ cbarn
 
 ![A file without longitudes and latitudes, with the numbers of the grid points](img/data-counted.webp){ width="640" loading=lazy }
 
-Where X and Y are numbers there is no map, each grid box counts the same in `aave`,
-`ave`, and the like, and `hdivg` and `hcurl` give the difference per grid box <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
+Where X and Y are numbers there is no map, and the plot has the shape of the grid. Each
+grid box counts the same in `aave`, `ave`, and the like, and `hdivg` and `hcurl` give the
+difference per grid box <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
 
 If a dimension is taken for the wrong axis, or if you know the coordinates, write a few
 lines and open them with `xdfopen run.xdf`. Here Y gets a dimension, and X its longitudes,
@@ -79,6 +81,9 @@ dset ^file.nc
 xdef nx 80 linear 119 0.05
 ydef ny
 ```
+
+If the file has the longitudes in a variable, `xdef` with its name is enough:
+`xdef lon_center` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
 
 T counts, too, when the times are less than a minute apart, or in units that GrADS does
 not know <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>: choose them with `set t 5`.

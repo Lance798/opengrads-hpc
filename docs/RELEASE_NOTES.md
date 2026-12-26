@@ -146,15 +146,22 @@ The GrADS baseline remains `2.2.1.oga.1`.
   the same name. Now the values are also those of a variable with another name, as in
   `lon(nlon)`, or of `lon(ny,nx)` on a grid that is not turned, so that WRF output on a
   Mercator grid has its map. Otherwise the dimensions count, as X, Y, Z, T, or E by their
-  names, or else by their places: the last one is X. Months, days, and hours by the name of
-  the dimension are steps of that length. Files that could be opened keep their axes. A
-  descriptor for `xdfopen` can say which is which with `xdef nx`, also without values. If
-  there is nothing to plot, the message tells what the file has. Variables `lon`, `lat`,
-  and `lev` that are not axes are called `lons`, `lats`, and `levs`.
+  names, or else by their places: the last one is X. Levels are also known by a unit of
+  pressure, or by one of length if the variable is called like a height, such as `zlev`.
+  Months, days, and hours by the name of the dimension are steps of that length. Files that
+  could be opened keep their axes. A descriptor for `xdfopen` can say which is which: with
+  `xdef nx` the dimension, also without values, or with `xdef lon` the variable that has
+  them, whatever its dimension is called. If there is nothing to plot, the message tells
+  what the file has. Variables `lon`, `lat`, and `lev` that are not axes are called `lons`,
+  `lats`, and `levs`.
 - **Axes that count are no degrees.** Where X or Y count grid points, also with `bpopen`,
   the rows of an average were weighted as if their numbers were latitudes, and those from
-  the 91st on were left out. Now there is no map, the labels are plain numbers, each grid box counts the same in averages
-  and sums, and `hdivg`, `hcurl`, `gint`, and `grarea` are in units of grid boxes.
+  the 91st on were left out. Now there is no map, the labels are plain numbers, each grid
+  box counts the same in averages and sums, and `hdivg`, `hcurl`, `gint`, and `grarea` are
+  in units of grid boxes. A plot has the shape of the grid, or fills the page if that is
+  long and narrow. The same goes for X and Y with values of the unit `1`, such as the
+  pixels in files of TROPOMI. `sdfwrite` writes them as numbers and not as degrees, and
+  there is an error instead of a GeoTIFF, a KML file, or a shapefile at a wrong place.
 - **Groups of NetCDF-4 files.** If there are no variables outside of groups, `sdfopen` and
   `xdfopen` take those of the first group that has some. `sdfopen file.nc/PRODUCT` opens
   another. The output of VVMex in HDF5 files can be opened one by one like that.

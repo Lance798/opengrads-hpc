@@ -213,11 +213,19 @@ static void gadignum (char *lab, gaint dignum, gadouble v, gaint sig) {
 void gaplot (struct gacmn *pcm) {
 struct gagrid *pgr;
 struct gastn *stn;
-gaint proj;
+gaint proj,counts=(ganotglobe(pcm,0) || ganotglobe(pcm,1));
 
   pcm->relnum = pcm->numgrd;
+  if (counts && pcm->gout0==0 && pcm->type[0]==1 && (pcm->gout2a==12 || pcm->gout2a==13 || pcm->gout2a==15)) {
+    gaprntf (0,"Error: X or Y counts grid points in this file, which has no longitudes and latitudes for a %s\n",
+             pcm->gout2a==12 ? "GeoTIFF" : (pcm->gout2a==13 ? "KML file" : "shapefile"));
+    return;
+  }
   proj = pcm->mproj;
-  if (pcm->mproj>1 && (pcm->xflip || pcm->yflip)) pcm->mproj = 1;
+  if (counts) {                             /* there is no globe to project */
+    if (pcm->mproj>2) pcm->mproj = 2;
+  }
+  else if (pcm->mproj>1 && (pcm->xflip || pcm->yflip)) pcm->mproj = 1;
 
   if (pcm->gout0==1) gastts(pcm);           /* gxout stat     */
   else if (pcm->gout0==2) gadprnt(pcm);     /* gxout print    */
@@ -6248,6 +6256,25 @@ char lab[30],olab[30],*chlb=NULL;
   }
 }
 
+/* Where X and Y count grid points, these are as far apart in both, and the plot gets the
+   shape of the grid.  One that would take less than a fifth of the area, such as the
+   swath of a satellite, fills it instead, as it does where only one of them counts. */
+
+static gaint countscale (struct gacmn *pcm) {
+gadouble wide=mpj.xmx-mpj.xmn,high=mpj.ymx-mpj.ymn,part;
+  part = ((mpj.lnmx-mpj.lnmn)*high)/((mpj.ltmx-mpj.ltmn)*wide);     /* of the width, if it has the whole height */
+  if (ganotglobe(pcm,0) && ganotglobe(pcm,1) && part>0.2 && part<5.0) {
+    if (part<1.0) {
+      mpj.xmn += 0.5*wide*(1.0-part);
+      mpj.xmx -= 0.5*wide*(1.0-part);
+    } else {
+      mpj.ymn += 0.5*high*(1.0-1.0/part);
+      mpj.ymx -= 0.5*high*(1.0-1.0/part);
+    }
+  }
+  return (gxscld(&mpj,pcm->xflip,pcm->yflip));
+}
+
 /* Set up map projection scaling.  */
 
 void gamscl (struct gacmn *pcm) {
@@ -6320,7 +6347,8 @@ gaint rc=0, flag;
     }
   }
 
-  if (pcm->mproj==2 || flag) rc = gxltln (&mpj);
+  if (pcm->mproj>1 && (ganotglobe(pcm,0) || ganotglobe(pcm,1))) rc = countscale (pcm);
+  else if (pcm->mproj==2 || flag) rc = gxltln (&mpj);
   else if (pcm->mproj<2) rc = gxscld (&mpj, pcm->xflip, pcm->yflip);
   if (rc) {
     gaprnt (0,"Map Projection Error:  Internal Logic check\n");

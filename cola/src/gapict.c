@@ -121,8 +121,8 @@ static gaint leaf=0;                   /* depth inside a command that is one */
 static gaint stale=0;                  /* settings may have gone (1), or come back (2) */
 static gaint lastreset=0;              /* number of the last reset, or next after reinit */
 static gaint lastreinit=0;             /* next number after the last reinit */
-static struct piclist aside;           /* settings that "reset settings keep" put aside, */
-static gaint asidenum=0;               /* and its number, until they are back */
+static struct piclist aside;           /* copies of settings that "reset settings keep" put */
+static gaint isaside=0;                /* aside, until they are back */
 static gaint prunenext=1000;
 static char *pend=NULL;                /* the command running */
 static gadouble pendwords;             /* how much was drawn before it */
@@ -282,6 +282,11 @@ gaint i;
   free(e);
 }
 
+static void picnoaside (void) {
+  while (aside.n) picentfree(aside.e[--aside.n]);
+  isaside = 0;
+}
+
 /* Give the record up, when memory runs out. q commands then says so. */
 
 static void picstop (void) {
@@ -289,11 +294,11 @@ struct piccall *c;
 gaint i;
   for (i=0; i<all.n; i++) picentfree(all.e[i]);
   while ((c=calls)) { calls = c->next; free(c->cmd); picsetfree(c->deps); free(c); }
-  asidenum = aside.n = 0;
-  free(all.e); free(live.e); free(opens.e); free(defs.e); free(colls.e); free(kept.e);
+  picnoaside();
+  free(all.e); free(live.e); free(opens.e); free(defs.e); free(colls.e); free(kept.e); free(aside.e);
   memset(&kept,0,sizeof(kept));
   memset(&all,0,sizeof(all)); memset(&live,0,sizeof(live)); memset(&opens,0,sizeof(opens));
-  memset(&defs,0,sizeof(defs)); memset(&colls,0,sizeof(colls));
+  memset(&defs,0,sizeof(defs)); memset(&colls,0,sizeof(colls)); memset(&aside,0,sizeof(aside));
   picsetfree(curset);
   curset = NULL;
   cur = NULL;
@@ -942,7 +947,6 @@ gaint i,j,n;
   for (i=0; i<opens.n; i++) opens.e[i]->mark = 1;
   for (i=0; i<defs.n; i++) defs.e[i]->mark = 1;
   for (i=0; i<colls.n; i++) colls.e[i]->mark = 1;
-  if (asidenum) for (i=0; i<all.n; i++) if (all.e[i]->kind==PIC_SET && all.e[i]->num<asidenum) all.e[i]->mark = 1;
   for (c=calls; c; c=c->next) c->keep = 0;
   for (c=cur; c; c=c->up) c->keep = 1;
   for (i=all.n-1; i>=0; i--) {                 /* what a later one needs is earlier */
@@ -1269,50 +1273,57 @@ gaint i,j,k;
    commands that had set them had been given once more. */
 
 void gapicback (void) {
-struct picent *e,*o;
-gaint i,j,bytes;
-
-  if (asidenum==0) return;
-  asidenum = 0;
-  for (i=0; i<aside.n; i++) {
-    o = aside.e[i];
-    free(pend);
-    pend = piccopy(o->cmd,strlen(o->cmd));
-    e = pend ? picnew(PIC_SET) : NULL;
-    if (e==NULL) { picstop(); return; }
-    e->call = NULL;
-    e->how = o->how;
-    e->value = o->value;
-    e->len = o->len;
-    e->key = o->key;
-    if (o->nrun==0) continue;
-    for (j=bytes=0; j<o->nrun; j++) bytes += o->run[j].len;
-    e->run = (struct picrun *)malloc(sizeof(struct picrun)*o->nrun);
-    e->val = (unsigned char *)malloc(bytes);
-    if (e->run==NULL || e->val==NULL) { picstop(); return; }
-    memcpy(e->run,o->run,sizeof(struct picrun)*o->nrun);
-    memcpy(e->val,o->val,bytes);
-    e->nrun = o->nrun;
+  if (!isaside) return;
+  for ( ; aside.n; picdrop(&aside,0)) {
+    aside.e[0]->num = picnum+1;
+    if (picadd(&all,aside.e[0])) { picstop(); return; }
+    picnum++;
   }
-  aside.n = 0;
+  isaside = 0;
   picsetfree(curset);
   curset = NULL;
   stale = 2;
 }
 
-/* Put them aside.  Those that no reset changes, such as colors, are not among them. */
+/* Put them aside.  Those that no reset changes, such as colors, are not among them.
+   They are copies: undo in the script may take a setting out of the list, and it is
+   back all the same when the script has ended. */
+
+static struct picent *picsetcopy (const struct picent *o) {
+struct picent *e=(struct picent *)calloc(1,sizeof(struct picent));
+gaint i,bytes=0;
+  if (e==NULL) return (NULL);
+  e->kind = PIC_SET;
+  e->how = o->how;
+  e->value = o->value;
+  e->len = o->len;
+  e->key = o->key;
+  e->cmd = piccopy(o->cmd,strlen(o->cmd));
+  for (i=0; i<o->nrun; i++) bytes += o->run[i].len;
+  if (bytes) {
+    e->run = (struct picrun *)malloc(sizeof(struct picrun)*o->nrun);
+    e->val = (unsigned char *)malloc(bytes);
+    if (e->run && e->val) {
+      memcpy(e->run,o->run,sizeof(struct picrun)*o->nrun);
+      memcpy(e->val,o->val,bytes);
+      e->nrun = o->nrun;
+    }
+  }
+  if (e->cmd==NULL || e->nrun<o->nrun) { picentfree(e); return (NULL); }
+  return (e);
+}
 
 static void picaside (void) {
 struct picent *e;
 gaint i;
-  if (asidenum) return;
-  asidenum = picnum+1;
-  aside.n = 0;
+  if (isaside) return;
+  isaside = 1;
   for (i=0; i<live.n; i++) {
     e = live.e[i];
     if (e->kind!=PIC_SET || picisin(e->key,"clear canvas reset") || e->how==OPT_KEPT || e->how==OPT_NUMBER ||
         e->how==OPT_BACK || e->how==OPT_VPAGE) continue;
-    if (picadd(&aside,e)) { picstop(); return; }
+    e = picsetcopy(e);
+    if (e==NULL || picadd(&aside,e)) { picentfree(e); picstop(); return; }
   }
 }
 
@@ -1414,10 +1425,10 @@ gadouble words;
       else picsetting(pcm);
     }
   }
-  else if (!strcmp(w1,"reset")) { asidenum = 0; picclear(pcm,OPT_RESET,"reset",NULL); }
+  else if (!strcmp(w1,"reset")) { picnoaside(); picclear(pcm,OPT_RESET,"reset",NULL); }
   else if (!strcmp(w1,"reinit")) {
     lastreset = lastreinit = picnum+1;
-    asidenum = 0;
+    picnoaside();
     opens.n = defs.n = colls.n = 0;
     stale = 2;
   }

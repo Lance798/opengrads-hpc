@@ -45,9 +45,10 @@ File 1 : Made-up cumulus clouds for the documentation of opengrads-hpc
 | 檔案裡有什麼 | 座標 |
 | --- | --- |
 | 和維度同名的變數，`lon(lon)` | 變數的數值 |
-| 名稱不同的變數，`lon(nlon)`、`time(nt)` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 變數的數值 |
+| 名稱不同的變數，`lon(nlon)`、`time(nt)`，或單位是 hPa 的 `p(nz)` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 變數的數值 |
 | 每個格點各有經緯度，`lon(ny,nx)`，網格是正的 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 變數的數值 |
 | 同上，但網格是斜的或彎的，例如藍伯特投影、衛星掃描 | 編號。經緯度可以用 `d lons`、`d lats` 看 |
+| 像素的編號，單位是 `1`，例如 TROPOMI <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 這些編號 |
 | 沒有座標，維度叫 `nx`、`ROW`、`nlev`、`month` 等 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 編號，依名稱決定是 X、Y、Z 還是 T |
 | 沒有座標，名稱也看不出來 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 編號，最後一維是 X，往前依序是 Y、Z、T |
 
@@ -63,7 +64,7 @@ cbarn
 
 ![沒有經緯度的檔案，座標軸是格點編號](img/data-counted.webp){ width="640" loading=lazy }
 
-X、Y 是編號時，圖上不畫海岸線，`aave`、`ave` 等平均每一格的權重都相同，`hdivg`、`hcurl` 則是每一格的差 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。
+X、Y 是編號時，圖上不畫海岸線，圖的長寬比就是網格的長寬比；`aave`、`ave` 等平均每一格的權重都相同，`hdivg`、`hcurl` 則是每一格的差 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。
 
 維度判斷得不對，或想給真正的座標，就寫幾行說明，用 `xdfopen run.xdf` 開啟。下面指定哪一維是 Y，並給 X 真正的經度：
 
@@ -72,6 +73,8 @@ dset ^file.nc
 xdef nx 80 linear 119 0.05
 ydef ny
 ```
+
+檔案裡有存經度的變數時，`xdef` 寫變數名稱就好：`xdef lon_center` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。
 
 時間間隔不到一分鐘、或時間單位 GrADS 看不懂時，T 也用編號 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，用 `set t 5` 選時間就好。
 

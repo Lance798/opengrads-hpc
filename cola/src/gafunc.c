@@ -4528,7 +4528,7 @@ char *ch,*sumu,*valu;
   }
   pgr1 = pst->result.pgr;
 
-  if (dim==0) {                        /* Adjust weights if needed  */
+  if (dim==0 && !gacounted(pfi->gr2ab[0])) {           /* Adjust weights if needed  */
     if (pgr1->idim==1) cosadj(pgr1);
     else if (!gacounted(pfi->gr2ab[1])) wt = wt * cos(pst->dmin[1]*d2r);
   }
@@ -4571,7 +4571,7 @@ char *ch,*sumu,*valu;
     if (!rc && pst->type==0) rc = -1;
     if (!rc) {
       pgr = pst->result.pgr;
-      if (dim==0) {                   /* Adjust weights if needed  */
+      if (dim==0 && !gacounted(pfi->gr2ab[0])) {       /* Adjust weights if needed  */
         if (pgr->idim==1) cosadj(pgr);
         else if (!gacounted(pfi->gr2ab[1])) wt = wt * cos(pst->dmin[1]*d2r);
       }
@@ -4710,7 +4710,7 @@ size_t sz;
   ltvals = pgr1->jvals;
   lnconv = pgr1->igrab;
   ltconv = pgr1->jgrab;
-  flat = gacounted(ltconv);                    /* the difference per grid point then */
+  flat = (gacounted(lnconv) || gacounted(ltconv));     /* the difference per grid point then */
   if (flat) d2r = radius = 1.0;
 
   /*             p4
@@ -4733,9 +4733,9 @@ size_t sz;
 
   for (j=(pgr1->dimmin[1]+1); j<pgr1->dimmax[1]; j++) {
     rj = (gadouble)j;
-    lat  = ltconv(ltvals,rj    ) * d2r;
-    lat2 = ltconv(ltvals,rj-1.0) * d2r;
-    lat4 = ltconv(ltvals,rj+1.0) * d2r;
+    lat  = flat ? rj     : ltconv(ltvals,rj    ) * d2r;
+    lat2 = flat ? rj-1.0 : ltconv(ltvals,rj-1.0) * d2r;
+    lat4 = flat ? rj+1.0 : ltconv(ltvals,rj+1.0) * d2r;
     c  = flat ? 1.0 : cos(lat);
     c2 = flat ? 1.0 : cos(lat2);
     c4 = flat ? 1.0 : cos(lat4);
@@ -4745,8 +4745,8 @@ size_t sz;
           *p3u!=0 &&
 	  *p4u!=0 ) {
         ri = (gadouble)i;
-        lon1 = lnconv(lnvals,ri-1.0) * d2r;
-        lon3 = lnconv(lnvals,ri+1.0) * d2r;
+        lon1 = flat ? ri-1.0 : lnconv(lnvals,ri-1.0) * d2r;
+        lon3 = flat ? ri+1.0 : lnconv(lnvals,ri+1.0) * d2r;
         *p = (*p3 - *p1)/(lon3-lon1);
         *p = *p + (*p4*c4 - *p2*c2)/(lat4-lat2);
         temp = radius * c;
@@ -4859,7 +4859,7 @@ size_t sz;
   ltvals = pgr1->jvals;
   lnconv = pgr1->igrab;
   ltconv = pgr1->jgrab;
-  flat = gacounted(ltconv);
+  flat = (gacounted(lnconv) || gacounted(ltconv));
   if (flat) d2r = radius = 1.0;
 
   /*             p4
@@ -4882,9 +4882,9 @@ size_t sz;
 
   for (j=(pgr1->dimmin[1]+1); j<pgr1->dimmax[1]; j++) {
     rj = (gadouble)j;
-    lat  = ltconv(ltvals,rj    ) * d2r;
-    lat2 = ltconv(ltvals,rj-1.0) * d2r;
-    lat4 = ltconv(ltvals,rj+1.0) * d2r;
+    lat  = flat ? rj     : ltconv(ltvals,rj    ) * d2r;
+    lat2 = flat ? rj-1.0 : ltconv(ltvals,rj-1.0) * d2r;
+    lat4 = flat ? rj+1.0 : ltconv(ltvals,rj+1.0) * d2r;
     c  = flat ? 1.0 : cos(lat);
     c2 = flat ? 1.0 : cos(lat2);
     c4 = flat ? 1.0 : cos(lat4);
@@ -4894,8 +4894,8 @@ size_t sz;
           *p3u!=0 &&
 	  *p4u!=0 ) {
         ri = (gadouble)i;
-        lon1 = lnconv(lnvals,ri-1.0) * d2r;
-        lon3 = lnconv(lnvals,ri+1.0) * d2r;
+        lon1 = flat ? ri-1.0 : lnconv(lnvals,ri-1.0) * d2r;
+        lon3 = flat ? ri+1.0 : lnconv(lnvals,ri+1.0) * d2r;
         *p = (*p3 - *p1)/(lon3-lon1);
         *p = *p - (*p4*c4 - *p2*c2)/(lat4-lat2);
         temp = radius * c;
@@ -7810,7 +7810,7 @@ gaint ffgrarea (struct gafunc *pfc, struct gastat *pst) {
 
   rad = acos(0.0)/90.0;
   lat = !gacounted(pgr->jgrab);
-  scl = lat ? 1.0/720.0 : 1.0;             /* each box is 1 where there is no globe */
+  scl = (lat && !gacounted(pgr->igrab)) ? 1.0/720.0 : 1.0;    /* each box is 1 where there is no globe */
   jconv = pgr->jgrab;
   ivals = pgr->ivals;
   iconv = pgr->igrab;

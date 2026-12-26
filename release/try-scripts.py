@@ -155,7 +155,7 @@ def run(program, script, folder, files, folders, linked):
             (folder/name).symlink_to(path.resolve(), target_is_directory=path.is_dir())
         else:
             shutil.copy2(str(path), str(folder/name))
-            os.chmod(str(folder/name), 0o644)
+            os.chmod(str(folder/name), path.stat().st_mode & 0o777 | 0o600)     # a program stays one
         copies[name] = state(folder/name)
     with open(str(folder)+'.txt', 'w') as said:
         ended = subprocess.run([str(program), '-blxc', 'run '+script.name], cwd=str(folder), stdin=subprocess.DEVNULL,
@@ -168,6 +168,11 @@ def run(program, script, folder, files, folders, linked):
         if (folder/name).is_dir() and not any((folder/name).iterdir()):
             (folder/name).rmdir()
     return ended, {str(path.relative_to(folder)) for path in folder.rglob('*') if path.is_file()}
+
+
+def crashed(code):
+    """Did it end by a signal, which a shell makes a number above 128, or not even start (126, 127)?"""
+    return code < 0 or code > 125
 
 
 def main():
@@ -195,7 +200,7 @@ def main():
         if not (trial/'old').is_dir() or not (trial/'new').is_dir():
             raise SystemExit('The folder trial is something else. Move it, or run this in another folder.')
         shutil.rmtree(str(trial))
-    changed = 0
+    changed, unfinished = 0, 0
     for number, script in enumerate(scripts, 1):
         name = '%d-%s' % (number, script.stem)
         print(script.name)
@@ -203,8 +208,9 @@ def main():
         for which, program in programs.items():
             ended[which], wrote[which] = run(program, script, trial/which/name, *found[script.parent], linked)
         for which in programs:
-            if ended[which] < 0 or ended[which] > 127 or ended['old'] != ended['new']:
-                print('  the %s version ended with the code %d, see trial/%s/%s.txt' % (which, ended[which], which, name))
+            if crashed(ended[which]) or ended['old'] != ended['new']:
+                print('  the %s version %s with the code %d, see trial/%s/%s.txt' %
+                      (which, 'CRASHED' if crashed(ended[which]) else 'ended', ended[which], which, name))
         for path in sorted(wrote['old'] | wrote['new']):
             if path not in wrote['new'] or path not in wrote['old']:
                 same, text = False, 'ONLY BY THE %s VERSION' % ('OLD' if path in wrote['old'] else 'NEW')
@@ -217,9 +223,15 @@ def main():
             if '../' in script.read_text(errors='replace'):
                 print('  It uses files with ../ in their name, which are not there for a copy of the script.')
         changed += ended['old'] != ended['new']
-    print('\nNo picture has changed.' if not changed else
-          '\n%d changed. Look at trial/old and trial/new.' % changed)
-    return 1 if changed else 0
+        unfinished += crashed(ended['old']) and crashed(ended['new'])
+    print()
+    if changed:
+        print('%d changed. Look at trial/old and trial/new.' % changed)
+    if unfinished:
+        print('%d of %d scripts crashed with both versions, and could only be compared up to there.' % (unfinished, len(scripts)))
+    if not changed and not unfinished:
+        print('No picture has changed.')
+    return 1 if changed or unfinished else 0
 
 
 if __name__ == '__main__':

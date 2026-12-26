@@ -349,6 +349,34 @@ class Frames(unittest.TestCase):
             grads(*[line for line in text.strip().splitlines() if line[:1] != '*'], 'printim again.png')
             self.assertEqual(pixels(name), pixels('again.png'))
 
+    def test_what_is_set_stays_set(self):
+        """A script that keeps the settings gives all of them back, whatever it sets, undoes, or clears."""
+        (ROOT/'before.gs').write_text("'set grads off'\n'set ccolor 3'\n")
+        (ROOT/'keeps.gs').write_text("'reset settings keep'\n'set vrange -50 50'\n'set vrange2 -9 9'\n'set ylpos -1 l'\n'set arrscl 2 9'\n"
+                                     "'set antialias on'\n'set imprun off'\n'set lat 12'\n'd a'\n'undo'\n'c'\n")
+        for settings, display in ((['set vrange -3 25'], ['set lat 12', 'd a']), (['set ylpos 0.5 r'], ['set lat 12', 'd a']),
+                                  (['set vrange 0 20', 'set vrange2 -5 5', 'set gxout scatter'], ['set lat 10 19', 'd a;b']),
+                                  (['set arrscl 0.3 4'], ['set lat 10 19', 'd a;b']), (['set imprun before.gs'], ['set lat 12', 'd a']),
+                                  (['set antialias off', 'set looping on', 'set loopdim x'], ['set lat 12', 'set lon 105 108', 'd a'])):
+            picture = [], settings, settings+['run keeps'], settings+['run keeps', 'run keeps']
+            for n, commands in enumerate(picture):
+                grads('open grid.ctl', 'set timelab off', *commands, *display, 'printim set%d.png' % n)
+            self.assertNotEqual(pixels('set0.png'), pixels('set1.png'), settings)
+            self.assertEqual(pixels('set1.png'), pixels('set2.png'), settings)
+            self.assertEqual(pixels('set1.png'), pixels('set3.png'), settings)
+        # but a range that only the script had set is over with it
+        (ROOT/'leaves.gs').write_text("'reset settings keep'\n'set vrange -50 50'\n'set gxout shaded'\n'd a'\n")
+        for n, commands in enumerate((['set gxout shaded', 'd a', 'set gxout contour'], ['run leaves'])):
+            grads('open grid.ctl', 'set timelab off', *commands, 'c norset', 'set lat 12', 'd a', 'printim set%d.png' % n)
+        self.assertEqual(pixels('set0.png'), pixels('set1.png'))
+        # undo in the script reaches behind it, and takes the commands of the picture along
+        (ROOT/'undoes.gs').write_text("'reset settings keep'\n'undo'\n")
+        out = grads('open grid.ctl', 'set timelab off', 'set gxout shaded', 'set xlopts 3 6 0.2', 'd a', 'animate 1 3 -free', 'run undoes',
+                    'q commands', 'c', 'd b', 'q commands')
+        for text in out[7], out[10]:
+            self.assertIn('set gxout shaded', text)
+            self.assertIn('set xlopts 3 6 0.2', text)
+
     def test_undo_an_animation(self):
         before = ['open grid.ctl', 'set t 2', 'set gxout shaded', 'set clevs 0 5 10', 'd a', 'cbarn', 'set gxout contour',
                   'set clevs 3 6', 'd b', 'draw title before', 'printim before.png x300 y225', 'q commands', 'q dims']

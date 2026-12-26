@@ -102,6 +102,30 @@ Path('list.txt').write_text('1 2 3')
         self.assertIn('is something else', text)
         self.assertTrue((self.root/'trial/older').is_dir())
 
+    def test_crashes(self):
+        """A crash of both versions is no success, and one of only one is a change."""
+        crash = "import os\npng('first.png', 9, 9, [0], [])\nsys.stdout.flush()\n%sos.kill(os.getpid(), 11)\n"
+        code, text = self.tool(('both.gs', crash % ''), ('good.gs', "png('a.png', 9, 9, [0], [])\n"))
+        self.assertEqual(code, 1, text)
+        self.assertIn('the old version CRASHED with the code -11', text)
+        self.assertIn('1 of 2 scripts crashed with both versions', text)
+        self.assertNotIn('changed.', text)
+        code, text = self.tool(('one.gs', crash % 'if number: '))
+        self.assertEqual(code, 1, text)
+        self.assertIn('the new version CRASHED with the code -11', text)
+        self.assertIn('the old version ended with the code 99', text)
+        self.assertIn('1 changed.', text)
+
+    def test_programs_stay_programs(self):
+        """What a script runs with ! is a copy as well."""
+        tool = self.root/'mine/helper.sh'
+        tool.write_text('#!/bin/sh\necho made > made.txt\n')
+        tool.chmod(0o555)
+        code, text = self.tool(('runs.gs', "import os, subprocess\nsubprocess.run(['./helper.sh'], check=True)\nassert os.access('helper.sh', os.W_OK)\n"))
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r'made\.txt +the same')
+        self.assertEqual(tool.stat().st_mode & 0o777, 0o555)
+
     def test_your_files_stay(self):
         """Whatever a script does to the files beside it, and to those in folders and behind links."""
         mine, away = self.root/'mine', self.root/'away'
