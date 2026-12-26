@@ -42,7 +42,7 @@ FILE *bgfile;
     backbw = bwin;       /* user-specified, 0==black, 1==white */
 
   /*  Allocate the GD image and set up the scaling for it */
-  if (xin<0 || yin<0) {  
+  if (xin<0 && yin<0) {  
     /* user has not specified image size */
     if (xrsize > yrsize) {
       ximg = SX; 
@@ -53,9 +53,9 @@ FILE *bgfile;
       yimg = SX;
     }
   } 
-  else {
-    ximg = xin; 
-    yimg = yin;
+  else {                 /* one alone: the other follows from the shape of the page */
+    ximg = xin>=0 ? xin : (gaint)(yin*xrsize/yrsize+0.5);
+    yimg = yin>=0 ? yin : (gaint)(xin*yrsize/xrsize+0.5);
   }
   ixrs = (gaint)(xrsize*1000.0+0.5);
   iyrs = (gaint)(yrsize*1000.0+0.5);
@@ -99,6 +99,7 @@ FILE *bgfile;
   if (!im) {
     /* im = gdImageCreateTrueColor(ximg,yimg);  For anti-aliasing */
     im = gdImageCreate(ximg,yimg);
+    if (im==NULL) return (1);          /* too large, or nothing */
   }
 
   /*  Set up background and foreground colors */
@@ -380,6 +381,14 @@ gaint retcod;
   gdImageDestroy(im);
   im = NULL;
   return (retcod);
+}
+
+
+/* Ctrl-C while the image was drawn: there will be none */
+void gxGDstop (void) {
+  gdImageDestroy(im);
+  im = NULL;
+  xyflag = fflag = xycnt = 0;
 }
 
 

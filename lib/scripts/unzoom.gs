@@ -1,3 +1,4 @@
+* unzoom - Back to the whole globe, from 180W to 180E.
 function unzoom(var)
    'clear'
    'set lat -90 90'

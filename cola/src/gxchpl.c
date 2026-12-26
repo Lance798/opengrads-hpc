@@ -103,8 +103,8 @@ gaint fn, supsub, nfn;
 
       /* plot the character */
       wact = gxdrawch (*chrs, fn, x-xoff, y+yoff, w, h, angle);
-      if (wact < -900.0 && fn<6) {
-	/* draw with Hershey font */
+      if (wact < -900.0) {
+	/* draw with Hershey font: 0 to 5, or a file of the user's, 6 to 9 */
         wact = gxchplc (*chrs, fn, x-xoff, y+yoff, w, h, angle); 
         if (wact < -900.0) return;
       } 
@@ -153,6 +153,7 @@ char *cdat;
   yc = y + d*sin(ang);
   cdat += 5;
   ipen = 3;
+  gxsignal(GX_CHARACTER_BEGIN);
   for (i=1; i<cnt; i++) {
     ic = (gaint)*cdat;
     jc = (gaint)*(cdat+1);
@@ -176,6 +177,7 @@ char *cdat;
     }
     cdat += 2;
   }
+  gxsignal(GX_CHARACTER_END);
   return(w);
 }
 
@@ -238,12 +240,19 @@ gaint fn, supsub, nfn;
    for particular font */
 
 char * gxchgc (int ch, int fn, int *cnt) {
-int *clen, *coff, rc;
+int *clen, *coff;
 char *fdat;
 
-  if (fch[fn]==NULL) {
-    rc = gxchrd (fn);
-    if (rc) return(NULL);
+  if (fn<0 || fn>9) fn = 0;                /* `f10 without a display that has such fonts */
+  if (fch[fn]==NULL && gxchrd(fn)) {
+
+    /* No such file, as for font 4: say so once, and draw this text in font 0 */
+
+    if (fn==0 || (fch[0]==NULL && gxchrd(0))) return(NULL);
+    printf ("  Text in font %i is drawn in font 0\n",fn);
+    flen[fn] = flen[0];
+    foff[fn] = foff[0];
+    fch[fn] = fch[0];
   }
   clen = flen[fn];
   coff = foff[fn];
@@ -319,12 +328,17 @@ char buff[20],*fname,*fdat;
       flag = 1;
     } else {
       if (flag) {
-        *(coff+j) = i;
+        if (j<95) *(coff+j) = i;
         j++;
       }
       flag = 0;
     }
     i++;
+  }
+  if (j<95) {
+    printf ("Error reading font data: %s has %i characters instead of 95\n",buff,j);
+    free (fdat); free (coff); free (clen);
+    return(1);
   }
 
   /* Determine the count on each character */

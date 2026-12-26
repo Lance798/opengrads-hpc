@@ -1,3 +1,4 @@
+* xycomp - Maps of two expressions and of their difference, one above the other.
 function xycomp ( args )
 
 *  Parse arguments

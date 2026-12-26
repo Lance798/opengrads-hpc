@@ -3,11 +3,48 @@
 
 set -euo pipefail
 
-bundle_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Through a link to it, as in ~/bin, the folder is that of the file itself
+self="${BASH_SOURCE[0]}"
+while [[ -L "$self" ]]; do
+  target="$(readlink "$self")"
+  [[ "$target" == /* ]] || target="$(dirname -- "$self")/$target"
+  self="$target"
+done
+bundle_root="$(CDPATH= cd -- "$(dirname -- "$self")" && pwd)"
+
+if [[ "${1:-}" == --version ]]; then
+  exec bash "$bundle_root/libexec/opengrads-version" "$bundle_root"
+fi
+
+# The archive updates itself with "opengrads --update", and says at start-up,
+# in a terminal, when a newer release is out (once a day it asks, in the
+# background; OPENGRADS_UPDATE_CHECK=0 turns that off).
+if [[ "${1:-}" == --update ]]; then
+  shift
+  exec bash "$bundle_root/libexec/opengrads-update" "$bundle_root" "$@"
+fi
+if [[ -t 0 && -t 1 && -r "$bundle_root/libexec/opengrads-update" ]]; then
+  bash "$bundle_root/libexec/opengrads-update" "$bundle_root" --notice || true
+fi
+
 export GA_ROOT="$bundle_root/plugins"
 export GAUDPT="$bundle_root/etc/udpt"
 export GADDIR="$bundle_root/cola/data"
-export GASCRP="$bundle_root/lib/scripts${GASCRP:+:$GASCRP}"
+# Scripts of the user's own come first: GrADS looks in the current directory,
+# then along GASCRP, where the user's directories go before the bundled ones.
+# GrADS separates the directories in GASCRP at blanks, commas, semicolons, and
+# colons; one of these in the path of this install gets a backslash.
+script_entry()
+{
+  if [[ "$1" == *[\ ,\;:]* ]]; then
+    printf '%s' "$1" | sed 's/[ ,;:]/\\&/g'
+  else
+    printf '%s' "$1"
+  fi
+}
+export OPENGRADS_SCRIPTS="$bundle_root/lib/scripts"      # which scripts came with GrADS, for q commands
+script_dir="$(script_entry "$bundle_root/lib/scripts")"
+export GASCRP="${GASCRP:+$GASCRP:}$script_dir:$script_dir/gscript"
 
 # The bundled ncurses has the build machine's terminfo path compiled into it,
 # and that directory does not exist here, so terminal lookup fails and the
@@ -25,27 +62,37 @@ fi
 
 # The default display, Cairo, draws in an X window, which needs an X server:
 # XQuartz provides one and sets DISPLAY for the login session (it starts on
-# demand). Without one, in iTerm2 or WezTerm, the terminal display (Term)
-# shows the pictures in the terminal itself, here or over ssh; elsewhere the
-# archive runs headless on gxdummy, and pictures go to files with printim
-# and print. Fill in the drivers unless the caller named them.
+# demand). Without one, in a terminal that shows pictures (iTerm2, WezTerm,
+# kitty, Ghostty), the terminal display (Term) shows them in the terminal
+# itself, here or over ssh; elsewhere the archive runs headless on gxdummy,
+# and pictures go to files with printim and print. Fill in the drivers
+# unless the caller named them.
 have_x=0
 if [[ -n "${DISPLAY:-}" && -r "$GA_ROOT/libgxdCairo.dylib" ]]; then
   have_x=1
 fi
 
-# Does the terminal show iTerm2 inline images? iTerm2 sets LC_TERMINAL, which
-# ssh forwards with the other LC_* variables. OPENGRADS_TERM=1 or 0 overrides
-# the guess.
+# Does the terminal show pictures? By what it says of itself: iTerm2 sets
+# LC_TERMINAL, which ssh forwards with the other LC_* variables, so this also
+# holds on a remote host and inside tmux there; WezTerm, kitty, Ghostty,
+# mintty, foot and mlterm set TERM_PROGRAM, TERM or KITTY_WINDOW_ID. The
+# terminal display then asks the terminal which pictures it shows, and when
+# it shows none (GA_TERM_AUTO), writes them to files. It draws in a tmux pane
+# beside the prompt, so only inside tmux. OPENGRADS_TERM=1 or 0 overrides the
+# guess.
 terminal_shows_images()
 {
   case "${OPENGRADS_TERM:-}" in
     1) return 0 ;;
     0) return 1 ;;
   esac
-  [[ -t 1 ]] || return 1
+  [[ -t 1 && -n "${TMUX:-}" ]] || return 1
+  [[ -n "${KITTY_WINDOW_ID:-}" ]] && return 0
   case "${LC_TERMINAL:-}:${TERM_PROGRAM:-}" in
-    iTerm2:*|*:iTerm.app|WezTerm:*|*:WezTerm) return 0 ;;
+    iTerm2:*|*:iTerm.app|WezTerm:*|*:WezTerm|*:ghostty|*:mintty) return 0 ;;
+  esac
+  case "${TERM:-}" in
+    xterm-kitty|xterm-ghostty|foot|foot-*|mlterm*) return 0 ;;
   esac
   return 1
 }
@@ -79,10 +126,15 @@ done
 if (( ! have_display )); then
   if (( use_term )); then
     args+=(-d Term)
+    [[ "${OPENGRADS_TERM:-}" == 1 ]] || export GA_TERM_AUTO=1
   elif (( ! have_x )); then
     args+=(-d gxdummy)
   fi
 fi
 (( have_print )) || args+=(-h Cairo)
+
+if [[ -r "$bundle_root/libexec/opengrads-version" ]]; then
+  bash "$bundle_root/libexec/opengrads-version" "$bundle_root" --banner
+fi
 
 exec "$bundle_root/bin/grads" "${args[@]}"

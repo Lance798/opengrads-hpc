@@ -40,6 +40,10 @@ install -m 0755 "$build_root/src/grads" "$bundle_root/build/src/grads"
 install -m 0755 "$repo_root/opengrads" "$bundle_root/opengrads"
 install -D -m 0755 "$repo_root/libexec/grads-termview" \
   "$bundle_root/libexec/grads-termview"
+install -m 0755 "$repo_root/libexec/opengrads-update" \
+  "$bundle_root/libexec/opengrads-update"
+install -m 0755 "$repo_root/libexec/opengrads-version" \
+  "$bundle_root/libexec/opengrads-version"
 install -m 0644 "$repo_root/etc/udpt-local" "$bundle_root/etc/udpt-local"
 cp -a "$repo_root/cola/data/." "$bundle_root/cola/data/"
 cp -a "$repo_root/lib/scripts/." "$bundle_root/lib/scripts/"
@@ -49,7 +53,11 @@ cp -a "$repo_root/docs/." "$bundle_root/docs/"
 # machine without udunits2 installed fails sdfopen with "UDUNITS package
 # initialization failure". Bundle the database and point the launcher at it.
 udunits_xml=""
-for candidate in /usr/share/udunits /usr/local/share/udunits; do
+udunits_candidates=(/usr/share/udunits /usr/local/share/udunits)
+if [[ -n "${UDUNITS2_XML_PATH:-}" ]]; then
+  udunits_candidates=("$(dirname -- "$UDUNITS2_XML_PATH")" "${udunits_candidates[@]}")
+fi
+for candidate in "${udunits_candidates[@]}"; do
   if [[ -r "$candidate/udunits2.xml" ]]; then
     udunits_xml="$candidate"
     break
@@ -99,6 +107,11 @@ copy_notice "$work_root/sources/readline-$READLINE_VERSION/COPYING" \
   "$bundle_root/licenses/Readline-COPYING"
 copy_notice "$work_root/sources/ncurses-$NCURSES_VERSION/COPYING" \
   "$bundle_root/licenses/ncurses-COPYING"
+if [[ ! -r "$deps_root/share/licenses/blosc2/LICENSE.txt" ]]; then
+  printf 'Blosc2/codec notices missing; run release/build-dependencies.sh first.\n' >&2
+  exit 1
+fi
+cp -a "$deps_root/share/licenses/blosc2" "$bundle_root/licenses/blosc2"
 
 library_path="$adios2_root/lib:$adios2_root/lib64:$deps_root/lib:$deps_root/lib64"
 queue=("$bundle_root/build/src/grads" "$plugin_root/libgxdummy.so" \
@@ -177,6 +190,11 @@ done
 
 sort -o "$bundle_root/runtime-libraries.txt" "$bundle_root/runtime-libraries.txt"
 
+if ! compgen -G "$runtime_lib_root/libblosc2.so*" > /dev/null; then
+  printf 'ADIOS2 must link shared Blosc2 so compressed BP5 support is bundled.\n' >&2
+  exit 1
+fi
+
 # Invariant: no part of glibc may sit in a directory that reaches
 # LD_LIBRARY_PATH. If it does, a host loader newer than the bundled libc loads
 # the bundled one and the program dies with SIGILL before printing anything.
@@ -233,20 +251,31 @@ if ! command -v patchelf > /dev/null 2>&1; then
   exit 1
 fi
 
-patchelf --force-rpath --set-rpath \
-  '$ORIGIN/.libs:$ORIGIN/../../adios2/lib:$ORIGIN/../../deps/lib' \
-  "$bundle_root/build/src/grads"
+# Preserve each ELF's existing LOAD alignment. Some RHEL 8 libraries use
+# 2 MiB alignment; patchelf 0.18 otherwise places a new segment at a 4 KiB
+# offset but retains its 2 MiB alignment, and the loader rejects the result.
+set_bundle_rpath()
+{
+  local binary="$1" rpath="$2" alignment page_size
+  page_size="$(getconf PAGESIZE)"
+  while read -r alignment; do
+    if (( alignment > page_size )); then page_size="$((alignment))"; fi
+  done < <(readelf -lW "$binary" | awk '$1 == "LOAD" { print $NF }')
+  patchelf --page-size "$page_size" --force-rpath --set-rpath "$rpath" "$binary"
+}
+
+set_bundle_rpath "$bundle_root/build/src/grads" \
+  '$ORIGIN/.libs:$ORIGIN/../../adios2/lib:$ORIGIN/../../deps/lib'
 
 for library in "$runtime_lib_root"/*.so*; do
   [[ -f "$library" ]] || continue
-  patchelf --force-rpath --set-rpath '$ORIGIN' "$library" 2>/dev/null || true
+  set_bundle_rpath "$library" '$ORIGIN'
 done
 
 for plugin in "$plugin_root"/*.so; do
   [[ -f "$plugin" ]] || continue
-  patchelf --force-rpath --set-rpath \
-    '$ORIGIN:$ORIGIN/../../../adios2/lib:$ORIGIN/../../../deps/lib' \
-    "$plugin" 2>/dev/null || true
+  set_bundle_rpath "$plugin" \
+    '$ORIGIN:$ORIGIN/../../../adios2/lib:$ORIGIN/../../../deps/lib'
 done
 
 # The executable must now resolve everything without LD_LIBRARY_PATH set.
@@ -256,6 +285,33 @@ if env -u LD_LIBRARY_PATH ldd "$bundle_root/build/src/grads" 2>&1 \
   env -u LD_LIBRARY_PATH ldd "$bundle_root/build/src/grads" >&2
   exit 1
 fi
+
+# Resolution must stay inside the archive, not merely succeed through an
+# absolute build/site path. The launcher may choose the host's glibc family.
+canonical_bundle="$(readlink -f "$bundle_root")"
+for binary in "$bundle_root/build/src/grads" "$plugin_root"/*.so \
+              "$runtime_lib_root"/*.so*; do
+  [[ -f "$binary" ]] || continue
+  if ! ldd_output="$(env -u LD_LIBRARY_PATH -u LD_PRELOAD ldd "$binary" 2>&1)"; then
+    printf 'Unable to inspect packaged library %s:\n%s\n' "$binary" "$ldd_output" >&2
+    exit 1
+  fi
+  if grep -Fq 'not found' <<< "$ldd_output"; then
+    printf 'Unresolved packaged library for %s:\n%s\n' "$binary" "$ldd_output" >&2
+    exit 1
+  fi
+  while read -r soname arrow resolved remainder; do
+    [[ "$arrow" == '=>' && "$resolved" == /* ]] || continue
+    is_system_abi "$soname" && continue
+    is_glibc_lib "$soname" && continue
+    resolved="$(readlink -f "$resolved")"
+    if [[ "$resolved" != "$canonical_bundle/"* ]]; then
+      printf 'Packaged dependency escapes the archive: %s needs %s at %s\n' \
+        "$binary" "$soname" "$resolved" >&2
+      exit 1
+    fi
+  done <<< "$ldd_output"
+done
 
 # And it must keep resolving to the bundle when LD_LIBRARY_PATH points
 # somewhere else, as it does on most clusters. A decoy directory holds empty
@@ -302,6 +358,9 @@ smoke_output="$(env -i HOME="${HOME:-/tmp}" PATH=/usr/bin:/bin \
   -bl -d gxdummy -h gxdummy <<'GRADS'
 q config
 q threads
+color 0 10 -kind bluered
+draw string 2 2 smoke
+q commands
 quit
 GRADS
 )"
@@ -309,6 +368,25 @@ grep -Fq 'adios2-bp5' <<< "$smoke_output"
 grep -Fq 'openmp' <<< "$smoke_output"
 grep -Fq 'netcdf' <<< "$smoke_output"
 grep -Fq 'Calculation threads = 4' <<< "$smoke_output"
+# gscript's color.gs, found along the launcher's GASCRP
+grep -Fq 'clevs= 0 1 2 3 4 5 6 7 8 9 10' <<< "$smoke_output"
+# q commands starts the bundled GrADS once more to compare the pictures
+grep -Fq 'These draw the same picture, and it takes all of them.' <<< "$smoke_output"
+# A script of the user's own by the same name comes before the bundled one.
+user_root="$(mktemp -d "${TMPDIR:-/tmp}/opengrads-user-scripts.XXXXXX")"
+printf "function main(args)\nsay 'user color 'args\n" > "$user_root/color.gs"
+user_output="$(env -i HOME="$user_root" PATH=/usr/bin:/bin GASCRP="$user_root" \
+  OPENGRADS_COLOR=0 "$bundle_root/opengrads" -bl -d gxdummy -h gxdummy <<'GRADS'
+color 0 10
+quit
+GRADS
+)"
+rm -rf -- "$user_root"
+if ! grep -Fqx 'user color 0 10' <<< "$user_output"; then
+  printf "The user's own color.gs did not come before the bundled one.\n" >&2
+  printf '%s\n' "$user_output" >&2
+  exit 1
+fi
 
 # Nor may an old OpenGrADS install unpacked beside the archive. The launcher
 # used to adopt a sibling opengrads-2.2.1.oga.1 bundle and load its plug-ins
@@ -357,6 +435,30 @@ if ! grep -Fq 'adios2-bp5' <<< "$locale_output"; then
 fi
 
 mkdir -p "$output_root"
+# Startup alone does not exercise decompression. Write real compressed arrays
+# with the build dependencies, then read them with only the archive's runtime.
+compression_root="$(mktemp -d /tmp/opengrads-package-bp5.XXXXXX)"
+trap 'rm -rf -- "$compression_root"' EXIT
+OPENGRADS_ADIOS2_ROOT="$adios2_root" OPENGRADS_DEPS_ROOT="$deps_root" \
+  "$repo_root/pytests/TestBP5Compression.sh" --write-fixtures "$compression_root"
+env -i HOME="${HOME:-/tmp}" PATH=/usr/bin:/bin \
+  OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
+  "$repo_root/pytests/TestBP5Compression.sh" --read-fixtures "$compression_root"
+
+# Exercise actual packaged time workers through the bundled loader, including
+# the old-host startup branch that development binaries do not normally use.
+GA_TEST_HDF5_CFLAGS="$(sed -n 's/^HDF5_CFLAGS *= *//p' "$build_root/src/Makefile")" \
+GA_TEST_HDF5_LIBS="-L$deps_root/lib -Wl,-rpath,$deps_root/lib $(sed -n 's/^HDF5_LDFLAGS *= *//p' "$build_root/src/Makefile") $(sed -n 's/^HDF5_LIBS *= *//p' "$build_root/src/Makefile")" \
+OPENGRADS_BUILD_ROOT="$bundle_root/build" \
+OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
+  "$repo_root/pytests/TestTimeLoader.sh"
+
+version_output="$(env -i PATH=/usr/bin:/bin "$bundle_root/opengrads" --version)"
+if [[ "$version_output" != "$(cat "$bundle_root/VERSION")" ]]; then
+  printf 'Packaged --version does not match VERSION metadata:\n%s\n' "$version_output" >&2
+  exit 1
+fi
+
 tar -C "$output_root" -czf "$output_root/$archive_base.tar.gz" "$archive_base"
 (
   cd "$output_root"

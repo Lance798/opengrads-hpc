@@ -1,3 +1,4 @@
+* isen - Interpolates a 3-D field to a potential temperature. A function to copy into a script.
 function isen(field,tgrid,pgrid,tlev)
 *----------------------------------------------------------------------
 * Bob Hart (hart@ems.psu.edu) /  PSU Meteorology

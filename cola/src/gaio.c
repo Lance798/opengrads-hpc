@@ -1,5 +1,5 @@
 /* Copyright (C) 1988-2018 by George Mason University. See file COPYRIGHT for more information. */
-/* Modified in 2026 to add optional ADIOS2 BP5 grid I/O; see COPYING. */
+/* Modified in 2026 for optional ADIOS2 BP5, indexed vertical I/O, and ZINT; see COPYING. */
 
 /* Authored by B. Doty and Jennifer Adams */
 
@@ -18,10 +18,16 @@
 #endif /* HAVE_CONFIG_H */
 
 #include "grads.h"
+#include "gaomp.h"
+#include "gatime.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
 #if USENETCDF == 1
 #include "netcdf.h"
 #endif
@@ -30,6 +36,9 @@
 #endif
 #if USEHDF5 ==1
 #include "hdf5.h"
+#if H5_VERSION_GE(2,0,0) && USEOPENMP == 1
+#include <zlib.h>
+#endif
 #endif
 
 /* global struct for warning level setting */
@@ -86,6 +95,297 @@ static gaint debug=0;
 /* Size of cache */
 #define SCNUM 50000
 
+/* How many dimensions the descriptor lists for a variable of a NetCDF or HDF5 file. A
+   number among them is a place that is fixed (t,0,y,x) and counts as well. */
+
+#define MAXLISTED 9
+
+static gaint galisted (const gadouble *units) {
+gaint n;
+  for (n=0; n<MAXLISTED && (units[n]>=0 || (units[n]<=-100 && units[n]>=-104)); n++) ;
+  return (n);
+}
+
+/* Fits this list for the current variable to the ndims of these lengths that it has in the
+   file; returns whether they do. Of a list that is too long, as z,y,x for a profile, only
+   what the file has remains. The axes tell which, where they are known from other variables
+   (else NULL), and the lengths; or else the first ones are taken. The rest then is as if it
+   was not listed. The next file of a template may be different, so what the descriptor says
+   is kept. */
+
+static gaint gafitdims (gaint ndims, const size_t *len, const gaint *axis) {
+gaint pick[MAXLISTED],d,k,n,set,score,size,best=-9999;
+gadouble unit;
+
+  if (pvr->ngiven) for (d=0; d<16; d++) pvr->units[d] = pvr->given[d];
+  pvr->ngiven = 0;
+  n = galisted(pvr->units);
+  if (pfi->ncflg==1) pvr->nvardims = n;
+  else pvr->nh5vardims = n;
+  if (ndims>=n) return (ndims==n);
+
+  /* every choice of ndims out of the list, those with the first ones before others */
+  for (set=(1<<n)-1; set>=0; set--) {
+    for (k=d=score=0; k<n && d<=ndims; k++) {
+      if ((set&(1<<(n-1-k)))==0) continue;
+      if (d<ndims) {
+        unit = pvr->units[k];
+        size = unit<0 ? pfi->dnum[-100-(gaint)unit] : 0;
+        if (axis && axis[d]) score += axis[d]==(gaint)unit ? 10 : -10;
+        if (unit>=0) score += len[d]<=(size_t)unit ? -100 : (len[d]==1 ? 2 : 1);
+        else if (unit==-103 && pfi->tmplat) score += 1;    /* some of the times */
+        else if (len[d]==(size_t)size || (unit==-102 && len[d]==(size_t)pvr->levels)) score += 2;
+        else if (len[d]>(size_t)size) score += 1;
+        else score -= 100;                                 /* the file has fewer than the grid */
+      }
+      d++;
+    }
+    if (d!=ndims || score<=best) continue;
+    best = score;
+    for (k=d=0; k<n; k++) if (set&(1<<(n-1-k))) pick[d++] = k;
+  }
+  for (d=0; d<16; d++) pvr->given[d] = pvr->units[d];
+  for (d=0; d<n; d++) pvr->units[d] = d<ndims ? pvr->given[pick[d]] : -999;
+  pvr->ngiven = n;
+  if (pfi->ncflg==1) pvr->nvardims = ndims;
+  else pvr->nh5vardims = ndims;
+  return (1);
+}
+
+#if USEHDF5==1
+/* Read a section as doubles. As gancsect does, it goes along the slowest
+   dimension in pieces that take a moment each and end where chunks do, so that
+   Ctrl-C does not wait for all of it. */
+static gaint gah5sect(gaint rank, const hsize_t *start, const hsize_t *count, gadouble *buffer) {
+  hsize_t st[16],ct[16],chunk[16],row=1,unit=1,n=1,next,end;
+  hid_t prop,memory;
+  gadouble cost,t;
+  gaint d,k=0,ok,level=-1;
+  while (k<rank-1 && count[k]==1) k++;
+  for (d=0;d<rank;d++) { st[d]=start[d]; ct[d]=count[d]; }
+  for (d=k+1;d<rank;d++) row*=count[d];
+  end=start[k]+count[k];
+  cost=k<rank-1 && row<1024 ? 1024.0 : (gadouble)row;
+  prop=H5Dget_create_plist(pvr->h5varflg);
+  if (prop>=0) {
+    if (H5Pget_layout(prop)==H5D_CHUNKED && H5Pget_chunk(prop,rank,chunk)==rank) {
+      unit=chunk[k]; cost=1.0;
+      for (d=0;d<rank;d++) {
+        cost*=(gadouble)chunk[d];
+        if (d!=k) cost*=(gadouble)((start[d]+count[d]-1)/chunk[d]-start[d]/chunk[d]+1);
+      }
+    }
+    H5Pclose(prop);
+  }
+  if (cost<65536.0) n=(hsize_t)(65536.0/cost)+1;
+  for (;;) {
+    next=(st[k]/unit+n)*unit;
+    if (next>end || next<=st[k]) next=end;
+    ct[k]=next-st[k];
+    t=ga_perf_clock();
+    memory=H5Screate_simple(rank,ct,NULL);
+    ok=memory>=0 && H5Sselect_hyperslab(pvr->dataspace,H5S_SELECT_SET,st,NULL,ct,NULL)>=0 &&
+       H5Dread(pvr->h5varflg,H5T_NATIVE_DOUBLE,memory,pvr->dataspace,H5P_DEFAULT,buffer)>=0;
+    if (memory>=0) H5Sclose(memory);
+    if (!ok || next==end) break;
+    buffer+=ct[k]*row;
+    st[k]=next;
+    if (gaqsig()) { ok=0; break; }
+    t=ga_perf_clock()-t;
+    if (t<0.02) n*=2;
+    else if (t>0.1 && n>1) n/=2;
+    if (level<0) level=gaprogbeg("",(gaint)count[k]);
+    gaprogstep((gaint)(next-start[k]));
+  }
+  if (level>=0) gaprogend(level);
+  return !ok;
+}
+
+/* Spatial hyperslabs, including X/Z and Y/Z sections. Native calls stay on
+   the caller thread; conversion may use OpenMP. Volume output is Z,Y,X. */
+static gaint gah5read(struct gagrid *grid, gadouble *gr, char *mask, gaint volume) {
+  hsize_t start[16],count[16],shape[16];
+  size_t stride[16],axis[3]={0,0,0},n=1,index,pos,size;
+  hid_t dsid,vid,type=-1;
+  H5T_class_t cls;
+  gadouble *buffer=NULL,value,tolerance;
+  gaint rank,d,g,coord[3],lo[3],hi[3],reverse[3],i,j,linear=0,horizontal=0;
+  gaint t=grid->dimmin[3],e=grid->dimmin[4],ee=e,oflg=0,rc=1;
+  if (grid->idim>2 || grid->jdim>2 || grid->toff || pfi->ppflag ||
+      (pfi->wrap && (grid->dimmin[0]<1 || grid->dimmax[0]>pfi->dnum[0]))) return -1;
+  size=volume ? (size_t)(grid->dimmax[0]-grid->dimmin[0]+1)*
+       (grid->dimmax[1]-grid->dimmin[1]+1)*(grid->dimmax[2]-grid->dimmin[2]+1) :
+       (size_t)grid->isiz*grid->jsiz;
+  for (d=0;d<3;d++) {
+    gaint limit=d==2 ? (pvr->levels ? pvr->levels : 1) : pfi->dnum[d];
+    /* Surface fields ignore fixed Z, as the row reader does. */
+    lo[d]=d==2 && !pvr->levels ? 1 : grid->dimmin[d]<1 ? 1 : grid->dimmin[d];
+    hi[d]=d==2 && !pvr->levels ? 1 : grid->dimmax[d]>limit ? limit : grid->dimmax[d];
+    reverse[d]=d==1 ? pfi->yrflg : d==2 ? pfi->zrflg : 0;
+    if (lo[d]>hi[d]) {
+      for (pos=0;pos<size;pos++) { gr[pos]=pfi->undef; mask[pos]=0; }
+      return 0;
+    }
+  }
+  if (pfi->tmplat) {
+    t=gaopfn(t,e,&ee,&oflg,pfi);
+    if (t==-99999) return 1;
+    if (t==-88888) {
+      for (pos=0;pos<size;pos++) { gr[pos]=pfi->undef; mask[pos]=0; }
+      return 0;
+    }
+  }
+  if (oflg || pvr->h5varflg<0) {
+    const char *name=ganameinfile(pvr);
+    if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
+    pvr->dataspace=dsid; pvr->h5varflg=vid;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
+    pvr->h5vid=vid;
+  }
+  rank=H5Sget_simple_extent_ndims(pvr->dataspace);
+  if (rank<1 || rank>16) return -1;
+  if (H5Sget_simple_extent_dims(pvr->dataspace,shape,NULL)<0) goto cleanup;
+  for (d=0;d<rank;d++) {
+    gaint unit=(gaint)pvr->units[d];
+    g=unit<=-100 && unit>=-102 ? -100-unit : -1;
+    count[d]=1;
+    if (g>=0) {
+      gaint limit=g==2 ? (pvr->levels ? pvr->levels : 1) : pfi->dnum[g];
+      start[d]=reverse[g] ? limit-hi[g] : lo[g]-1;
+      count[d]=hi[g]-lo[g]+1;
+    } else start[d]=unit==-103 ? t-1 : unit==-104 ? ee-1 : unit;
+    if (!shape[d] || start[d]>=shape[d] || count[d]>shape[d]-start[d]) return -1;
+  }
+  for (d=rank-1;d>=0;d--) {
+    stride[d]=n;
+    if (count[d]>SIZE_MAX/n) return -1;
+    n*=count[d];
+    g=pvr->units[d]<=-100 && pvr->units[d]>=-102 ? -100-(gaint)pvr->units[d] : -1;
+    if (g>=0) axis[g]=stride[d];
+  }
+  horizontal=!volume && grid->idim==0 && grid->jdim==1 && !reverse[1] &&
+             axis[0]==1 && axis[1]==(size_t)(hi[0]-lo[0]+1) &&
+             n==(size_t)(hi[0]-lo[0]+1)*(hi[1]-lo[1]+1);
+  if (n>256*1024*1024/sizeof(*buffer)) return -1;
+  type=H5Dget_type(pvr->h5varflg);
+  if (type<0) goto cleanup;
+  cls=H5Tget_class(type);
+  if ((cls!=H5T_FLOAT && cls!=H5T_INTEGER) ||
+      (cls==H5T_FLOAT && H5Tget_size(type)!=4 && H5Tget_size(type)!=8)) { rc=-1; goto cleanup; }
+  /* Canonical dense XYZ selections can be read straight into the result.
+     Avoid a second cube and per-value coordinate division in that case. */
+  if (volume && n==size && !reverse[1] && !reverse[2] &&
+      axis[0]==1 && axis[1]==(size_t)(hi[0]-lo[0]+1) &&
+      axis[2]==(size_t)(hi[0]-lo[0]+1)*(hi[1]-lo[1]+1) &&
+      lo[0]==grid->dimmin[0] && hi[0]==grid->dimmax[0] &&
+      lo[1]==grid->dimmin[1] && hi[1]==grid->dimmax[1] &&
+      lo[2]==grid->dimmin[2] && hi[2]==grid->dimmax[2]) linear=1;
+  if (!volume && n==size && grid->idim>=0 && !reverse[grid->idim] &&
+      axis[grid->idim]==1 && (grid->jdim<0 ||
+      (!reverse[grid->jdim] && axis[grid->jdim]==(size_t)grid->isiz)) &&
+      lo[0]==grid->dimmin[0] && hi[0]==grid->dimmax[0] &&
+      lo[1]==grid->dimmin[1] && hi[1]==grid->dimmax[1] &&
+      lo[2]==grid->dimmin[2] && hi[2]==grid->dimmax[2]) linear=1;
+  buffer=linear ? gr : galloc(n*sizeof(*buffer),"h5gridvalues");
+  if (!buffer) { rc=-1; goto cleanup; }
+  if (gah5sect(rank,start,count,buffer)) goto cleanup;
+  tolerance=dequal(pvr->undef,0.0,1e-8)==0 ? 1e-5 : fabs(pvr->undef/EPSILON);
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(static) private(i,j,g,coord,index,value) \
+    if(ga_omp_parallelize(size>INT_MAX ? INT_MAX : (gaint)size))
+#endif
+  for (pos=0;pos<size;pos++) {
+    if (linear) {
+      value=buffer[pos];
+      mask[pos]=isfinite(value) && !(value>=pvr->undef-tolerance && value<=pvr->undef+tolerance);
+      gr[pos]=mask[pos] ? (pfi->packflg ? value*pvr->scale+pvr->add : value) : pfi->undef;
+      continue;
+    }
+    if (horizontal) {
+      i=grid->dimmin[0]+pos%grid->isiz;
+      j=grid->dimmin[1]+pos/grid->isiz;
+      mask[pos]=0; gr[pos]=pfi->undef;
+      if (i<lo[0] || i>hi[0] || j<lo[1] || j>hi[1]) continue;
+      value=buffer[(size_t)(j-lo[1])*(hi[0]-lo[0]+1)+i-lo[0]];
+      if (!isfinite(value) || (value>=pvr->undef-tolerance && value<=pvr->undef+tolerance)) continue;
+      gr[pos]=pfi->packflg ? value*pvr->scale+pvr->add : value; mask[pos]=1;
+      continue;
+    }
+    for (g=0;g<3;g++) coord[g]=grid->dimmin[g];
+    if (!pvr->levels) coord[2]=1;
+    if (volume) {
+      size_t nx=grid->dimmax[0]-grid->dimmin[0]+1,ny=grid->dimmax[1]-grid->dimmin[1]+1;
+      coord[0]+=pos%nx; coord[1]+=(pos/nx)%ny; coord[2]+=pos/(nx*ny);
+    } else {
+      i=pos%grid->isiz; j=pos/grid->isiz;
+      if (grid->idim>=0) coord[grid->idim]+=i;
+      if (grid->jdim>=0) coord[grid->jdim]+=j;
+    }
+    mask[pos]=0; gr[pos]=pfi->undef; index=0;
+    for (g=0;g<3;g++) {
+      if (coord[g]<lo[g] || coord[g]>hi[g]) break;
+      index+=(size_t)(reverse[g] ? hi[g]-coord[g] : coord[g]-lo[g])*axis[g];
+    }
+    if (g<3) continue;
+    value=buffer[index];
+    if (!isfinite(value) || (value>=pvr->undef-tolerance && value<=pvr->undef+tolerance)) continue;
+    gr[pos]=pfi->packflg ? value*pvr->scale+pvr->add : value;
+    mask[pos]=1;
+  }
+  grid->undef=pfi->undef; rc=0;
+cleanup:
+  if (type>=0) H5Tclose(type);
+  if (buffer && !linear) gree(buffer,"h5gridvalues");
+  if (rc>0) gaprnt(0,"HDF5 I/O Error: spatial section read failed\n");
+  return rc;
+}
+#endif
+
+
+/* Ordinary stream rows are contiguous when the complete X axis is
+   selected. Read the valid rectangle once even when an area-mean halo
+   extends past the file; pad only the missing rows/columns. */
+static gaint gabinpad(struct gagrid *grid, gaint z, gaint t, gaint e,
+                       gadouble *out, char *outmask) {
+  gaint lo=grid->dimmin[1]<1 ? 1 : grid->dimmin[1];
+  gaint hi=grid->dimmax[1]>pfi->dnum[1] ? pfi->dnum[1] : grid->dimmax[1];
+  gaint nx=pfi->dnum[0],row,i,rc;
+  size_t n,pos,lead=(size_t)(1LL-grid->dimmin[0]);
+  gadouble *values=NULL;
+  char *mask=NULL;
+  if (pfi->wrap && (grid->dimmin[0]<1 || grid->dimmax[0]>nx)) return -1;
+  if (lead>(size_t)grid->isiz || (size_t)nx>(size_t)grid->isiz-lead) return -1;
+  if (lo>hi) {
+    for (pos=0;pos<(size_t)grid->isiz*grid->jsiz;pos++) { out[pos]=pfi->undef; outmask[pos]=0; }
+    return 0;
+  }
+  n=(size_t)nx*(hi-lo+1);
+  if (n>64*1024*1024/(sizeof(*values)+1)) return -1;
+  values=galloc(n*sizeof(*values),"binarypadvalues"); mask=galloc(n,"binarypadmask");
+  if (!values || !mask) { rc=-1; goto done; }
+  rc=garrow(1,lo,z,t,e,(gaint)n,values,mask,0);
+  if (rc) goto done;
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(static) private(i,pos) \
+    if(ga_omp_parallelize(grid->isiz*grid->jsiz))
+#endif
+  for (row=0;row<grid->jsiz;row++) {
+    gaint y=grid->dimmin[1]+row;
+    pos=(size_t)row*grid->isiz;
+    if (y<lo || y>hi) {
+      for (i=0;i<grid->isiz;i++) { out[pos+i]=pfi->undef; outmask[pos+i]=0; }
+      continue;
+    }
+    for (i=0;i<(gaint)lead;i++) { out[pos+i]=pfi->undef; outmask[pos+i]=0; }
+    memcpy(out+pos+lead,values+(size_t)(y-lo)*nx,(size_t)nx*sizeof(*values));
+    memcpy(outmask+pos+lead,mask+(size_t)(y-lo)*nx,(size_t)nx);
+    for (i=(gaint)lead+nx;i<grid->isiz;i++) { out[pos+i]=pfi->undef; outmask[pos+i]=0; }
+  }
+done:
+  if (values) gree(values,"binarypadvalues");
+  if (mask) gree(mask,"binarypadmask");
+  return rc;
+}
 
 /* Routine resets flag to allow warning in regards to interpolation */
 void gaiomg () {
@@ -93,23 +393,81 @@ void gaiomg () {
 }
 
 /* Routine to change the value of the cache scale factor */
+long getcachesf (void) { return cachesf; }
+
+static gaint cachegen;            /* counts the changes of the scale factor */
+
 void setcachesf (long sf) {
+  if (sf!=cachesf) cachegen++;
   cachesf = sf;
+}
+
+/* A variable without levels, such as surface pressure, in a request that
+   varies in Z: it is the same at every level, as it is when a DEFINE goes
+   through the levels one by one, and as a defined variable without Z is.
+   Read it once, and repeat it along Z into the grid gaggrd allocated. */
+
+static gaint gasurfz (struct gagrid *pgrid, gadouble *out, char *outu) {
+struct gagrid sub=*pgrid;
+gaint i,j,k,rc;
+size_t pos=0;
+
+  if (sub.idim==2) sub.idim = sub.jdim;
+  sub.jdim = -1;
+  sub.dimmin[2] = sub.dimmax[2] = 1;
+  sub.grid = NULL;
+  sub.umask = NULL;
+  rc = gaggrd(&sub);
+  if (rc<=0) {
+    for (j=0; j<pgrid->jsiz; j++) {
+      for (i=0; i<pgrid->isiz; i++, pos++) {
+        k = pgrid->idim==2 ? j : i;
+        out[pos] = sub.grid[k];
+        outu[pos] = sub.umask[k];
+      }
+    }
+    pgrid->undef = sub.undef;
+    if (pgrid->idim!=0 && pgrid->jdim!=0) {        /* X as the reader normalized it */
+      pgrid->dimmin[0] = sub.dimmin[0];
+      pgrid->dimmax[0] = sub.dimmax[0];
+    }
+  }
+  if (sub.isiz*sub.jsiz>1) {
+    if (sub.grid) gree(sub.grid,"surfzgr");
+    if (sub.umask) gree(sub.umask,"surfzgru");
+  }
+  pgr = pgrid;                     /* what the routines here work on */
+  pvr = pgr->pvar;
+  pfi = pgr->pfile;
+  return (rc);
 }
 
 /* Routine to obtain a grid.  The addresses of the gagrid
    structure is passed to this routine.  The storage for the
    grid is obtained and the grid is filled with data.                 */
 
+/* A request for more points than an int counts, or than fit in memory, ends
+   with a message. The range of the dimensions does not suit the file then:
+   all longitudes and latitudes are 6x10^11 points for a model with a point
+   every 35 m. */
+static gaint gagsize (gadouble ni, gadouble nj, gaint nx, gaint ny) {
+gadouble n = ni*nj;
+  if (n<=(gadouble)INT_MAX &&
+      (n<1e8 || n*(sizeof(gadouble)+sizeof(char))<=ga_available_memory())) return (0);
+  gaprntf (0,"Data Request Error:  The range has %.0f x %.0f grid points, too many for %s\n",
+           ni,nj, n<=(gadouble)INT_MAX ? "the memory of this computer" : "a grid");
+  gaprntf (0,"  The file has %d x %d points in longitude and latitude.\n",nx,ny);
+  return (1);
+}
+
 gaint gaggrd (struct gagrid *pgrid) {
   gadouble *gr;
   char *gru;
   gaint x,i,id,jd,d[5],dx[5];
-  gaint incr,rc,dflag,size;
-  size_t sz;
+  gaint incr,rc,dflag,size,done,level;
 #if USEHDF5==1
   hid_t dsid,vid;
-  char *vname;
+  const char *vname;
 #endif
 
   if (cflag) gree(cache,"f105");
@@ -128,6 +486,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   pgr = pgrid;
   pvr = pgr->pvar;
   pfi = pgr->pfile;
+  ga_perf_source(pfi);
   timerr = 0;
   if (pfi->idxflg==1) { 
     pindx  = pfi->pindx;
@@ -150,43 +509,24 @@ gaint gaggrd (struct gagrid *pgrid) {
   if (pgr->idim < -1 || pgr->idim > 4 ||
       pgr->jdim < -1 || pgr->jdim > 4 ||
       (pgr->idim == -1 && pgr->jdim!=-1)) {
-    snprintf(pout,1255,"Internal logic check 16:  %i %i  \n", pgr->idim, pgr->jdim);
-    gaprnt (0,pout);
+    gaprntf (0,"Internal logic check 16:  %i %i  \n", pgr->idim, pgr->jdim);
     return (16);
   }
 
   /* Calc sizes and get storage for the grid */
   id = pgr->idim;
   jd = pgr->jdim;
+  pgr->isiz = pgr->jsiz = 1;
+  if (gagsize (id>-1 ? (gadouble)pgr->dimmax[id]-pgr->dimmin[id]+1 : 1,
+               jd>-1 ? (gadouble)pgr->dimmax[jd]-pgr->dimmin[jd]+1 : 1, pfi->dnum[0], pfi->dnum[1])) return (1);
   if (id > -1)  pgr->isiz = pgr->dimmax[id] - pgr->dimmin[id] + 1;
   else pgr->isiz = 1;
   if (jd > -1)  pgr->jsiz = pgr->dimmax[jd] - pgr->dimmin[jd] + 1;
   else pgr->jsiz = 1;
+  if (gagroom(pgr)) return (1);
   size = pgr->isiz*pgr->jsiz;
-  if (size>1) {
-    /* this is for the grid */
-    sz  = (size_t)size * sizeof(gadouble);
-    gr = (gadouble *)galloc(sz,"gr");
-    if (gr==NULL) {
-      gaprnt (0,"Memory Allocation Error:  grid storage \n");
-      return (1);
-    }
-    pgr->grid = gr;
-    /* this is for the undef mask */
-    sz = size * sizeof(char);
-    gru = (char *)galloc(sz,"gru");
-    if (gru==NULL) {
-      gaprnt (0,"Memory Allocation Error:  undef grid storage \n");
-      return (1);
-    }
-    pgr->umask = gru;
-  } 
-  else {
-    pgr->grid = &(pgr->rmin);
-    gr = pgr->grid;
-    pgr->umask = &(pgr->umin);  
-    gru = pgr->umask;
-  }
+  gr = pgr->grid;
+  gru = pgr->umask;
 
   /* Handle predefined variable */
   if (pvr->levels<-900) {
@@ -202,7 +542,7 @@ gaint gaggrd (struct gagrid *pgrid) {
   /* adjust max Z index so it doesn't exceed the number of levels for this variable */
   dx[2] = pvr->levels;
   if (dx[2]==0) {        
-    if (id==2 || jd==2) goto nozdat;
+    if (id==2 || jd==2) return (gasurfz(pgr,gr,gru));
     dx[2] = 1;
     d[2] = 1;
   }
@@ -237,9 +577,66 @@ gaint gaggrd (struct gagrid *pgrid) {
   /* Read an in-bounds X/Y BP5 request with one ADIOS2 selection. */
   if (pfi->adios2flg) {
     rc = gaadios_read_grid(pfi,pvr,pgr,gr,gru);
-    if (rc>=0) return(rc);
+    if (rc>=0) {
+      if (!rc) ga_perf_path("BP5 bulk grid reader");
+      return(rc);
+    }
   }
 #endif
+#if USEHDF5==1
+  if (pfi->ncflg==3) {
+    rc=gah5read(pgr,gr,gru,0);
+    if (rc>=0) {
+      if (!rc) ga_perf_path("HDF5 bulk grid reader");
+      return rc;
+    }
+  }
+#endif
+
+  /* A templated NetCDF horizontal section has fixed T/E. Resolve the file
+     once and pass its relative indices to the existing bulk reader. */
+#if USENETCDF == 1
+  if (pfi->ncflg==1 && pfi->tmplat && !pfi->ppflag && !pgr->toff && id<=1 && jd<=1) {
+    struct gagrid sub=*pgr;
+    struct gagrid *saved=pgr;
+    gaint tt,ee,oflg;
+    tt=gaopfn(pgr->dimmin[3],pgr->dimmin[4],&ee,&oflg,pfi);
+    if (tt==-99999) return 1;
+    if (tt==-88888) {
+      for (i=0;i<size;i++) { gr[i]=pgr->undef; gru[i]=0; }
+      return 0;
+    }
+    rc=gancsetup();
+    if (rc) return rc;
+    sub.dimmin[3]=sub.dimmax[3]=tt;
+    sub.dimmin[4]=sub.dimmax[4]=ee;
+    pgr=&sub;
+    rc=gancgrid(gr,gru,id,jd);
+    pgr=saved; pgr->undef=sub.undef;
+    if (rc<0) goto nodat;
+    if (!rc) ga_perf_path("NetCDF bulk grid reader");
+    return rc;
+  }
+#endif
+
+  /* Full-width rows in ordinary stream binary files are contiguous. Read
+     the whole horizontal slab with the same byte-swap and missing tests
+     as a row; unusual layouts keep the established row reader. */
+  if (!pfi->adios2flg && !pfi->ncflg && !pfi->idxflg && !pfi->ppflag &&
+      !pfi->tmplat && !pfi->seqflg && !pfi->yrflg && !pgr->toff &&
+      id==0 && jd==1 && pgr->dimmin[0]==1 && pgr->dimmax[0]==dx[0] &&
+      pgr->dimmin[1]>=1 && pgr->dimmax[1]<=dx[1]) {
+    rc=garrow(1,d[1],d[2],d[3],d[4],size,gr,gru,pgr->toff);
+    if (!rc) ga_perf_path("contiguous binary slab reader");
+    return rc;
+  }
+
+  if (!pfi->adios2flg && !pfi->ncflg && !pfi->idxflg && !pfi->ppflag &&
+      !pfi->seqflg && !pfi->yrflg && !pgr->toff && id==0 && jd==1 &&
+      pgr->dimmin[0]<=1 && pgr->dimmax[0]>=dx[0]) {
+    rc=gabinpad(pgr,d[2],d[3],d[4],gr,gru);
+    if (rc>=0) return rc;
+  }
 
   /* JMA still need to optimize handling of OPeNDAP pre-projected grids */
   if ((pgr->toff != 1) &&          /* if t value is not an offset */
@@ -252,6 +649,7 @@ gaint gaggrd (struct gagrid *pgrid) {
     /* get the 2D grid */
     rc = gancgrid(gr,gru,id,jd);
     if (rc<0) goto nodat;
+    if (!rc) ga_perf_path("NetCDF bulk grid reader");
     return (rc);
   }
 
@@ -262,16 +660,12 @@ gaint gaggrd (struct gagrid *pgrid) {
     /* check of variable is already opened */
     if (pvr->h5varflg < 0) {   
       /* get the variable name */
-      if (pvr->longnm[0] != '\0')
-	vname = pvr->longnm;
-      else
-	vname = pvr->abbrv;
+      vname = ganameinfile(pvr);
       /* open the variable */
       rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
       if (rc) {
 	pvr->h5vid = -888;
-	snprintf(pout,1255,"Error: Variable %s not in HDF5 file\n",vname);
-	gaprnt(0,pout);
+	gaprntf (0,"Error: Variable %s not in HDF5 file\n",vname);
 	return (rc); 
       }
       /* No errors, so continue with variable set up */
@@ -291,11 +685,14 @@ gaint gaggrd (struct gagrid *pgrid) {
 
   /* Handle case where X varies. */
   dflag = 0;
+  done = 0;
   if ( id == 0 ) {
     if (jd<0) jd = 1;      
 
+    level = gaprogbeg("",pgr->dimmax[jd]-pgr->dimmin[jd]+1);
     for (d[jd]=pgr->dimmin[jd]; d[jd]<=pgr->dimmax[jd]; d[jd]++) {
 
+      if (gaqsig()) { gaprogend(level); return (1); }
       if (d[jd]<1 || d[jd]>dx[jd]) {
         for (i=0; i<incr; i++) {
 	  *(gr+i) = pgr->undef;
@@ -304,12 +701,14 @@ gaint gaggrd (struct gagrid *pgrid) {
       } 
       else {
         rc = gagrow(gr, gru, d);
-        if (rc > 0 ) return (1);
+        if (rc > 0 ) { gaprogend(level); return (1); }
         if (rc==0) dflag=1;
       }
       gr += incr;
       gru += incr;
+      gaprogstep(++done);
     }
+    gaprogend(level);
     if (!dflag) goto nodatmsg;
     return (0);
   }
@@ -319,6 +718,7 @@ gaint gaggrd (struct gagrid *pgrid) {
     if (id<0) { id=0; jd=1; }
     else jd=0;
   }
+  level = gaprogbeg("",(pgr->dimmax[jd]-pgr->dimmin[jd]+1)*(pgr->dimmax[id]-pgr->dimmin[id]+1));
   for (d[jd]=pgr->dimmin[jd]; d[jd]<=pgr->dimmax[jd]; d[jd]++) {
     if (d[jd]<1 || d[jd]>dx[jd]) {
       for (i=0; i<incr; i++,gr++,gru++) {
@@ -327,34 +727,25 @@ gaint gaggrd (struct gagrid *pgrid) {
       }
     } else {
       for (d[id]=pgr->dimmin[id]; d[id]<=pgr->dimmax[id]; d[id]++) {
+        if (gaqsig()) { gaprogend(level); return (1); }
         if (d[id]<1 || d[id]>dx[id]) {
 	  *gr = pgr->undef;
 	  *gru = 0;
 	}
         else {
           rc = garrow (d[0], d[1], d[2], d[3], d[4], 1, gr, gru, pgr->toff);  
-          if (rc != 0 ) return (1);
+          if (rc != 0 ) { gaprogend(level); return (1); }
           dflag=1;
         }
         gr++; gru++;
+        gaprogstep(++done);
       }
     }
   }
+  gaprogend(level);
   if (!dflag) goto nodatmsg;
 
   return (0);
-
-nozdat:
-  if(mfcmn.warnflg>0) {
-    gaprnt (1,"Data Request Warning:  Varying Z dimension environment...\n");
-    gaprnt (1,"  but the requested variable has no Z dimension\n");
-    gaprnt (2,"  Entire grid contents are set to missing data \n");
-  }
-  for (i=0; i<size; i++,gr++,gru++) {
-    *gr = pgr->undef;  
-    *gru = 0;
-  }
-  return (-1);
 
 nodat:
   for (i=0; i<size; i++,gr++,gru++) {
@@ -366,16 +757,14 @@ nodatmsg:
   if(mfcmn.warnflg>0) {
     gaprnt (1,"Data Request Warning:  Request is completely outside file limits\n");
     gaprnt (2,"  Entire grid contents are set to missing data \n");
-    snprintf(pout,1255,"  Grid limits of file:     X = 1 %i  Y = 1 %i  Z = 1 %i  T = 1 %i  E = 1 %i \n",
+    gaprntf (2,"  Grid limits of file:     X = 1 %i  Y = 1 %i  Z = 1 %i  T = 1 %i  E = 1 %i \n",
 	     pfi->dnum[0],pfi->dnum[1],pfi->dnum[2],pfi->dnum[3],pfi->dnum[4]);
-    gaprnt (2,pout);
-    snprintf(pout,1255,"  Grid limits of request:  X = %i %i  Y = %i %i  Z = %i %i  T = %i %i  E = %i %i \n",
+    gaprntf (2,"  Grid limits of request:  X = %i %i  Y = %i %i  Z = %i %i  T = %i %i  E = %i %i \n",
 	     pgr->dimmin[0],pgr->dimmax[0],
 	     pgr->dimmin[1],pgr->dimmax[1],
 	     pgr->dimmin[2],pgr->dimmax[2],
 	     pgr->dimmin[3],pgr->dimmax[3],
 	     pgr->dimmin[4],pgr->dimmax[4]);
-    gaprnt (2,pout);
   }
   return (-1);
 
@@ -452,20 +841,771 @@ gaint y,z,t,e;
 }
 
 
-/* Read n grids shaped like pgr, a grid gaggrd has already filled for one
-   time, at times t0, t0+incr, ... into gr and gru one after another. A
-   format that can fetch many times in one request does so; otherwise this
-   returns -1 and the caller reads the times one at a time. */
-gaint gagrdsteps (struct gagrid *pgr, gaint t0, gaint n, gaint incr,
-                  gadouble *gr, char *gru) {
+/* Read a bounded batch of fixed-Z horizontal grids. BP5 can submit its
+   steps together. NetCDF/HDF5 isolate reads in persistent time workers.
+   Other libraries stay on the caller thread and fill the same buffers. */
+gaint gagrdsteps(struct gagrid *grid, gaint t0, gaint n, gaint incr,
+                  gadouble *values, char *mask) {
+  struct gafile *file=grid->pfile;
+  struct gavar *var=grid->pvar;
+  struct gagrid sub=*grid;
+  gaint k,rc,tt,ee,oflg,row;
+  size_t size=(size_t)grid->isiz*grid->jsiz,pos;
 #if USEADIOS2==1
-  if (pgr->pfile && pgr->pvar && pgr->pfile->adios2flg && pgr->pvar->levels>-900)
-    return gaadios_read_steps(pgr->pfile, pgr->pvar, pgr, t0, n, incr, gr, gru);
+  if (file && var && file->adios2flg && var->levels>-900) {
+    rc=gaadios_read_steps(file,var,grid,t0,n,incr,values,mask);
+    if (!rc) { ga_perf_source(file);ga_perf_path("BP5 native time-step batching"); }
+    return rc;
+  }
 #endif
-  (void)pgr; (void)t0; (void)n; (void)incr; (void)gr; (void)gru;
-  return -1;
+  if (!file || !var || file->type!=1 || file->ppflag || file->idxflg || grid->toff ||
+      var->levels<=-900 || grid->idim>1 || grid->jdim>1 ||
+      t0<1 || n<1 || incr<1 || t0>file->dnum[3] || (n-1)>(file->dnum[3]-t0)/incr ||
+      grid->dimmin[0]<1 || grid->dimmax[0]>file->dnum[0] ||
+      grid->dimmin[1]<1 || grid->dimmax[1]>file->dnum[1] ||
+      grid->dimmin[4]<1 || grid->dimmax[4]>file->dnum[4]) return -1;
+  if (file->ncflg==1) {
+    if (grid->dimmin[2]<1 || grid->dimmax[2]>file->dnum[2]) return -1;
+#if USENETCDF!=1
+    return -1;
+#endif
+  } else if (file->ncflg==3) {
+#if USEHDF5!=1
+    return -1;
+#endif
+  } else if (file->ncflg || grid->idim!=0 || (grid->jdim!=1 && grid->jdim!=-1)) return -1;
+  if (file->ncflg==1 || file->ncflg==3) {
+    rc=ga_time_readsteps(grid,t0,n,incr,values,mask,cachesf);
+    if (rc>=0) return rc;
+  }
+  for (k=0;k<n;k++) {
+    sub.dimmin[3]=sub.dimmax[3]=t0+k*incr;
+    sub.dimmin[4]=sub.dimmax[4]=grid->dimmin[4];
+    /* Surface variables ignore the fixed height in the ordinary reader. */
+    if (!var->levels) sub.dimmin[2]=sub.dimmax[2]=1;
+    pgr=&sub; pfi=file; pvr=var;
+    pos=(size_t)k*size;
+#if USEHDF5==1
+    if (file->ncflg==3) rc=gah5read(&sub,values+pos,mask+pos,0);
+    else
+#endif
+#if USENETCDF==1
+    if (file->ncflg==1) {
+      tt=sub.dimmin[3]; ee=sub.dimmin[4];
+      if (file->tmplat) {
+        tt=gaopfn(tt,ee,&ee,&oflg,file);
+        if (tt==-99999) return 1;
+        if (tt==-88888) {
+          size_t q;
+          for (q=0;q<size;q++) { values[pos+q]=file->undef; mask[pos+q]=0; }
+          continue;
+        }
+        sub.dimmin[3]=sub.dimmax[3]=tt;
+        sub.dimmin[4]=sub.dimmax[4]=ee;
+      }
+      rc=gancsetup();
+      if (!rc) rc=gancgrid(values+pos,mask+pos,sub.idim,sub.jdim);
+    } else
+#endif
+    {
+      if (!file->tmplat && !file->seqflg && !file->yrflg &&
+          sub.dimmin[0]==1 && sub.dimmax[0]==file->dnum[0]) {
+        rc=garrow(1,sub.dimmin[1],sub.dimmin[2],sub.dimmin[3],sub.dimmin[4],
+                    (gaint)size,values+pos,mask+pos,0);
+      } else {
+        rc=0;
+        for (row=0;row<sub.jsiz && !rc;row++)
+          rc=garrow(sub.dimmin[0],sub.dimmin[1]+row,sub.dimmin[2],sub.dimmin[3],sub.dimmin[4],
+                     sub.isiz,values+pos+(size_t)row*sub.isiz,mask+pos+(size_t)row*sub.isiz,0);
+      }
+    }
+    if (rc) return rc;
+    if (gaqsig()) return 1;
+  }
+  return 0;
 }
 
+/* A bounded spatial slab, in GrADS Z,Y,X order. No parser or file API is
+   called by worker threads. Callers cap workspace before requesting it.
+   Unusual file layouts can keep their established plane reader. */
+gaint gagrdvolume(struct gagrid *grid, gaint z1, gaint z2, gadouble *values, char *mask) {
+  struct gagrid sub=*grid;
+  struct gafile *file=grid->pfile;
+  gaint z,rc;
+  size_t plane;
+  if (!file || !grid->pvar || file->type!=1 || file->ppflag || file->idxflg || grid->toff ||
+      z1<1 || z2<z1 || z2>grid->pvar->levels ||
+      grid->dimmin[0]<1 || grid->dimmax[0]>file->dnum[0] ||
+      grid->dimmin[1]<1 || grid->dimmax[1]>file->dnum[1] ||
+      grid->dimmin[3]<1 || grid->dimmax[3]>file->dnum[3] ||
+      grid->dimmin[4]<1 || grid->dimmax[4]>file->dnum[4]) return -1;
+  sub.idim=0; sub.jdim=1;
+  sub.isiz=sub.dimmax[0]-sub.dimmin[0]+1;
+  sub.jsiz=sub.dimmax[1]-sub.dimmin[1]+1;
+  sub.dimmin[2]=z1; sub.dimmax[2]=z2;
+  plane=(size_t)sub.isiz*sub.jsiz;
+#if USEADIOS2==1
+  if (file->adios2flg) {
+    rc=gaadios_read_volume(file,grid->pvar,&sub,values,mask);
+    if (!rc) { ga_perf_source(file);ga_perf_path("BP5 bulk volume reader"); }
+    return rc;
+  }
+#endif
+#if USEHDF5==1
+  if (file->ncflg==3) {
+    pgr=&sub; pfi=file; pvr=grid->pvar;
+    rc=gah5read(&sub,values,mask,1);
+    if (!rc) { ga_perf_source(file);ga_perf_path("HDF5 bulk volume reader"); }
+    return rc;
+  }
+#endif
+  for (z=z1;z<=z2;z++) {
+    sub.dimmin[2]=sub.dimmax[2]=z;
+    sub.grid=NULL; sub.umask=NULL;
+    rc=gaggrd(&sub);
+    if (!rc) {
+      memcpy(values+(size_t)(z-z1)*plane,sub.grid,plane*sizeof(*values));
+      memcpy(mask+(size_t)(z-z1)*plane,sub.umask,plane);
+    }
+    if (plane>1) {
+      if (sub.grid) gree(sub.grid,"volumeplane");
+      if (sub.umask) gree(sub.umask,"volumeplanemask");
+    }
+    if (rc) return rc;
+    if (gaqsig()) return 1;
+  }
+  return 0;
+}
+
+#if USEHDF5==1
+struct h5slice_point { size_t chunk, output; };
+static int h5slice_compare(const void *a, const void *b) {
+  const struct h5slice_point *x=a, *y=b;
+  return x->chunk<y->chunk ? -1 : x->chunk>y->chunk ? 1 :
+         x->output<y->output ? -1 : x->output>y->output;
+}
+
+static void h5slice_coords(struct gagrid *grid, gaint z, size_t pos,
+                           gaint t, gaint e, gaint rank, hsize_t *coords) {
+  gaint d, i=(gaint)(pos%grid->isiz), j=(gaint)(pos/grid->isiz);
+  gaint x=grid->dimmin[0]+(grid->idim==0 ? i : 0);
+  gaint y=grid->dimmin[1]+(grid->idim==1 ? i : grid->jdim==1 ? j : 0);
+  for (d=0;d<rank;d++) {
+    if (pvr->units[d]==-100) coords[d]=(hsize_t)(x-1);
+    else if (pvr->units[d]==-101) coords[d]=(hsize_t)(pfi->yrflg ? pfi->dnum[1]-y : y-1);
+    else if (pvr->units[d]==-102) coords[d]=(hsize_t)(pfi->zrflg ? pvr->levels-z : z-1);
+    else if (pvr->units[d]==-103) coords[d]=(hsize_t)(t-1);
+    else if (pvr->units[d]==-104) coords[d]=(hsize_t)(e-1);
+    else coords[d]=(hsize_t)pvr->units[d];
+  }
+}
+
+/* Group sparse element selections by physical HDF5 chunk. Each compressed
+   chunk is requested once, regardless of how often the surface index changes
+   across a row; this also avoids depending on a large decompressed cache. */
+static gaint gah5zslice(struct gagrid *grid, const gaint *indices,
+                        gadouble *values, char *mask) {
+  hid_t prop=-1, memory=-1, dsid, vid;
+  hsize_t shape[16], chunks[16], point[16], *coords=NULL, length;
+  struct h5slice_point *points=NULL;
+  gadouble *buffer=NULL, tolerance, value;
+  size_t size=(size_t)grid->isiz*grid->jsiz, n=0, pos, a,b,i,key,maxgroup=0, groups=0;
+  gaint rank,d,t=grid->dimmin[3],e=grid->dimmin[4],ee=e,oflg=0,rc=1;
+  if (pfi->tmplat) {
+    t=gaopfn(t,e,&ee,&oflg,pfi);
+    if (t==-99999) return 1;
+    if (t==-88888) {
+      for (pos=0;pos<size;pos++) { values[pos]=grid->undef; mask[pos]=0; }
+      return 0;
+    }
+  }
+  if (oflg || pvr->h5varflg<0) {
+    const char *name=ganameinfile(pvr);
+    if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
+    pvr->dataspace=dsid; pvr->h5varflg=vid;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
+    pvr->h5vid=vid;
+  }
+  rank=H5Sget_simple_extent_ndims(pvr->dataspace);
+  if (rank<1 || rank>16 || H5Sget_simple_extent_dims(pvr->dataspace,shape,NULL)<0) goto cleanup;
+  for (d=0;d<rank;d++) chunks[d]=shape[d];
+  prop=H5Dget_create_plist(pvr->h5varflg);
+  if (prop<0) goto cleanup;
+  if (H5Pget_layout(prop)==H5D_CHUNKED && H5Pget_chunk(prop,rank,chunks)!=rank) goto cleanup;
+  H5Pclose(prop); prop=-1;
+  points=galloc(size*sizeof(*points),"h5sliceindex");
+  if (!points) goto cleanup;
+  for (pos=0;pos<size;pos++) {
+    if (!indices[pos]) continue;
+    h5slice_coords(grid,indices[pos],pos,t,ee,rank,point);
+    key=0;
+    for (d=0;d<rank;d++) {
+      size_t nchunks;
+      if (!chunks[d] || point[d]>=shape[d]) break;
+      nchunks=(size_t)((shape[d]-1)/chunks[d]+1);
+      if (key>SIZE_MAX/nchunks) goto cleanup;
+      key=key*nchunks+(size_t)(point[d]/chunks[d]);
+    }
+    if (d!=rank) continue;
+    points[n].chunk=key; points[n++].output=pos;
+  }
+  qsort(points,n,sizeof(*points),h5slice_compare);
+  for (a=0;a<n;a=b) {
+    for (b=a+1;b<n && points[b].chunk==points[a].chunk;b++);
+    if (b-a>maxgroup) maxgroup=b-a;
+    groups++;
+  }
+  if (maxgroup>SIZE_MAX/((size_t)rank*sizeof(*coords))) goto cleanup;
+  if (maxgroup) {
+    coords=galloc(maxgroup*(size_t)rank*sizeof(*coords),"h5slicecoords");
+    buffer=galloc(maxgroup*sizeof(*buffer),"h5slicevalues");
+    if (!coords || !buffer) goto cleanup;
+  }
+  tolerance=dequal(pvr->undef,0.0,1e-8)==0 ? 1e-5 : fabs(pvr->undef/EPSILON);
+  for (pos=0;pos<size;pos++) { values[pos]=grid->undef; mask[pos]=0; }
+  gaprogtotal(groups>(size_t)INT_MAX ? INT_MAX : (gaint)groups);
+  groups=0;
+  for (a=0;a<n;a=b) {
+    for (b=a+1;b<n && points[b].chunk==points[a].chunk;b++);
+    for (i=a;i<b;i++)
+      h5slice_coords(grid,indices[points[i].output],points[i].output,t,ee,rank,coords+(i-a)*rank);
+    length=(hsize_t)(b-a);
+    memory=H5Screate_simple(1,&length,NULL);
+    if (memory<0 || H5Sselect_elements(pvr->dataspace,H5S_SELECT_SET,b-a,coords)<0 ||
+        H5Dread(pvr->h5varflg,H5T_NATIVE_DOUBLE,memory,pvr->dataspace,H5P_DEFAULT,buffer)<0) goto cleanup;
+    H5Sclose(memory); memory=-1;
+    for (i=a;i<b;i++) {
+      value=buffer[i-a];
+      if (!isfinite(value) || (value>=pvr->undef-tolerance && value<=pvr->undef+tolerance)) continue;
+      pos=points[i].output;
+      values[pos]=pfi->packflg ? value*pvr->scale+pvr->add : value;
+      mask[pos]=1;
+    }
+    gaprogstep((gaint)++groups);
+  }
+  if (getenv("GA_ZSLICE_TRACE")) {
+    gaprntf (2,"ZSLICE I/O: HDF5 chunks=%lu, selected points=%lu\n",
+             (unsigned long)groups,(unsigned long)n);
+  }
+  rc=0;
+cleanup:
+  if (prop>=0) H5Pclose(prop);
+  if (memory>=0) H5Sclose(memory);
+  if (points) gree(points,"h5sliceindex");
+  if (coords) gree(coords,"h5slicecoords");
+  if (buffer) gree(buffer,"h5slicevalues");
+  if (rc) gaprnt(0,"HDF5 I/O Error: ZSLICE indexed chunk read failed\n");
+  return rc;
+}
+#endif
+
+/* Indexed X/Y extraction for unmodified variables. Contiguous equal-Z runs
+   are read together, so ordinary binary and NetCDF/HDF files seek/select only
+   the requested portions. Formats with whole-plane compression use the
+   level-at-a-time evaluator instead. BP5 groups by writer blocks below. */
+gaint gagrdzslice(struct gagrid *grid, const gaint *indices,
+                  gadouble *values, char *mask) {
+  gaint row, x, end, z, y, width=grid->isiz, rows=grid->jsiz, rc;
+  size_t offset, pos, count=0;
+  if (!grid->pfile || !grid->pvar || grid->pfile->type!=1 ||
+      grid->pfile->ppflag || grid->toff ||
+      grid->dimmin[0]<1 || grid->dimmax[0]>grid->pfile->dnum[0] ||
+      grid->dimmin[1]<1 || grid->dimmax[1]>grid->pfile->dnum[1] ||
+      grid->dimmin[3]<1 || grid->dimmax[3]>grid->pfile->dnum[3] ||
+      grid->dimmin[4]<1 || grid->dimmax[4]>grid->pfile->dnum[4]) return -1;
+#if USEADIOS2==1
+  if (grid->pfile->adios2flg) {
+    rc=gaadios_read_zslice(grid->pfile,grid->pvar,grid,indices,values,mask);
+    if (!rc) { ga_perf_source(grid->pfile);ga_perf_path("BP5 indexed vertical gather"); }
+    return rc;
+  }
+#endif
+  pgr=grid; pfi=grid->pfile; pvr=grid->pvar;
+#if USEHDF5==1
+  if (pfi->ncflg==3) {
+    rc=gah5zslice(grid,indices,values,mask);
+    if (!rc) { ga_perf_source(pfi);ga_perf_path("HDF5 indexed vertical gather"); }
+    return rc;
+  }
+#endif
+  if (grid->pfile->idxflg || grid->idim!=0 || (grid->jdim!=1 && grid->jdim!=-1)) return -1;
+  if (pfi->ncflg==1 && !pfi->tmplat && gancsetup()) return 1;
+  gaprogtotal(rows);
+  for (row=0; row<rows; row++) {
+    offset=(size_t)row*width;
+    y=grid->dimmin[1]+row;
+    for (x=0; x<width; x=end) {
+      pos=offset+x; z=indices[pos]; end=x+1;
+      if (!z) { values[pos]=grid->undef; mask[pos]=0; continue; }
+      while (end<width && indices[offset+end]==z) end++;
+      rc=garrow(grid->dimmin[0]+x,y,z,grid->dimmin[3],grid->dimmin[4],
+                 end-x,values+pos,mask+pos,0);
+      if (rc) return rc;
+      count++;
+    }
+    gaprogstep(row+1);
+  }
+  if (getenv("GA_ZSLICE_TRACE")) {
+    gaprntf (2,"ZSLICE I/O: indexed row runs=%lu, output points=%lu\n",
+             (unsigned long)count,(unsigned long)((size_t)width*rows));
+  }
+  return 0;
+}
+
+/* Both native readers and the evaluator use the same overlap and nansum
+   rules. k is zero-based in GrADS (not native) vertical order. */
+gaint gazintlevel(struct gazint *z, gaint k) {
+  return isfinite(z->factor[k]) &&
+         fmax(z->edges[k],z->edges[k+1])>z->minbottom &&
+         fmin(z->edges[k],z->edges[k+1])<z->maxtop;
+}
+
+void gazintadd(struct gazint *z, size_t pos, gaint k, gadouble value) {
+  gadouble low,high,weight,a,b;
+  if (!z->mask[pos] || !isfinite(value) || !isfinite(z->factor[k])) return;
+  /* Edges and unmasked bounds have already been checked for finiteness.
+     Explicit comparisons avoid four libm calls for every layer/cell,
+     without relaxing floating-point or changing the multiplication order. */
+  a=z->edges[k]; b=z->edges[k+1];
+  low=a<b ? a : b; high=a>b ? a : b;
+  if (low<z->bottom[pos]) low=z->bottom[pos];
+  if (high>z->top[pos]) high=z->top[pos];
+  weight=high-low;
+  value*=z->factor[k];
+  if (weight>0 && isfinite(value)) z->sum[pos]+=value*weight;
+}
+
+#if USEHDF5==1
+#if H5_VERSION_GE(2,0,0) && USEOPENMP == 1
+/* Raw-chunk decoding is deliberately narrow: native IEEE float/double,
+   canonical Z/Y/X chunks, and the shuffle/deflate/Fletcher32 pipeline.
+   HDF5 metadata and raw reads stay on the calling thread. */
+#define H5_ZINT_DECODE_BUDGET ((size_t)256*1024*1024)
+struct h5_zint_job {
+  hsize_t origin[4],start[4],count[4];
+  size_t stride[4],points,packed;
+  unsigned filters;
+  unsigned char *raw,*scratch;
+  gadouble *values;
+  gaint error,imin,imax,jmin,jmax,kmin,kmax;
+};
+
+/* HDF5 uses big-endian 16-bit words and a little-endian stored digest.
+   Folding more often keeps both sums bounded without changing the result.
+   See HDFGroup/hdf5 src/H5checksum.c and src/H5Zfletcher32.c. */
+static uint32_t gah5checksum(const unsigned char *data,size_t bytes) {
+  uint32_t a=0,b=0;size_t i;
+  for(i=0;i<bytes;i+=2) {
+    a+=((uint32_t)data[i]<<8)+(i+1<bytes ? data[i+1] : 0);
+    b+=a;
+    if((i&255)==254) { a=(a&65535)+(a>>16);b=(b&65535)+(b>>16); }
+  }
+  a=(a&65535)+(a>>16);b=(b&65535)+(b>>16);
+  a=(a&65535)+(a>>16);b=(b&65535)+(b>>16);
+  return (b<<16)|a;
+}
+
+static void gah5decode(struct h5_zint_job *job,size_t width,size_t elements,
+                       size_t bytes,const hsize_t *chunks,int xd,int yd,int zd,
+                       int shuffle,int deflate,int checksum) {
+  const unsigned char *data=job->raw;size_t length=job->packed,z,y,x,q=0,index,c;
+  unsigned char scalar[sizeof(double)];
+  job->error=1;
+  if(checksum>=0 && !(job->filters&(1u<<checksum))) {
+    uint32_t actual,stored,legacy;
+    if(length<=4)return;
+    length-=4;
+    stored=(uint32_t)data[length]|((uint32_t)data[length+1]<<8)|
+           ((uint32_t)data[length+2]<<16)|((uint32_t)data[length+3]<<24);
+    actual=gah5checksum(data,length);
+    /* Retain HDF5's compatibility with pre-1.6.3 byte-swapped digests. */
+    legacy=((actual&0xff00ff00u)>>8)|((actual&0x00ff00ffu)<<8);
+    if(stored!=actual && stored!=legacy)return;
+  }
+  if(deflate>=0 && !(job->filters&(1u<<deflate))) {
+    uLongf output=(uLongf)bytes;
+    if(uncompress(job->scratch,&output,data,(uLong)length)!=Z_OK || output!=bytes)return;
+    data=job->scratch;length=bytes;
+  }
+  if(length!=bytes)return;
+  for(z=0;z<(size_t)job->count[zd];z++)
+    for(y=0;y<(size_t)job->count[yd];y++)
+      for(x=0;x<(size_t)job->count[xd];x++,q++) {
+        index=(((size_t)(job->start[zd]-job->origin[zd])+z)*(size_t)chunks[yd]+
+                 (size_t)(job->start[yd]-job->origin[yd])+y)*(size_t)chunks[xd]+
+                 (size_t)(job->start[xd]-job->origin[xd])+x;
+        if(shuffle>=0 && !(job->filters&(1u<<shuffle))) {
+          for(c=0;c<width;c++)scalar[c]=data[c*elements+index];
+        } else memcpy(scalar,data+index*width,width);
+        if(width==sizeof(float)) { float value;memcpy(&value,scalar,sizeof(value));job->values[q]=value; }
+        else memcpy(job->values+q,scalar,sizeof(double));
+      }
+  job->error=0;
+}
+
+static void gah5jobsfree(struct h5_zint_job *jobs,size_t n) {
+  size_t i;
+  if(!jobs)return;
+  for(i=0;i<n;i++) {
+    free(jobs[i].raw);free(jobs[i].scratch);free(jobs[i].values);
+    jobs[i].raw=jobs[i].scratch=NULL;jobs[i].values=NULL;
+  }
+}
+
+/* A spatial tile owns its output columns through every chunk in a batch.
+   Each column sees chunks and Z additions in exactly the native reader's
+   order; chunks at different heights never race on the same accumulator. */
+static void gah5foldjobs(struct h5_zint_job *jobs,size_t n,struct gagrid *grid,
+                         struct gazint *integral,int xd,int yd,int zd,double tolerance) {
+  size_t size=(size_t)grid->isiz*grid->jsiz,tile,tiles=(size+255)/256;
+  int threads=ga_omp_get_threads();
+  if((size_t)threads>tiles)threads=(int)tiles;
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(static) num_threads(threads) if(threads>1)
+#endif
+  for(tile=0;tile<tiles;tile++) {
+    size_t first=tile*256,last=first+256<size ? first+256 : size,c,p,lo,hi,offset;
+    int j,jfirst=(int)(first/grid->isiz),jlast=(int)((last-1)/grid->isiz),k;
+    for(c=0;c<n;c++) {
+      struct h5_zint_job *job=jobs+c;
+      int a=jfirst>job->jmin ? jfirst : job->jmin,b=jlast+1<job->jmax ? jlast+1 : job->jmax;
+      for(j=a;j<b;j++) {
+        size_t row=(size_t)j*grid->isiz;
+        lo=row+job->imin;if(lo<first)lo=first;
+        hi=row+job->imax;if(hi>last)hi=last;
+        if(lo>=hi)continue;
+        for(k=job->kmin;k<job->kmax;k++)if(gazintlevel(integral,k)) {
+          size_t nativez=(size_t)(pfi->zrflg ? integral->nz-1-k : k);
+          size_t nativey=(size_t)(pfi->yrflg ? pfi->dnum[1]-(grid->dimmin[1]+j) : grid->dimmin[1]+j-1);
+          offset=(nativez-job->start[zd])*job->stride[zd]+(nativey-job->start[yd])*job->stride[yd];
+          for(p=lo;p<hi;p++) {
+            size_t x=(size_t)(grid->dimmin[0]+(int)(p-row)-1);
+            gadouble value=job->values[offset+x-job->start[xd]];
+            if(!isfinite(value) || (value>=pvr->undef-tolerance && value<=pvr->undef+tolerance))continue;
+            if(pfi->packflg)value=value*pvr->scale+pvr->add;
+            gazintadd(integral,p,k,value);
+          }
+        }
+      }
+    }
+  }
+}
+
+static gaint gah5zintparallel(struct gagrid *grid,struct gazint *integral,hid_t prop,
+                              int rank,const hsize_t *chunks,const hsize_t *begin,
+                              const hsize_t *finish,int xd,int yd,int zd,double tolerance) {
+  struct h5_zint_job *jobs=NULL;hid_t type=-1;char connector[16]={0};
+  size_t n=1,i,first,last,elements=1,bytes,width,budget,total=0;
+  int d,nfilters,shuffle=-1,deflate=-1,checksum=-1,previous=-1,rc=-1,threads=ga_omp_get_threads();
+  const char *setting=getenv("GA_H5_DECODE");
+  unsigned allfilters,options;hsize_t origin[4];
+  if(threads<2 || (setting && (!strcmp(setting,"off") || !strcmp(setting,"0"))) ||
+     grid->idim!=0 || grid->jdim!=1 || (rank!=3 && rank!=4) ||
+     xd!=rank-1 || yd!=rank-2 || zd!=rank-3 || (rank==4 && chunks[0]!=1) ||
+     H5Pget_layout(prop)!=H5D_CHUNKED)return -1;
+  if(H5Pget_chunk_opts(prop,&options)<0)return 1;
+  if(options)return -1;
+  if(H5VLget_connector_name(pvr->h5varflg,connector,sizeof(connector))!=6 || strcmp(connector,"native"))return -1;
+  type=H5Dget_type(pvr->h5varflg);if(type<0)return 1;
+  width=H5Tget_size(type);
+  d=(width==sizeof(float) && H5Tequal(type,H5T_NATIVE_FLOAT)>0) ||
+    (width==sizeof(double) && H5Tequal(type,H5T_NATIVE_DOUBLE)>0);
+  H5Tclose(type);if(!d)return -1;
+  nfilters=H5Pget_nfilters(prop);if(nfilters<1 || nfilters>3)return -1;
+  for(d=0;d<nfilters;d++) {
+    unsigned flags,config,values[16];size_t count=16;int order;
+    H5Z_filter_t filter=H5Pget_filter2(prop,(unsigned)d,&flags,&count,values,0,NULL,&config);
+    if(filter==H5Z_FILTER_SHUFFLE && count==1 && values[0]==width) { order=0;shuffle=d; }
+    else if(filter==H5Z_FILTER_DEFLATE && count==1) { order=1;deflate=d; }
+    else if(filter==H5Z_FILTER_FLETCHER32 && count==0) { order=2;checksum=d; }
+    else return -1;
+    if(order<=previous)return -1;
+    previous=order;
+  }
+  if(deflate<0)return -1;
+  allfilters=(1u<<nfilters)-1;
+  for(d=0;d<rank;d++) {
+    hsize_t count;
+    if(!chunks[d] || finish[d]<=begin[d])return -1;
+    count=(finish[d]-1)/chunks[d]-begin[d]/chunks[d]+1;
+    if(count>65536/n || chunks[d]>SIZE_MAX/elements)return -1;
+    n*=(size_t)count;elements*=(size_t)chunks[d];
+    origin[d]=(begin[d]/chunks[d])*chunks[d];
+  }
+  if(n<4 || n>16*1024*1024/sizeof(*jobs) || elements>16*1024*1024/width)return -1;
+  bytes=elements*width;
+  if(bytes<32768 || (double)n*bytes<1024*1024 ||
+     (double)n*bytes<2.0*cachesf*pfi->cachesize)return -1;
+  jobs=calloc(n,sizeof(*jobs));if(!jobs)return -1;
+  /* Discover every allocation/filter mask before modifying any result.
+     Unallocated chunks retain HDF5's established fill-value reader. */
+  for(i=0;i<n;i++) {
+    struct h5_zint_job *job=jobs+i;hsize_t packed;haddr_t address;
+    if(gaqsig()) { rc=1;goto cleanup; }
+    if(!(i%128))gaprogpulse();
+    job->points=1;
+    for(d=rank-1;d>=0;d--) {
+      hsize_t end=origin[d]+chunks[d];
+      job->origin[d]=origin[d];job->start[d]=origin[d]>begin[d] ? origin[d] : begin[d];
+      if(end>finish[d])end=finish[d];
+      job->count[d]=end-job->start[d];job->stride[d]=job->points;
+      if(job->count[d]>SIZE_MAX/job->points)goto cleanup;
+      job->points*=(size_t)job->count[d];
+    }
+    if(H5Dget_chunk_info_by_coord(pvr->h5varflg,origin,&job->filters,&address,&packed)<0) { rc=1;goto cleanup; }
+    if(address==HADDR_UNDEF || !packed || packed>H5_ZINT_DECODE_BUDGET ||
+       (job->filters&~allfilters) || job->points>H5_ZINT_DECODE_BUDGET/sizeof(double))goto cleanup;
+    job->packed=(size_t)packed;
+    if(job->packed+bytes+job->points*sizeof(double)+256*1024>H5_ZINT_DECODE_BUDGET)goto cleanup;
+    job->imin=(int)job->start[xd]+1-grid->dimmin[0];job->imax=job->imin+(int)job->count[xd];
+    job->jmin=(pfi->yrflg ? pfi->dnum[1]-(int)(job->start[yd]+job->count[yd])+1 : (int)job->start[yd]+1)-grid->dimmin[1];
+    job->jmax=job->jmin+(int)job->count[yd];
+    job->kmin=pfi->zrflg ? integral->nz-(int)(job->start[zd]+job->count[zd]) : (int)job->start[zd];
+    job->kmax=job->kmin+(int)job->count[zd];
+    for(d=rank-1;d>=0;d--) {
+      origin[d]+=chunks[d];if(origin[d]<finish[d])break;
+      origin[d]=(begin[d]/chunks[d])*chunks[d];
+    }
+  }
+  gaprogtotal((int)n);
+  for(first=0;first<n;first=last) {
+    int team;
+    budget=0;last=first;
+    while(last<n && last-first<128 && last-first<(size_t)threads*2) {
+      size_t need=jobs[last].packed+bytes+jobs[last].points*sizeof(double)+256*1024;
+      if(need>H5_ZINT_DECODE_BUDGET-budget)break;
+      budget+=need;last++;
+    }
+    if(last==first)goto cleanup;
+    rc=1;
+    for(i=first;i<last;i++) {
+      struct h5_zint_job *job=jobs+i;size_t capacity=job->packed;
+      if(gaqsig())goto cleanup;
+      job->raw=malloc(job->packed);job->scratch=malloc(bytes);job->values=malloc(job->points*sizeof(double));
+      if(!job->raw || !job->scratch || !job->values)goto cleanup;
+      if(H5Dread_chunk2(pvr->h5varflg,H5P_DEFAULT,job->origin,&job->filters,job->raw,&capacity)<0 ||
+         !capacity || capacity>job->packed || (job->filters&~allfilters))goto cleanup;
+      job->packed=capacity;
+    }
+    team=threads<(int)(last-first) ? threads : (int)(last-first);
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(static) num_threads(team) if(team>1)
+#endif
+    for(i=first;i<last;i++)gah5decode(jobs+i,width,elements,bytes,chunks,xd,yd,zd,shuffle,deflate,checksum);
+    for(i=first;i<last;i++)if(jobs[i].error) {
+      gaprnt(0,"HDF5 I/O Error: chunk decode/checksum failed\n");goto cleanup;
+    }
+    if(gaqsig())goto cleanup;
+    gah5foldjobs(jobs+first,last-first,grid,integral,xd,yd,zd,tolerance);
+    for(i=first;i<last;i++)total+=jobs[i].points;
+    gah5jobsfree(jobs+first,last-first);
+    gaprogstep((int)last);
+  }
+  if(getenv("GA_ZINT_TRACE")) {
+    gaprntf (2,"ZINT I/O: HDF5 parallel chunks=%lu, native values=%lu, decode budget=%lu MiB\n",
+             (unsigned long)n,(unsigned long)total,(unsigned long)(H5_ZINT_DECODE_BUDGET/(1024*1024)));
+  }
+  rc=0;
+cleanup:
+  gah5jobsfree(jobs,n);free(jobs);return rc;
+}
+#endif
+
+/* Read each intersecting physical chunk once, reducing it immediately. The
+   chunk buffer is reused and no complete global 3-D cube is constructed. */
+static gaint gah5zint(struct gagrid *grid, struct gazint *integral) {
+  hid_t prop=-1,memory=-1,dsid,vid;
+  hsize_t shape[16],chunks[16],begin[16],finish[16],origin[16],start[16],count[16];
+  size_t strides[16],nvalues,capacity=0,offset,reads=0,total=0;
+  gadouble *buffer=NULL,tolerance,value;
+  gaint rank,d,xd=-1,yd=-1,zd=-1,t=grid->dimmin[3],e=grid->dimmin[4],ee=e,oflg=0;
+  gaint rc=1,k,i,j,x,y,lo[2],hi[2],imin,imax,jmin,jmax,a,dim,finished=0;
+  gaint ib,ie,p,ncolumns,nx;
+  size_t nativez;
+  if (pfi->tmplat) {
+    t=gaopfn(t,e,&ee,&oflg,pfi);
+    if (t==-99999) return 1;
+    if (t==-88888) return 0;
+  }
+  if (oflg || pvr->h5varflg<0) {
+    const char *name=ganameinfile(pvr);
+    if (h5openvar(pfi->h5id,name,&dsid,&vid)) return 1;
+    pvr->dataspace=dsid; pvr->h5varflg=vid;
+    if ((pvr->h5vid==-999 || pfi->tmplat) && h5setup()) return 1;
+    pvr->h5vid=vid;
+  }
+  rank=H5Sget_simple_extent_ndims(pvr->dataspace);
+  if (rank<1 || rank>16) return -1;
+  if (H5Sget_simple_extent_dims(pvr->dataspace,shape,NULL)<0) goto cleanup;
+  for (d=0;d<rank;d++) {
+    gaint unit=(gaint)pvr->units[d];
+    count[d]=1;
+    if (unit==-100) {
+      xd=d; begin[d]=grid->dimmin[0]<1 ? 0 : grid->dimmin[0]-1;
+      finish[d]=grid->dimmax[0]>pfi->dnum[0] ? pfi->dnum[0] : grid->dimmax[0];
+    }
+    else if (unit==-101) {
+      gaint low=grid->dimmin[1]<1 ? 1 : grid->dimmin[1];
+      gaint high=grid->dimmax[1]>pfi->dnum[1] ? pfi->dnum[1] : grid->dimmax[1];
+      yd=d; begin[d]=pfi->yrflg ? pfi->dnum[1]-high : low-1;
+      finish[d]=pfi->yrflg ? pfi->dnum[1]-low+1 : high;
+    }
+    else if (unit==-102) { zd=d; begin[d]=0; finish[d]=integral->nz; }
+    else { begin[d]=unit==-103 ? t-1 : unit==-104 ? ee-1 : unit; finish[d]=begin[d]+1; }
+    if (!shape[d] || finish[d]>shape[d] || begin[d]>=finish[d]) return -1;
+    chunks[d]=shape[d];
+  }
+  if (zd<0) return -1;
+  while (begin[zd]<finish[zd]) {
+    k=pfi->zrflg ? integral->nz-1-(gaint)begin[zd] : (gaint)begin[zd];
+    if (gazintlevel(integral,k)) break;
+    begin[zd]++;
+  }
+  while (finish[zd]>begin[zd]) {
+    k=pfi->zrflg ? integral->nz-(gaint)finish[zd] : (gaint)finish[zd]-1;
+    if (gazintlevel(integral,k)) break;
+    finish[zd]--;
+  }
+  if (begin[zd]==finish[zd]) return 0;
+  prop=H5Dget_create_plist(pvr->h5varflg);
+  if (prop<0) goto cleanup;
+  if (H5Pget_layout(prop)==H5D_CHUNKED) {
+    if (H5Pget_chunk(prop,rank,chunks)!=rank) goto cleanup;
+  } else {
+    /* Bound workspace for a contiguous dataset with virtual tiles. */
+    for (d=0;d<rank;d++) {
+      hsize_t limit=d==zd ? 8 : d==xd ? 256 : d==yd ? 32 : 1;
+      if (chunks[d]>limit) chunks[d]=limit;
+    }
+  }
+  tolerance=dequal(pvr->undef,0.0,1e-8)==0 ? 1e-5 : fabs(pvr->undef/EPSILON);
+#if H5_VERSION_GE(2,0,0) && USEOPENMP == 1
+  {
+    gaint parallel_rc=gah5zintparallel(grid,integral,prop,rank,chunks,begin,finish,xd,yd,zd,tolerance);
+    if(parallel_rc>=0) { rc=parallel_rc;goto cleanup; }
+  }
+#endif
+  H5Pclose(prop); prop=-1;
+  for (d=0;d<rank;d++) {
+    if (!chunks[d]) goto cleanup;
+    origin[d]=(begin[d]/chunks[d])*chunks[d];
+  }
+  tolerance=dequal(pvr->undef,0.0,1e-8)==0 ? 1e-5 : fabs(pvr->undef/EPSILON);
+  while (!finished) {
+    nvalues=1;
+    for (d=rank-1;d>=0;d--) {
+      hsize_t end=origin[d]+chunks[d];
+      start[d]=origin[d]>begin[d] ? origin[d] : begin[d];
+      if (end>finish[d]) end=finish[d];
+      count[d]=end-start[d]; strides[d]=nvalues;
+      if (!count[d] || count[d]>SIZE_MAX/nvalues) goto cleanup;
+      nvalues*=(size_t)count[d];
+    }
+    if (nvalues>SIZE_MAX/sizeof(*buffer)) goto cleanup;
+    if (nvalues>capacity) {
+      if (buffer) gree(buffer,"h5zintvalues");
+      buffer=galloc(nvalues*sizeof(*buffer),"h5zintvalues");
+      if (!buffer) goto cleanup;
+      capacity=nvalues;
+    }
+    /* The buffer is dense in native dimension order. Matching its rank to
+       the selected chunk avoids HDF5's costly rank-changing conversion. */
+    memory=H5Screate_simple(rank,count,NULL);
+    if (memory<0 || H5Sselect_hyperslab(pvr->dataspace,H5S_SELECT_SET,start,NULL,count,NULL)<0 ||
+        H5Dread(pvr->h5varflg,H5T_NATIVE_DOUBLE,memory,pvr->dataspace,H5P_DEFAULT,buffer)<0) goto cleanup;
+    H5Sclose(memory); memory=-1;
+    lo[0]=grid->dimmin[0]; hi[0]=grid->dimmax[0];
+    lo[1]=grid->dimmin[1]; hi[1]=grid->dimmax[1];
+    if (xd>=0) { lo[0]=(gaint)start[xd]+1; hi[0]=lo[0]+(gaint)count[xd]-1; }
+    if (yd>=0) {
+      lo[1]=pfi->yrflg ? pfi->dnum[1]-(gaint)(start[yd]+count[yd])+1 : (gaint)start[yd]+1;
+      hi[1]=pfi->yrflg ? pfi->dnum[1]-(gaint)start[yd] : lo[1]+(gaint)count[yd]-1;
+    }
+    imin=jmin=0; imax=grid->isiz-1; jmax=grid->jsiz-1;
+    for (a=0;a<2;a++) {
+      dim=a ? grid->jdim : grid->idim;
+      if (dim<0) continue;
+      if (a) { jmin=lo[dim]-grid->dimmin[dim]; jmax=hi[dim]-grid->dimmin[dim]; }
+      else { imin=lo[dim]-grid->dimmin[dim]; imax=hi[dim]-grid->dimmin[dim]; }
+    }
+    nx=imax-imin+1; ncolumns=nx*(jmax-jmin+1);
+#if USEOPENMP == 1
+#pragma omp parallel for schedule(static) private(ie,p,k,nativez,i,j,x,y,offset,value) \
+    if(ncolumns>=1024 && ga_omp_parallelize(nvalues>INT_MAX ? INT_MAX : (gaint)nvalues))
+#endif
+    for (ib=0;ib<ncolumns;ib+=256) {
+      size_t offsets[256],positions[256],zoffset;
+      ie=ib+256<ncolumns ? ib+256 : ncolumns;
+      for (p=ib;p<ie;p++) {
+        j=jmin+p/nx; i=imin+p%nx;
+        x=grid->dimmin[0]+(grid->idim==0 ? i : 0);
+        y=grid->dimmin[1]+(grid->idim==1 ? i : grid->jdim==1 ? j : 0);
+        offsets[p-ib]=0; positions[p-ib]=(size_t)j*grid->isiz+i;
+        if (xd>=0) offsets[p-ib]+=((size_t)(x-1)-start[xd])*strides[xd];
+        if (yd>=0) offsets[p-ib]+=((size_t)(pfi->yrflg ? pfi->dnum[1]-y : y-1)-start[yd])*strides[yd];
+      }
+      for (k=0;k<integral->nz;k++) {
+        nativez=(size_t)(pfi->zrflg ? integral->nz-1-k : k);
+        if (nativez<start[zd] || nativez-start[zd]>=count[zd] || !gazintlevel(integral,k)) continue;
+        zoffset=(nativez-start[zd])*strides[zd];
+        for (p=ib;p<ie;p++) {
+          offset=zoffset+offsets[p-ib];
+          value=buffer[offset];
+          if (!isfinite(value) || (value>=pvr->undef-tolerance && value<=pvr->undef+tolerance)) continue;
+          if (pfi->packflg) value=value*pvr->scale+pvr->add;
+          gazintadd(integral,positions[p-ib],k,value);
+        }
+      }
+    }
+    reads++; total+=nvalues;
+    gaprogstep(reads>(size_t)INT_MAX ? INT_MAX : (gaint)reads);
+    for (d=rank-1;d>=0;d--) {
+      origin[d]+=chunks[d];
+      if (origin[d]<finish[d]) break;
+      origin[d]=(begin[d]/chunks[d])*chunks[d];
+    }
+    if (d<0) finished=1;
+  }
+  if (getenv("GA_ZINT_TRACE")) {
+    gaprntf (2,"ZINT I/O: HDF5 chunks=%lu, native values=%lu\n",(unsigned long)reads,(unsigned long)total);
+  }
+  rc=0;
+cleanup:
+  if (prop>=0) H5Pclose(prop);
+  if (memory>=0) H5Sclose(memory);
+  if (buffer) gree(buffer,"h5zintvalues");
+  if (rc) gaprnt(0,"HDF5 I/O Error: ZINT chunk read failed\n");
+  return rc;
+}
+#endif
+
+gaint gagrdzint(struct gagrid *grid, struct gazint *integral) {
+  struct gafile *file=grid->pfile;
+  gaint rc;
+  if (!file || !grid->pvar || file->type!=1 || file->ppflag || grid->toff ||
+      grid->idim>1 || grid->jdim>1 ||
+      (file->wrap && (grid->dimmin[0]<1 || grid->dimmax[0]>file->dnum[0])) ||
+      grid->dimmin[3]<1 || grid->dimmax[3]>file->dnum[3] ||
+      grid->dimmin[4]<1 || grid->dimmax[4]>file->dnum[4]) return -1;
+  if (grid->dimmax[0]<1 || grid->dimmin[0]>file->dnum[0] ||
+      grid->dimmax[1]<1 || grid->dimmin[1]>file->dnum[1]) return 0;
+#if USEADIOS2==1
+  if (file->adios2flg) {
+    rc=gaadios_read_zint(file,grid->pvar,grid,integral);
+    if (!rc) { ga_perf_source(file);ga_perf_path("BP5 native column integral"); }
+    return rc;
+  }
+#endif
+#if USEHDF5==1
+  if (file->ncflg==3) {
+    pgr=grid; pfi=file; pvr=grid->pvar;
+    rc=gah5zint(grid,integral);
+    if (!rc) { ga_perf_source(file);ga_perf_path("HDF5 native column integral"); }
+    return rc;
+  }
+#endif
+  return -1;
+}
 
 /*  Basic read of a row of data elements -- a row is always
     in the X direction, which for grads binary is the fastest
@@ -477,11 +1617,13 @@ gaint gagrdsteps (struct gagrid *pgr, gaint t0, gaint n, gaint incr,
   gaint rc,i=0,tt,ee,oflg;
   off_t fposlf;
 #if USEHDF5==1
-  char *vname;
+  const char *vname;
   hid_t dsid,vid;
 #endif
 
   /* change t value if offset flag is set */
+  ga_perf_source(pfi);
+  ga_perf_path("row/segment reader");
   if (toff) {
     /* advance through chain of ensemble structure to get to ensemble 'e' */
     ens=pfi->ens1;    
@@ -519,23 +1661,19 @@ gaint gagrdsteps (struct gagrid *pgr, gaint t0, gaint n, gaint incr,
     if (pfi->ncflg==3) {
       if (oflg || pvr->h5varflg<0) { 
 	/* get the variable name */
-	if (pvr->longnm[0] != '\0')
-	  vname = pvr->longnm;
-	else
-	  vname = pvr->abbrv;
+	vname = ganameinfile(pvr);
 	/* open the variable */
 	rc = h5openvar(pfi->h5id,vname,&dsid,&vid);
 	if (rc) {
 	  pvr->h5vid = -888;
-	  snprintf(pout,1255,"Error: Variable %s not in HDF5 file\n",vname);
-	  gaprnt(0,pout);
+	  gaprntf (0,"Error: Variable %s not in HDF5 file\n",vname);
 	  return (rc); 
 	}
 	/* No errors, so continue with variable set up */
 	pvr->dataspace = dsid;
 	pvr->h5varflg = vid;
-	/* if we haven't looked at this variable before ... */
-	if (pvr->h5vid == -999) {  
+	/* if we haven't looked at this variable before, or it is another file ... */
+	if (pvr->h5vid == -999 || pfi->tmplat) {  
 	  /* get undef & packing attributes, check cache size */
 	  rc = h5setup();   
 	  if (rc) return (rc);
@@ -656,6 +1794,21 @@ off_t xl, yl, zl, tl, el;
   return (pos);
 }
 
+/* As fread, but a megabyte at a time: Ctrl-C need not wait for a slow disk */
+
+static gaint gafread (void *buff, size_t size, gaint len, FILE *file) {
+gaint done,n,got;
+
+  for (done=0; done<len; done+=n) {
+    n = (gaint)(1048576/size);
+    if (n>len-done) n = len-done;
+    if (done && gaqsig()) break;
+    got = fread((char *)buff+done*size,size,n,file);
+    if (got<n) return (done+got);
+  }
+  return (done);
+}
+
 gaint garead (off_t fpos, gaint len, gadouble *gr, char *gru) {
 gafloat *fgr;
 off_t ffpos;
@@ -683,12 +1836,9 @@ size_t sz;
   rc = fseeko(pfi->infile, ffpos, 0);
   if (rc!=0) {
     gaprnt (0,"Low Level I/O Error:  Seek error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"%d rc=%d fpos=%ld pfi->fhdr=%ld\n",__LINE__,rc,(long)fpos,pfi->fhdr);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error occurred when seeking to byte %ld \n",(long)ffpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"%d rc=%d fpos=%ld pfi->fhdr=%ld\n",__LINE__,rc,(long)fpos,pfi->fhdr);
+    gaprntf (0,"  Error occurred when seeking to byte %ld \n",(long)ffpos);
     return (1);
   }
 
@@ -700,7 +1850,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  1-byte data storage \n");
       return (1);
     }
-    rc = fread (igr, 1, len, pfi->infile);               
+    rc = gafread (igr, 1, len, pfi->infile);               
     if (rc<len) {
       gree(igr,"f108a");
       goto readerr;
@@ -716,7 +1866,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  2-byte data storage \n");
       return (1);
     }
-    rc = fread (cgr, 2, len, pfi->infile);
+    rc = gafread (cgr, 2, len, pfi->infile);
     if (rc<len) {
       gree(cgr,"f109a");
       goto readerr;
@@ -750,7 +1900,7 @@ size_t sz;
       gaprnt (0,"Memory Allocation Error:  4-byte integer storage \n");
       return (1);
     }
-    rc = fread (ig, 4, len, pfi->infile); 
+    rc = gafread (ig, 4, len, pfi->infile); 
     if (rc<len) {
       gree(ig,"f110a");
       goto readerr;
@@ -764,7 +1914,7 @@ size_t sz;
     /* standard direct access read, 4-byte floats */
     sz = len*4;
     fgr = (gafloat *)galloc(sz,"fgr");
-    rc = fread (fgr, 4, len, pfi->infile); 
+    rc = gafread (fgr, 4, len, pfi->infile); 
     if (rc<len) {
       gree(fgr,"f113a");
       goto readerr;
@@ -790,12 +1940,36 @@ size_t sz;
 
 readerr:
   gaprnt (0,"Low Level I/O Error:  Read error on data file \n");
-  snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-  gaprnt (0,pout);
-  snprintf(pout,1255,"  Error reading %ld bytes at location %ld \n",sz,(long)ffpos);
-  gaprnt (0,pout);
+  gaprntf (0,"  Data file name = %s \n",pfi->name);
+  gaprntf (0,"  Error reading %ld bytes at location %ld \n",sz,(long)ffpos);
   return (1);
 
+}
+
+/* Make sure that the I/O buffers have room for a report of n values. They are as
+   large as the largest one that stnmap found, but the file may have changed. */
+
+static gaint gastnroom (gaint n) {
+gafloat *vals;
+char *mask;
+size_t sz;
+
+  if (n<=pfi->sbufsz) return (0);
+  sz = sizeof(gafloat)*n;
+  vals = (gafloat *)galloc(sz,"sbuf2");
+  mask = (char *)galloc(sz,"ubuf2");
+  if (vals==NULL || mask==NULL) {
+    gaprnt (0,"Memory allocation error:  Station report buffer\n");
+    if (vals) gree(vals,"f190a");
+    if (mask) gree(mask,"f190b");
+    return (1);
+  }
+  gree(pfi->sbuf,"f190c");
+  gree(pfi->ubuf,"f190d");
+  pfi->sbuf = vals;
+  pfi->ubuf = mask;
+  pfi->sbufsz = n;
+  return (0);
 }
 
 /* Handle a station data request */
@@ -805,7 +1979,7 @@ struct rpthdr ghdr, *hdr;
 gaint i,j,rc,tim,fnum,rtot,rdw,nsiz;
 gaint selflg,oflg,dummy;
 off_t fpos=0;
-gaint sizhdrf,sizhdrd,sizf,sizd,idum;
+gaint sizhdrf,sizhdrd,sizf,sizd;
 gadouble lnmin,lnmax,ltmin,ltmax,hlon;
 char ch1[16],ch2[16],*ch;
 size_t sz;
@@ -885,6 +2059,7 @@ size_t sz;
   for (tim=stn->tmin; tim<=stn->tmax; tim++) {
     if (tim<1) continue;
     if (tim > pfi->dnum[3]) break;
+    if (gaqsig()) goto err;
 
     if (!scuca && pfi->tmplat) {
       rc = gaopfn(tim,1,&dummy,&oflg,pfi);
@@ -906,6 +2081,7 @@ size_t sz;
     }
 
     while (1) {
+      if (gaqsig()) goto err;
       /* get the header */
       if (scuca) {                             /* from the cache */
 	gagcst (sizhdrd, (char *)hdr);
@@ -951,6 +2127,12 @@ size_t sz;
       }
 
       /* Determine size of the data portion of this report */
+      if (hdr->nlev<0 || hdr->nlev>10000) {              /* the limit of stnmap */
+        gaprnt (0,"Low Level I/O Error:  Invalid station report header\n");
+        gaprntf (0,"  Data file name = %s \n",pfi->name);
+        gaprnt (0,"  If the file has changed since stnmap was run, run it again\n");
+        goto err;
+      }
       if (hdr->flag) {
 	fnum = (hdr->nlev-1) * (pfi->lvnum+1) + pfi->ivnum;
       } else {
@@ -964,19 +2146,21 @@ size_t sz;
       /* Read the data portion of this report, byteswap it if needed,
 	 and set exact missing data values if specified.*/
       if (selflg) {
+        if (gastnroom(fnum)) goto err;
         if (scuca) {                                  /* from the cache */
 	  gagcst (sizd, (char *)pfi->sbuf);
         } else {                                       /* from the file */
           if (pfi->seqflg) {
             ch = (char *)(pfi->sbuf);
             nsiz = rdw - sizhdrf;
-            if (nsiz>0) {
+            if (nsiz>0 && nsiz<=sizf) {
               rc = garstn(nsiz,ch,fpos);
               if (rc) goto err;
               ch += nsiz;
             }
             rtot = rdw;
             nsiz = sizf + sizhdrf;
+            if (rdw<sizhdrf) rtot = nsiz+1;    /* no record: it holds the header at least */
             while (rtot<=nsiz) {
               fpos = fpos + rdw + 8;
               rc = gasstn(fpos);
@@ -985,19 +2169,16 @@ size_t sz;
               rc = garstn(4,(char *)(&rdw),fpos); 
               if (rc) goto err;
               if (pfi->bswap) gabswp((gafloat *)(&rdw),1);
+              if (rdw<0 || rdw>nsiz-rtot) { rtot = nsiz+1; break; }
               rtot +=rdw;
-              if (rtot>nsiz) break;
               rc = garstn(rdw,ch,fpos);
-
               if (rc) goto err;
-	      idum=rdw*2;
-              ch += idum;
+              ch += rdw;
             }
             if (rtot>nsiz) {
               gaprnt (0,"Low Level I/O Error:  Sequential read error\n");
               gaprnt (0,"  Record size exceeds report size\n");
-              snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-              gaprnt (0,pout);
+              gaprntf (0,"  Data file name = %s \n",pfi->name);
               goto err;
             }
 
@@ -1040,6 +2221,7 @@ size_t sz;
         if (pfi->seqflg) {
           rtot = rdw;
           sizf += sizhdrf;
+          if (rdw<sizhdrf) rtot = sizf+1;
           while (rtot<=sizf) {
             fpos = fpos + rdw + 8;
             rc = gasstn(fpos);
@@ -1048,13 +2230,13 @@ size_t sz;
             rc = garstn(4,(char *)(&rdw),fpos);  
             if (rc) goto err;
             if (pfi->bswap) gabswp((float *)(&rdw),1);
+            if (rdw<0 || rdw>sizf-rtot) { rtot = sizf+1; break; }
             rtot +=rdw;
           }
           if (rtot>sizf) {
             gaprnt (0,"Low Level I/O Error:  Sequential read error\n");
             gaprnt (0,"  Record size exceeds report size\n");
-            snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-            gaprnt (0,pout);
+            gaprntf (0,"  Data file name = %s \n",pfi->name);
             goto err;
           }
         } else {
@@ -1079,6 +2261,7 @@ size_t sz;
   return (0);
 
 err:
+  if (!scuca) scflg = 0;               /* the cache may have a part of this in it */
   for (i=0; i<BLKNUM; i++) {
     if (stn->blks[i] != NULL) free (stn->blks[i]);
   }
@@ -1217,12 +2400,9 @@ gaint rc;
   rc = fseeko(pfi->infile, fpos, 0);
   if (rc!=0) {
     gaprnt (0,"Low Level I/O Error:  Seek error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"%d  rc=%d pos=%ld pfi->fhdr =%ld \n",__LINE__,rc,(long)fpos,pfi->fhdr);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error occurred when seeking to byte %ld \n",(long)fpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"%d  rc=%d pos=%ld pfi->fhdr =%ld \n",__LINE__,rc,(long)fpos,pfi->fhdr);
+    gaprntf (0,"  Error occurred when seeking to byte %ld \n",(long)fpos);
     return (1);
   }
   return (0);
@@ -1237,10 +2417,8 @@ gaint rc;
   rc = fread (val, siz, 1, pfi->infile);
   if (rc<1) {
     gaprnt (0,"Low Level I/O Error:  Read error on data file \n");
-    snprintf(pout,1255,"  Data file name = %s \n",pfi->name);
-    gaprnt (0,pout);
-    snprintf(pout,1255,"  Error reading %i bytes at location %ld \n", siz, (long)fpos);
-    gaprnt (0,pout);
+    gaprntf (0,"  Data file name = %s \n",pfi->name);
+    gaprntf (0,"  Error reading %i bytes at location %ld \n", siz, (long)fpos);
     return (1);
   }
   return (0);
@@ -1255,7 +2433,6 @@ off_t pos;
 gaint d[5],d1min=0,d1max=0,d2min=0,d2max=0,xt,yt;
 gadouble *v;
 char *vmask;
-size_t sz;
 
   /* If a dimension is a fixed dimension in the defined
      variable, it must be a fixed dimension in the output
@@ -1263,27 +2440,15 @@ size_t sz;
 
   id = pgr->idim;
   jd = pgr->jdim;
-  if (jd>-1) {
-    if (pfi->dnum[jd]==1) {
-      jd = -1;
-      pgr->jdim = -1;
-      pgr->jsiz = -1;
-    }
+  if (jd>-1 && pfi->dnum[jd]==1) {
+    jd = -1;
+    pgr->jdim = -1;
   }
-  if (id>-1) {
-    if (pfi->dnum[id]==1) {
-      id = jd;
-      pgr->idim = pgr->jdim;
-      pgr->isiz = pgr->jsiz;
-      pgr->igrab = pgr->jgrab;
-      pgr->iabgr = pgr->jabgr;
-      pgr->ivals = pgr->jvals;
-      pgr->iavals = pgr->javals;
-      pgr->ilinr = pgr->jlinr;
-      jd = -1;
-      pgr->jdim = -1;
-      pgr->jsiz = 1;
-    }
+  if (id>-1 && pfi->dnum[id]==1) {
+    gagturn (pgr);
+    id = jd;
+    jd = -1;
+    pgr->jdim = -1;
   }
 
   /* Set up constants for array subscripting */
@@ -1310,26 +2475,11 @@ size_t sz;
 
   pgr->isiz = 1;
   pgr->jsiz = 1;
+  if (gagsize (id>-1 ? 1.0 + d1max - d1min : 1, jd>-1 ? 1.0 + d2max - d2min : 1, pfi->dnum[0], pfi->dnum[1])) return (2);
   if (id>-1) pgr->isiz = 1 + d1max - d1min;
   if (jd>-1) pgr->jsiz = 1 + d2max - d2min;
   siz = pgr->isiz * pgr->jsiz;
-  if (siz>1) {
-    sz = sizeof(gadouble)*siz;
-    pgr->grid = (gadouble *)galloc(sz,"pgrg");
-    sz = sizeof(char)*siz;
-    pgr->umask = (char *)galloc(sz,"pgrgu");
-    if (pgr->grid==NULL) {
-      gaprnt (0,"Memory Allocation Error: Grid Request\n");
-      return (2);
-    }
-    if (pgr->umask==NULL) {
-      gaprnt (0,"Memory Allocation Error: Grid Request\n");
-      return (2);
-    }
-  } else {
-    pgr->grid = &(pgr->rmin);
-    pgr->umask = &(pgr->umin); 
-  }
+  if (gagroom(pgr)) return (2);
 
   /* Normalize time coordinate if not varying */
   /* JMA: This does not handle leap years properly!!!!  Gotta fix this someday */
@@ -1515,6 +2665,10 @@ gaint g2off,ng2elems=2;
      for (i=0; i<len; i++) *(gru+i) = 0;
      return (0);
    }
+   if (blen>32) {
+     gaprntf (0,"GRIB I/O Error: The index file %s is damaged; run gribmap again\n",pfi->mnam);
+     return (1);
+   }
    if (bigflg) bpos = *(pindxb->bigpnt + brec*2 + 1);
    else        bpos = (off_t)(*(pindx->intpnt + irec + 1));
    dsf = *(pindx->fltpnt+irec);
@@ -1599,9 +2753,8 @@ gaint g2off,ng2elems=2;
   /* figure out which record to retrieve from index file */
   irec = (e-1)*pfi->dnum[3]*pfi->trecs + (t-1)*pfi->trecs + pvr->recoff + z - 1;
   if (pfi->g2indx->bigflg==0) irec = irec * ng2elems;
-  if (irec > pfi->g2indx->g2intnum) {
-    snprintf(pout,1255,"GRIB2 I/O error: irec=%d is greater than g2intnum=%d\n",irec,pfi->g2indx->g2intnum);
-    gaprnt(0,pout);
+  if (irec+(pfi->g2indx->bigflg ? 1 : ng2elems) > pfi->g2indx->g2intnum) {
+    gaprntf (0,"GRIB2 I/O error: irec=%d is greater than g2intnum=%d\n",irec,pfi->g2indx->g2intnum);
     return(1);
   }
 
@@ -1614,8 +2767,7 @@ gaint g2off,ng2elems=2;
     ifld = *(pfi->g2indx->g2intpnt+irec+1);
   }
   if (debug==2) {
-    snprintf(pout,1255,"gairow debug: seek,ifld = %ld %ld\n",(long)seek,(long)ifld);
-    gaprnt(0,pout);
+    gaprntf (0,"gairow debug: seek,ifld = %ld %ld\n",(long)seek,(long)ifld);
   }
 
   if (seek<(off_t)-900 && ifld<-900) {             /* grid is missing */
@@ -1734,8 +2886,7 @@ gaint diag=0;
     if (diag) printf("Sec1   %d\n",gagby(s1,0,4));
     roff += gagby(s1,0,4);     
   } else {
-    snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 1 expected, found %i\n",i);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: reading header, section 1 expected, found %i\n",i);
     goto g2err;
   }
   field=1;
@@ -1760,8 +2911,7 @@ gaint diag=0;
       roff += gagby(s3,0,4);  
     } 
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 3 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 3 expected, found %i\n",i);
       goto g2err;
     } 
     else if (field>1) {
@@ -1776,8 +2926,7 @@ gaint diag=0;
       roff += gagby(s4,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 4 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 4 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -1792,8 +2941,7 @@ gaint diag=0;
       roff += gagby(s5,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 5 expected, found %i\n",i);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 5 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -1820,8 +2968,7 @@ gaint diag=0;
       roff += gagby(s7,0,4);
     }
     else if (field==1) {
-      snprintf(pout,1255,"GRIB2 I/O Error: reading header, section 7 expected, found %i\n",i);
-      gaprnt(0,pout);
+      gaprntf (0,"GRIB2 I/O Error: reading header, section 7 expected, found %i\n",i);
       goto g2err;
     }
     else if (field>1) {
@@ -1847,8 +2994,7 @@ gaint diag=0;
     case 90: soct = 63; break;
     case 204: soct = 71; break; 
     default: 
-      snprintf(pout,1255,"g2read error: Grid Definition Template %d not handled\n",gdt);
-      gaprnt (0,pout);
+      gaprntf (0,"g2read error: Grid Definition Template %d not handled\n",gdt);
       goto g2err;
   };
   sbit1 = gagbb(s3+soct,0,1);
@@ -1864,8 +3010,7 @@ gaint diag=0;
   expand=1;
   ierr=g2_getfld(cgrib,ifld,unpack,expand,&gfld);
   if (ierr) {
-    snprintf(pout,1255,"GRIB2 I/O Error: g2_getfld failed, ierr=%d\n",ierr);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: g2_getfld failed, ierr=%d\n",ierr);
     goto g2err;
   }
   /* set up a new block to add to the grib2 cache */
@@ -1900,14 +3045,13 @@ gaint diag=0;
   newbuff->t    = t;
   newbuff->e    = e;
   newbuff->size = gfld->ngrdpts;
-  for (i=0;i<16;i++) *(newbuff->abbrv+i)=*(pvr->abbrv+i);
+  newbuff->abbrv = pvr->abbrv;
   /* size = structure + data + undef mask */
   newbuffsize = sizeof(struct g2buff) + newbuff->size*(sizeof(gafloat) + sizeof(char));
 
   /* create the undef mask */
   if (gfld->ibmap!=0 && gfld->ibmap!=254 && gfld->ibmap!=255) {
-    snprintf(pout,1255,"GRIB2 I/O Error: Predefined bitmap applies (ibmap=%ld) \n",gfld->ibmap);
-    gaprnt (0,pout);
+    gaprntf (0,"GRIB2 I/O Error: Predefined bitmap applies (ibmap=%ld) \n",gfld->ibmap);
     goto g2err1;
   }
   else if (gfld->ibmap==255) {  
@@ -2123,7 +3267,7 @@ gaint size;
 	  (buff->z == z) &&
 	  (buff->t == t) &&
 	  (buff->e == e) &&
-	  (cmpwrd(buff->abbrv,pvr->abbrv)) &&
+	  (!strcmp(buff->abbrv,pvr->abbrv)) &&
 	  (buff->size == size)) {
 	/* found grid in the cache */
 	return(buff);
@@ -2188,8 +3332,7 @@ size_t sz;
       rc = fseeko(pfi->infile, fpos, 0);
       rc = fread(cache,sizeof(char),siz,pfi->infile);
       if (rc==0) {
-        snprintf(pout,1255,"GRIB I/O Error reading %i bytes at %ld\n",siz,(long)fpos);
-        gaprnt (0,pout);
+        gaprntf (0,"GRIB I/O Error reading %i bytes at %ld\n",siz,(long)fpos);
         gaprnt (0,"  File name is: ");
         if (pfi->tempname) gaprnt(0,pfi->tempname);
         else gaprnt(0,pfi->name);
@@ -2205,8 +3348,7 @@ size_t sz;
     rc = fseeko(pfi->infile, fpos+cstrt, 0);
     rc = fread (pfi->pbuf, sizeof(char), clen, pfi->infile);
     if (rc==0) {
-      snprintf(pout,1255,"GRIB I/O Error reading %i bytes at %ld\n",clen,(long)fpos+cstrt);
-      gaprnt (0,pout);
+      gaprntf (0,"GRIB I/O Error reading %i bytes at %ld\n",clen,(long)fpos+cstrt);
       gaprnt (0,"  File name is: ");
       if (pfi->tempname) gaprnt(0,pfi->tempname);
       else gaprnt(0,pfi->name);
@@ -2397,35 +3539,183 @@ gaint gaprow (gaint x, gaint y, gaint z, gaint t, gaint e, gaint tt,
 }
  
 
+#if HAVENETCDF4==1 || USEHDF5==1
+#define MAXCHUNKDIMS 16
+
+/* Bytes for the chunk cache of the current variable. NetCDF-4 and HDF5 files
+   keep a variable in chunks, which are read and unpacked as a whole. What is
+   read at a time is a grid in two of the dimensions, and then the next one
+   beside it, which is mostly in the same chunks. With room for all of these
+   each chunk is unpacked once, with less room again and again. CACHESIZE in
+   the descriptor and "set cachesf" can ask for more than what is found here.
+   shape is the size of each dimension, least what the library provides. */
+
+static size_t gachunkcache (const size_t *chunk, const size_t *shape, gaint rank,
+			    size_t width, size_t least) {
+  gadouble one=(gadouble)width,cap,avail,want,pair,n[MAXCHUNKDIMS];
+  gaint i,j;
+
+  if (rank<1 || rank>MAXCHUNKDIMS) return (least);
+  for (i=0; i<rank; i++) {
+    if (chunk[i]<1) return (least);
+    one *= (gadouble)chunk[i];
+    n[i] = shape[i]<1 ? 1.0 : ceil((gadouble)shape[i]/(gadouble)chunk[i]);
+  }
+  /* there may be several variables, and several processes that read for this one */
+  if (ga_time_is_worker()) cap = ga_worker_chunk_cache();
+  else {
+    cap = 128.0*1024*1024;
+    avail = ga_available_memory()/8.0;
+    if (cap>avail) cap = avail;
+  }
+  want = (gadouble)cachesf*pfi->cachesize;
+  if (want<least) want = (gadouble)least;
+  for (i=0; i<rank; i++) {
+    for (j=i; j<rank; j++) {
+      pair = i==j ? one*n[i] : one*n[i]*n[j];
+      if (pair<=cap && pair>want) want = pair;
+    }
+  }
+  if (one<=cap && one>want) want = one;
+  return ((size_t)want);
+}
+
+static void chunkwarning (const size_t *chunk, gaint rank, size_t width, size_t cache) {
+  size_t bytes=width;
+  gaint i;
+
+  for (i=0; i<rank; i++) bytes *= chunk[i];
+  if (bytes<=cache) return;
+  gaprnt(1,"*** WARNING! ***\n");
+  gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
+  gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
+  gaprntf (1,"*** chunk size = %ld bytes  (",(long)bytes);
+  for (i=rank-1; i>=0; i--) { 
+    gaprntf (1,"%ld * ",(long)chunk[i]); 
+  }
+  gaprntf (1,"%ld bytes)\n",(long)width);
+  gaprntf (1,"*** cache size = %ld bytes \n",(long)cache);
+  gaprnt(1,"*** There are two ways to control the cache size: \n");
+  gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
+  gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
+  gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
+}
+#endif
+
+#if HAVENETCDF4==1
+/* Give the current NetCDF variable its chunk cache */
+
+static void ganccache (gaint ndims, gaint warn) {
+  size_t chunk[NC_MAX_VAR_DIMS],shape[MAXCHUNKDIMS],width,size,nelems,want;
+  gafloat preemption;
+  nc_type type;
+  gaint storage,i,ids[NC_MAX_VAR_DIMS];
+
+  if (ndims<1 || ndims>MAXCHUNKDIMS || nc_inq_vardimid(pfi->ncid, pvr->ncvid, ids)!=NC_NOERR) return;
+  for (i=0; i<ndims; i++) if (nc_inq_dimlen(pfi->ncid, ids[i], shape+i)!=NC_NOERR) return;
+  if (nc_inq_var_chunking(pfi->ncid, pvr->ncvid, &storage, chunk)!=NC_NOERR || storage!=NC_CHUNKED) return;
+  if (nc_inq_vartype(pfi->ncid, pvr->ncvid, &type)!=NC_NOERR ||
+      nc_inq_type(pfi->ncid, type, NULL, &width)!=NC_NOERR ||
+      nc_get_var_chunk_cache(pfi->ncid, pvr->ncvid, &size, &nelems, &preemption)!=NC_NOERR) return;
+  want = gachunkcache(chunk,shape,ndims,width,size);
+  if (want>size) {
+    if (nc_set_var_chunk_cache(pfi->ncid, pvr->ncvid, want, 51203, preemption)==NC_NOERR) size = want;
+    else gaprnt(1,"Warning: Unable to change the NetCDF cache parameters \n");
+  }
+  if (warn) chunkwarning(chunk,ndims,width,size);
+}
+#endif
+
+#if USENETCDF == 1
+
+/* Which axis these dimensions of the file are (-100 for X, and so on, as in the units of a
+   variable), from the variables that have as many as the descriptor lists; else 0 */
+
+static void gancaxes (gaint ndims, const gaint *ids, gaint *axis) {
+struct gavar *pv=pfi->pvar1;
+gadouble *units;
+gaint i,d,k,n,vid,left=ndims,theirs[MAXLISTED];
+
+  for (d=0; d<ndims; d++) axis[d] = 0;
+  for (i=0; i<pfi->vnum && left>0; i++, pv++) {
+    units = pv->ngiven ? pv->given : pv->units;
+    n = galisted(units);
+    if (nc_inq_varid(pfi->ncid, ganameinfile(pv), &vid)!=NC_NOERR ||
+        nc_inq_varndims(pfi->ncid,vid,&k)!=NC_NOERR || k!=n ||
+        nc_inq_vardimid(pfi->ncid,vid,theirs)!=NC_NOERR) continue;
+    for (k=0; k<n; k++) for (d=0; d<ndims; d++)
+      if (theirs[k]==ids[d] && axis[d]==0 && units[k]<0) { axis[d] = (gaint)units[k]; left--; }
+  }
+}
+#endif
+
+#if USENETCDF == 1
+
+/* The first two numbers that an attribute of the variable has, since missing_value
+   can have several.  Returns how many of them there are. */
+
+static gaint gancnumbers (const char *name, gadouble *two) {
+gadouble *vals;
+size_t len;
+gaint n=0;
+
+  if (nc_inq_attlen(pfi->ncid,pvr->ncvid,name,&len)!=NC_NOERR || len<1) return (0);
+  vals = (gadouble *)galloc(len*sizeof(gadouble),"attvals");
+  if (vals==NULL) return (0);
+  if (nc_get_att_double(pfi->ncid,pvr->ncvid,name,vals)==NC_NOERR) n = len>1 ? 2 : 1;
+  memcpy (two,vals,n*sizeof(gadouble));
+  gree (vals,"attvals");
+  return (n);
+}
+
+/* What stands for missing values in this file, and how the numbers are packed.  An
+   attribute that is not there is told for the first file of a template only. */
+
+static void gancvalues (gaint first) {
+gadouble v[2];
+gaint n;
+
+  pvr->undef = pvr->undef2 = pfi->undef;
+  if (pfi->undefattrflg) {
+    n = gancnumbers(pfi->undefattr,v);
+    if (n>0) pvr->undef = v[0];
+    else if (first) gaprntf (1,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
+    if (n>1) pvr->undef2 = v[1];
+    if (pfi->undefattrflg==2) {
+      if (gancnumbers(pfi->undefattr2,v)) pvr->undef2 = v[0];
+      else if (first) gaprntf (1,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
+    }
+  }
+  if (!pfi->packflg) return;
+  pvr->scale = 1.0;
+  pvr->add = 0.0;
+  if (pfi->packflg==1 || pfi->packflg==2) {
+    if (gancnumbers(pfi->scattr,v)) pvr->scale = v[0];
+    else if (first) gaprnt (1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
+  }
+  if (pfi->packflg==2 || pfi->packflg==3) {
+    if (gancnumbers(pfi->ofattr,v)) pvr->add = v[0];
+    else if (first) gaprnt (1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
+  }
+}
+#endif
+
 /* Set up variable ID, undef value, and unpacking values for NetCDF variables */
 gaint gancsetup (void) {
 #if USENETCDF == 1
-  gaint vid,error,rc,oldncopts,storage;
-  gadouble val;
-  gaint ndims,i;
-  size_t *chsize,nelems,size,newsize;
-  nc_type type;
+  gaint vid,error,rc,oldncopts;
+  gaint ndims=0,d,ids[MAXLISTED],axis[MAXLISTED],first;
+  size_t len[MAXLISTED];
 
   /* Turn off automatic error handling. */
   ncopts = NC_VERBOSE ;
   oldncopts = ncopts ;
   ncopts = 0;
 
-#if HAVENETCDF4==1
-  /* Here is where we set the cache size -- it is here at the top, outside of the 
-     code block that sets the varid and gets other metadata and checks whether the 
-     cache size will be big enough. If the user must change the cachesf after seeing
-     the dire warnings, the cache size will be reset based on the new cachesf. */
-
-  gafloat preemption;
-  /* Get the cache size, nelems, and preemption policy. Also get the global cachesf */
-  rc = nc_get_chunk_cache(&size, &nelems, &preemption);
-  nelems = 51203;
-  /* Set the new cache size and nelems, recycle preemption policy. */
-  newsize = cachesf*pfi->cachesize;
-  rc = nc_set_chunk_cache(newsize, nelems, preemption);
-  if (rc != NC_NOERR) gaprnt(1,"Warning: Unable to change the NetCDF cache parameters \n");
-#endif
+  /* Each file of a template has numbers of its own for its variables, and may have packed
+     its data with another scale and offset, as monthly files of a reanalysis do. What is
+     missing is said for the first one only. */
+  if (pfi->tmplat && pvr->opened!=pfi->opens) pvr->ncvid = -999;
 
   /* Get the varid if we haven't already done that for this file */
   if (pvr->ncvid == -888) {
@@ -2434,128 +3724,135 @@ gaint gancsetup (void) {
   }
   if (pvr->ncvid == -999) {
     error=0;
-    if (pvr->longnm[0] != '\0') {
-      rc = nc_inq_varid(pfi->ncid, pvr->longnm, &vid);
-    }
-    else {
-      rc = nc_inq_varid(pfi->ncid, pvr->abbrv, &vid);
-    }
+    first = pvr->opened==0;
+    pvr->opened = pfi->opens;
+    rc = nc_inq_varid(pfi->ncid, ganameinfile(pvr), &vid);
     if (rc != NC_NOERR) error=1;
     if (error) {
       pvr->ncvid = -888;  /* set flag so we won't try this variable ever again */
-      if (pvr->longnm[0] != '\0') {
-	snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",pvr->longnm);
-     }
-      else {
-	snprintf(pout,1255,"Error: Variable %s not in netcdf file\n",pvr->abbrv);
-      }
-      gaprnt (0,pout);
+      gaprntf (0,"Error: Variable %s not in netcdf file\n",ganameinfile(pvr));
       ncopts = oldncopts ;
       return (1);
     }
+    /* Reading takes a start and a length for every dimension that the file has */
+    rc = nc_inq_varndims(pfi->ncid, vid, &ndims);
+    if (rc==NC_NOERR && ndims<=MAXLISTED) rc = nc_inq_vardimid(pfi->ncid, vid, ids);
+    for (d=0; d<ndims && d<MAXLISTED && rc==NC_NOERR; d++) rc = nc_inq_dimlen(pfi->ncid, ids[d], len+d);
+    d = galisted(pvr->ngiven ? pvr->given : pvr->units);
+    if (rc==NC_NOERR && ndims<d) gancaxes(ndims,ids,axis);
+    if (rc!=NC_NOERR || !gafitdims(ndims,len,ndims<d ? axis : NULL)) {
+      gaprntf (0,"Error: Variable %s has %d dimensions in the file, but %d in the descriptor\n",
+	       ganameinfile(pvr),ndims,pvr->nvardims);
+      pvr->ncvid = -888;
+      ncopts = oldncopts ;
+      return (1);
+    }
+
     /* No errors, so we can set the varid in the gavar structure, set cache size, and get metadata */
     pvr->ncvid = vid;
-    
-    /* Do we have undef attribute names? */ 
-    if (pfi->undefattrflg) {
-      /* get the primary undef value */
-      if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr, &val) != NC_NOERR) {
-	snprintf(pout,1255,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
-	gaprnt(1,pout);
-        pvr->undef = pfi->undef;
-      }
-      else {
-	pvr->undef = val;
-      }
-      /* get the secondary undef value */
-      if (pfi->undefattrflg==2) {
-        if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->undefattr2, &val) != NC_NOERR) {
-	  snprintf(pout,1255,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
-  	  gaprnt(1,pout);
-          pvr->undef2 = pfi->undef;
-        }
-        else {
-    	  pvr->undef2 = val;
-        }
-      }
-      else pvr->undef2 = pfi->undef;
-    }
-    else {
-      /* If no undef attribute names are given, copy the file-wide undef */
-      pvr->undef  = pfi->undef;
-      pvr->undef2 = pfi->undef;
-    }
-
-    /* If data are packed, get the scale factor and offset attribute values */
-    if (pfi->packflg) {
-      /* initialize values */
-      pvr->scale=1.0;
-      pvr->add=0.0;
-      /* get the scale factor attribute value */
-      if (pfi->packflg == 1 || pfi->packflg == 2) {
-	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->scattr, &val) != NC_NOERR) {
-	  gaprnt(1,"Warning: Could not retrieve scale factor -- setting to 1.0\n");
-	  pvr->scale = 1.0;
-	}
-	else {
-	  pvr->scale = val;
-	}
-      }
-      /* get add offset if required */
-      if (pfi->packflg == 2 || pfi->packflg == 3) {
-	/* get the add offset attribute value */
-	if (nc_get_att_double(pfi->ncid, pvr->ncvid, pfi->ofattr, &val) != NC_NOERR) {
-	  gaprnt(1,"Warning: Could not retrieve add offset -- setting to 0.0\n");
-	  pvr->add = 0.0;
-	}
-	else {
-	  pvr->add = val;
-	}
-      } 
-    }  
+    gancvalues(first);
 
 #if HAVENETCDF4 == 1
-    /* Check the chunk size */
-    ndims = pvr->nvardims;
-    if ((chsize = (size_t*)galloc(ndims*sizeof(size_t),"chsize"))!=NULL) {
-      if ((nc_inq_var_chunking(pfi->ncid, pvr->ncvid, &storage, chsize)) == NC_NOERR) {
-	if (storage == NC_CHUNKED) {
-	  if ((nc_inq_vartype(pfi->ncid, pvr->ncvid, &type)) == NC_NOERR) {
-	    if ((nc_inq_type(pfi->ncid, type, NULL, &size)) == NC_NOERR) {
-	      nelems = 1;
-	      for (i=0; i<ndims; i++) nelems *= chsize[i];
-	      if (nelems*size > cachesf*pfi->cachesize) {
-		gaprnt(1,"*** WARNING! ***\n");
-		gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
-		gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
-		snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)(nelems*size));
-		gaprnt(1,pout);
-		for (i=ndims-1; i>=0; i--) { 
-		  snprintf(pout,1255,"%ld * ",(long)chsize[i]); gaprnt(1,pout); 
-		}
-		snprintf(pout,1255,"%ld bytes)\n",(long)size);
-		gaprnt(1,pout);
-		snprintf(pout,1255,"*** cache size = %ld bytes  (scale factor)*(file cachesize) \n",cachesf*pfi->cachesize);
-		gaprnt(1,pout);
-		gaprnt(1,"*** There are two ways to control the cache size: \n");
-		gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
-		gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
-		gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
-	      }
-	    }
-	  }
-	}
-      }
-      gree(chsize,"f274");
-    }
+    /* Set the cache size, and check it against the chunk size */
+    ganccache(ndims,first);
+    pvr->cachegen = cachegen;
 #endif
   }   /* matches if (pvr->ncvid == -999)   */
+#if HAVENETCDF4 == 1
+  else if (pvr->cachegen != cachegen) {       /* "set cachesf" since then */
+    if (nc_inq_varndims(pfi->ncid, pvr->ncvid, &ndims)==NC_NOERR) ganccache(ndims,0);
+    pvr->cachegen = cachegen;
+  }
+#endif
+  ncopts = oldncopts ;
   return(0); 
 #endif
   return(0); 
 }
 
 
+
+#if USENETCDF == 1
+
+/* Read (what is 'r') a section of a NetCDF variable as doubles, or write it from
+   doubles ('w') or floats ('f'). Asked for it all at once, the library may be
+   gone for minutes with a long series out of a large file, and knows nothing
+   of Ctrl-C. So go along the slowest dimension of the section in pieces that
+   take a moment each. They end where chunks of the file do, which would have
+   to be uncompressed twice otherwise. Only a server gets a single request. */
+
+static gaint gancremote (gaint ncid) {
+#ifdef NC_FORMATX_DAP2
+gaint format,mode;
+  if (nc_inq_format_extended(ncid,&format,&mode)==NC_NOERR) {
+    if (format==NC_FORMATX_DAP2) return (1);
+#ifdef NC_FORMATX_DAP4
+    if (format==NC_FORMATX_DAP4) return (1);
+#endif
+  }
+#endif
+  return (0);
+}
+
+gaint gancsect (gaint ncid, gaint varid, gaint nd, size_t *start, size_t *count, void *buff, char what) {
+size_t st[16]={0},ct[16]={0},row=1,unit=1,n,next,end;
+gaint d,k,rc,level=-1;
+gadouble cost=1.0,t;
+char *pos=(char *)buff;
+#if HAVENETCDF4==1
+size_t chunk[NC_MAX_VAR_DIMS];
+gaint storage;
+#endif
+
+  if (nd>16) return (NC_EMAXDIMS);
+  if (nc_inq_varndims(ncid,varid,&k)!=NC_NOERR || k!=nd) return (NC_EINVALCOORDS);
+  for (d=0; d<nd; d++) { st[d] = start[d]; ct[d] = count[d]; }
+  k = 0;
+  while (k<nd-1 && count[k]==1) k++;             /* the slowest one that varies */
+  for (d=k+1; d<nd; d++) row *= count[d];
+  end = nd>0 ? start[k]+count[k] : 1;
+
+  /* How many values the library goes through for a step: a chunk is always
+     read as a whole, and without chunks a step is a jump in the file */
+
+#if HAVENETCDF4==1
+  if (nd>0 && nc_inq_var_chunking(ncid,varid,&storage,chunk)==NC_NOERR && storage==NC_CHUNKED) {
+    unit = chunk[k];
+    for (d=0; d<nd; d++) {
+      cost *= chunk[d];
+      if (d!=k && count[d]>0) cost *= (start[d]+count[d]-1)/chunk[d]-start[d]/chunk[d]+1;
+    }
+  }
+#endif
+  if (cost==1.0 && k<nd-1) cost = row>1024 ? row : 1024.0;
+  n = cost<65536.0 ? (size_t)(65536.0/cost)+1 : 1;
+  if (nd<1 || gancremote(ncid)) n = count[k]/unit+1;
+
+  do {
+    next = end;
+    if (nd>0) {
+      if (st[k]/unit+n<end/unit+1) next = (st[k]/unit+n)*unit;
+      if (next>end) next = end;
+      ct[k] = next-st[k];
+    }
+    t = ga_perf_clock();
+    if (what=='r')      rc = nc_get_vara_double(ncid,varid,st,ct,(gadouble *)pos);
+    else if (what=='w') rc = nc_put_vara_double(ncid,varid,st,ct,(gadouble *)pos);
+    else                rc = nc_put_vara_float (ncid,varid,st,ct,(gafloat *)pos);
+    if (rc!=NC_NOERR || next==end) break;
+    pos += ct[k]*row*(what=='f' ? sizeof(gafloat) : sizeof(gadouble));
+    st[k] = next;
+    if (gaqsig()) { rc = NC_ERANGE; break; }     /* not complete, whatever it is called */
+    t = ga_perf_clock()-t;
+    if (t<0.02) n *= 2;
+    else if (t>0.1 && n>1) n /= 2;
+    if (level<0) level = gaprogbeg("",(gaint)count[k]);
+    gaprogstep((gaint)(next-start[k]));
+  } while (1);
+  if (level>=0) gaprogend(level);
+  return (rc);
+}
+#endif
 
 /* A shortcut for netcdf grids (intended to speed up OPeNDAP requets) */
 
@@ -2574,6 +3871,39 @@ gadouble unitsvals[5]={-100,-101,-102,-103,-104};
 gadouble *grtmp=NULL,*grtmp2=NULL;
 char *grutmp=NULL;
 gaint oldncopts ;         /* to save and restore setting for automatic error handling */
+
+  /* A profile/surface can omit a requested axis. Read only its native
+     shape, then broadcast, instead of masking/copying an unfilled buffer.
+     Both regular and template reads use this path in every process. */
+  {
+    int mapped[5]={0,0,0,0,0},d,mi=id>=0,mj=jd>=0;
+    for(d=0;d<pvr->nvardims;d++)
+      if(pvr->units[d]<=-100 && pvr->units[d]>=-104)mapped[-100-(int)pvr->units[d]]=1;
+    if(id>=0)mi=mapped[id];
+    if(jd>=0)mj=mapped[jd];
+    if((id>=0 && !mi) || (jd>=0 && !mj)) {
+      struct gagrid sub=*pgr,*saved=pgr;
+      gadouble *values;char *mask;size_t n,at;
+      for(d=0;d<5;d++)if(!mapped[d])sub.dimmin[d]=sub.dimmax[d]=1;
+      sub.idim=mi ? id : mj ? jd : -1;sub.jdim=mi && mj ? jd : -1;
+      sub.isiz=mi ? pgr->isiz : mj ? pgr->jsiz : 1;
+      sub.jsiz=mi && mj ? pgr->jsiz : 1;n=(size_t)sub.isiz*sub.jsiz;
+      values=galloc(n*sizeof(*values),"ncbroadcast");mask=galloc(n,"ncbroadcastmask");
+      if(!values || !mask) {
+        if(values)gree(values,"ncbroadcast");if(mask)gree(mask,"ncbroadcastmask");
+        gaprnt(0,"NetCDF Error: unable to allocate broadcast grid\n");return 1;
+      }
+      pgr=&sub;rc=gancgrid(values,mask,sub.idim,sub.jdim);pgr=saved;
+      if(!rc) {
+        pgr->undef=sub.undef;
+        for(j=0;j<pgr->jsiz;j++)for(i=0;i<pgr->isiz;i++) {
+          at=mi ? (size_t)i+(mj ? (size_t)j*sub.isiz : 0) : mj ? (size_t)j : 0;
+          gr[(size_t)j*pgr->isiz+i]=values[at];gru[(size_t)j*pgr->isiz+i]=mask[at];
+        }
+      }
+      gree(values,"ncbroadcast");gree(mask,"ncbroadcastmask");return rc;
+    }
+  }
   
   /* Turn off automatic error handling. */
   ncopts = NC_VERBOSE ;
@@ -2756,18 +4086,16 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   grtmp = (gadouble *)galloc(sz,"grtmp");
   if (grtmp==NULL) {
     gaprnt (0,"gancgrid error: unable to allocate memory for grtmp grid storage \n");
-    snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+    gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 	    xlen,ylen,zlen,tlen,elen);
-    gaprnt (0,pout);
     rtrn=1; goto cleanup;
   }
   sz = grsize * sizeof(char);
   grutmp = (char *)galloc(sz,"grutmp");
   if (grutmp==NULL) {
     gaprnt (0,"gancgrid error: unable to allocate memory for grutmp grid storage \n");
-    snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+    gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 	    xlen,ylen,zlen,tlen,elen);
-    gaprnt (0,pout);
     rtrn=1; goto cleanup;
   }
 
@@ -2856,9 +4184,8 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
       grtmp2 = (gadouble *)galloc(sz,"grtmp2");
       if (grtmp2==NULL) {
 	gaprnt (0,"gancgrid error: unable to allocate memory for grtmp2 grid storage \n");
-	snprintf(pout,1255,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
+	gaprntf (0,"  grid size = xlen * ylen * zlen * tlen * elen = %d * %d * %d * %d * %d\n",
 		xlen,ylen,zlen,tlen,elen);
-	gaprnt (0,pout);
 	rtrn=1; goto cleanup;
       }
     } 
@@ -2867,10 +4194,9 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   /* do we need to swap the dims of the data grid */
   if (dimswap) {
     /* Do the I/O into temporary grid grtmp2 */
-    rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, grtmp2);
+    rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp2, 'r');
     if (rc != NC_NOERR) {
-      snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       rtrn=1; goto cleanup;
     }
     /* pos moves through the data in grtmp2 by rows, we populate grtmp by columns */
@@ -2887,10 +4213,9 @@ gaint oldncopts ;         /* to save and restore setting for automatic error han
   }
   else {
     /* Do the I/O and put data directly into grtmp */
-    rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, grtmp);
+    rc = gancsect(pfi->ncid, pvr->ncvid, pvr->nvardims, start, count, grtmp, 'r');
     if (rc != NC_NOERR) {
-      snprintf(pout,1255,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"gancgrid error: nc_get_vara_double failed; %s\n",nc_strerror(rc));
       rtrn=1; goto cleanup;
     }
   }
@@ -3050,11 +4375,12 @@ gaint gancrow (gaint x, gaint y, gaint z, gaint t, gaint e, gaint len, gadouble 
   /* Now we are ready to do the I/O  */
   rc = nc_get_vara_double(pfi->ncid, pvr->ncvid, start, count, gr);
   if (rc != NC_NOERR) {
-    snprintf(pout,1255,"NetCDF Error (gancrow, nc_get_vara_double): %s\n",nc_strerror(rc));
-    gaprnt(0,pout);
+    gaprntf (0,"NetCDF Error (gancrow, nc_get_vara_double): %s\n",nc_strerror(rc));
     ncopts = oldncopts ;
     return (1);
   }
+  for (i=0; i<pvr->nvardims && pvr->units[i]!=-100; i++) ;
+  if (i==pvr->nvardims) for (i=1; i<len; i++) gr[i] = gr[0];         /* the same for every x */
 
   /* Set missing data values to gafile undef and then unpack if necessary */
   /* use the gavar undefs to set the fuzzy test limits */
@@ -3106,6 +4432,7 @@ gaint rc,i,yy,zz;
 int32  start[16],count[16];
 int32  sd_id, v_id, sds_id;
 int32  data_dtype, n_atts, rank, dim_sizes[H4_MAX_VAR_DIMS];
+char   sdsname[H4_MAX_NC_NAME+1];
 gadouble  val,ulow,uhi;
 int8    *bval=NULL;
 uint8   *ubval=NULL;
@@ -3123,21 +4450,10 @@ size_t sz;
   if (pvr->sdvid == -999) {
 
     /* Get the variable index number from the variable name */
-    if (pvr->longnm[0] != '\0') {
-      v_id = SDnametoindex(sd_id, pvr->longnm);
-    }
-    else {
-      v_id = SDnametoindex(sd_id, pvr->abbrv);
-    }
+    v_id = SDnametoindex(sd_id, (char *)ganameinfile(pvr));
     if (v_id==FAIL) {
       pvr->sdvid = -888;
-      if (pvr->longnm[0] != '\0') {
-	snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",pvr->longnm);
-      }
-      else {
-	snprintf(pout,1255,"Error: Variable %s not in HDF-SDS file\n",pvr->abbrv);
-      }
-      gaprnt(0,pout);
+      gaprntf (0,"Error: Variable %s not in HDF-SDS file\n",ganameinfile(pvr));
       return (1);
     }
     pvr->sdvid = v_id; 
@@ -3149,19 +4465,12 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	if (pvr->longnm[0] != '\0') {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-	}
-	else {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-	}
-	gaprnt(0,pout);
+	gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	return (1);
       }
       /* Retrieve the primary HDF undef attribute value */
       if (hdfattr(sds_id, pfi->undefattr, &val) != 0) {
-	snprintf(pout,1255,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
-	gaprnt(1,pout);
+	gaprntf (1,"Warning: value for primary undef attribute \"%s\" not found\n",pfi->undefattr);
 	pvr->undef = pfi->undef;
       }
       else {
@@ -3170,8 +4479,7 @@ size_t sz;
       /* Retrieve the secondary HDF undef attribute value */
       if (pfi->undefattrflg==2) {
         if (hdfattr(sds_id, pfi->undefattr2, &val) != 0) {
-	  snprintf(pout,1255,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
-  	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: value for secondary undef attribute \"%s\" not found\n",pfi->undefattr2);
 	  pvr->undef2 = pfi->undef;
         }
         else {
@@ -3195,28 +4503,20 @@ size_t sz;
       v_id = pvr->sdvid;
       sds_id = SDselect(sd_id,v_id);
       if (sds_id==FAIL) {
-	if (pvr->longnm[0] != '\0') {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-	}
-	else {
-	  snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-	}
-	gaprnt(0,pout);
+	gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
 	return (1);
       }
       /* Retrieve the scale factor attribute value */
       if (pfi->packflg == 1 || pfi->packflg == 2) {
 	if (hdfattr(sds_id, pfi->scattr, &pvr->scale) != 0) {
-	  snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
-	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
 	  pvr->scale = 1.0;
 	}
       }
       /* Retrieve the add offset attribute value if required */
       if (pfi->packflg == 2 || pfi->packflg == 3) {
 	if (hdfattr(sds_id, pfi->ofattr, &pvr->add) != 0) {
-	  snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
-	  gaprnt(1,pout);
+	  gaprntf (1,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
 	  pvr->add = 0.0;
 	}
       }
@@ -3228,13 +4528,7 @@ size_t sz;
   sds_id = SDselect(sd_id,v_id);
 
   if (sds_id==FAIL) {
-    if (pvr->longnm[0] != '\0') {
-      snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->longnm);
-    }
-    else {
-      snprintf(pout,1255,"Error: SDselect failed for %s \n",pvr->abbrv);
-    }
-    gaprnt(0,pout);
+    gaprntf (0,"Error: SDselect failed for %s \n",ganameinfile(pvr));
     return (1);
   }
 
@@ -3278,12 +4572,7 @@ size_t sz;
   }
 
   /* Get the data type */
-  if (pvr->longnm[0] != '\0') {
-    rc = SDgetinfo(sds_id, pvr->longnm, &rank, dim_sizes, &data_dtype, &n_atts);
-  }
-  else {
-    rc = SDgetinfo(sds_id, pvr->abbrv,  &rank, dim_sizes, &data_dtype, &n_atts);
-  }
+  rc = SDgetinfo(sds_id, sdsname, &rank, dim_sizes, &data_dtype, &n_atts);
 
   /* Data types that are handled are 8-bit ints (int8 and uint8), shorts (int16), 
      ints (int32) and float. shorts and ints are converted to float. 
@@ -3424,8 +4713,7 @@ size_t sz;
       break;
 
     default:
-      snprintf(pout,1255,"HDF-SDS Error: Data type %d not handled\n", data_dtype);
-      gaprnt(0,pout);
+      gaprntf (0,"HDF-SDS Error: Data type %d not handled\n", data_dtype);
       return(1);
   };
 
@@ -3466,6 +4754,11 @@ return (0);
 }
 
 
+#if USEHDF5==1
+static gaint h5chunks (hid_t, size_t *, size_t *);
+static gaint h5quiet=0;        /* missing attributes have been told about */
+#endif
+
 /* Sets up an hdf5 variable:
      makes sure the variable exists in the file
      gets the undef value
@@ -3474,29 +4767,28 @@ return (0);
 
 gaint h5setup(void) {
 #if USEHDF5 == 1
-  hid_t vid=0, dsid, plid, tid;
-  gadouble val;
-  char *vname;
-  gaint i,ndims,rank; 
-  size_t size;
-  hsize_t *chsize=NULL,nelems;
+  hid_t vid=0, dsid, plid;
+  gadouble val,preemption;
+  const char *vname;
+  gaint rank,first; 
+  size_t size,nslots,cache,chunk[H5S_MAX_RANK];
 
-  if (pvr->h5vid == -888) return(1);  /* already tried and failed */
+  if (pvr->h5vid == -888 && !pfi->tmplat) return(1);  /* already tried and failed */
+  first = pvr->opened==0;                             /* later files of a template: say nothing twice */
+  pvr->opened = pfi->opens;
+  h5quiet = !first;
   if (pvr->h5varflg > 0) vid = pvr->h5varflg;
   if (pvr->dataspace > 0) dsid = pvr->dataspace;
 
   /* get the variable name */
-  if (pvr->longnm[0] != '\0')
-    vname = pvr->longnm;
-  else
-    vname = pvr->abbrv;
+  vname = ganameinfile(pvr);
 
   /* Retrieve the HDF5 undef attribute value */
   if (pfi->undefattrflg) {
     if (h5attr(vid, vname, pfi->undefattr, &val) != 0) {
       snprintf(pout,1255,"h5setup warning: Could not retrieve undef attribute \"%s\" -- using %g instead\n",
 	      pfi->undefattr,pfi->undef);
-      gaprnt(1,pout);
+      if (first) gaprnt(1,pout);
       pvr->undef = pfi->undef;
     }
     else {
@@ -3518,7 +4810,7 @@ gaint h5setup(void) {
     if (pfi->packflg == 1 || pfi->packflg == 2) {
       if (h5attr(vid, vname, pfi->scattr, &val) != 0) {
 	snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 1.0\n",pfi->scattr);
-	gaprnt(1,pout);
+	if (first) gaprnt(1,pout);
       }
       else { 
 	pvr->scale = val;
@@ -3528,7 +4820,7 @@ gaint h5setup(void) {
     if (pfi->packflg == 2 || pfi->packflg == 3) {
       if (h5attr(vid, vname, pfi->ofattr, &val) != 0) {
 	snprintf(pout,1255,"Warning: Could not retrieve \"%s\" -- setting to 0.0\n",pfi->ofattr);
-	gaprnt(1,pout);
+	if (first) gaprnt(1,pout);
       }
       else {
 	pvr->add = val;
@@ -3537,39 +4829,10 @@ gaint h5setup(void) {
   }
   
   /* Check the chunk size */
-  ndims = pvr->nvardims;
-  if ((plid = H5Dget_create_plist(vid)) > 0) {
-    if ((H5Pget_layout(plid)) == H5D_CHUNKED) {
-      if ((chsize = (hsize_t*)galloc(ndims*sizeof(hsize_t),"chsize"))!=NULL) {
-        if ((rank = H5Pget_chunk(plid,ndims,chsize)) > 0) {
-	  if ((tid  = H5Dget_type(vid)) > 0) {
-	    if ((size = H5Tget_size(tid)) > 0) {
-	      nelems = 1;
-              for (i=0; i<ndims; i++) nelems *= chsize[i];
-                if (nelems*size > cachesf*pfi->cachesize) {
-                gaprnt(1,"*** WARNING! ***\n");
-                gaprnt(1,"*** The I/O for this variable will be extremely slow \n");
-                gaprnt(1,"*** because the chunks are too big to fit in the cache \n");
-                snprintf(pout,1255,"*** chunk size = %ld bytes  (",(long)(nelems*size));
-                gaprnt(1,pout);
-                for (i=ndims-1; i>=0; i--) { 
-                	snprintf(pout,1255,"%ld * ",(long)chsize[i]); gaprnt(1,pout); 
-                }
-                snprintf(pout,1255,"%ld bytes)\n",(long)size);
-                gaprnt(1,pout);
-		snprintf(pout,1255,"*** cache size = %ld bytes  (scale factor)*(file cachesize) \n",cachesf*pfi->cachesize);
-                gaprnt(1,pout);
-                gaprnt(1,"*** There are two ways to control the cache size: \n");
-                gaprnt(1,"*** add a CACHESIZE entry to the descriptor file \n");
-		gaprnt(1,"*** or change the scale factor with 'set cachesf' \n");
-                gaprnt(1,"*** Please read http://cola.gmu.edu/grads/gadoc/compression.html \n");
-              }
-            }
-          }
-        }
-        gree(chsize,"f274");
-      }
-    }
+  h5quiet = 0;
+  if (first && (rank = h5chunks(vid,chunk,&size)) > 0 && (plid = H5Dget_access_plist(vid)) > 0) {
+    if (H5Pget_chunk_cache(plid,&nslots,&cache,&preemption) >= 0) chunkwarning(chunk,rank,size,cache);
+    H5Pclose(plid);
   }
 #endif
   return(0); 
@@ -3581,7 +4844,53 @@ gaint h5setup(void) {
 */
 
 #if USEHDF5==1
-gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
+static gaint h5opencache (gah5id, const char *, hid_t *, hid_t *, long);
+
+/* The chunks of a variable: returns their rank, or 0 if it has none */
+
+static gaint h5chunks (hid_t vid, size_t *chunk, size_t *width) {
+  hsize_t dims[H5S_MAX_RANK];
+  hid_t plid,tid;
+  gaint i,rank=0;
+
+  if ((plid = H5Dget_create_plist(vid)) < 0) return (0);
+  if (H5Pget_layout(plid) == H5D_CHUNKED) rank = H5Pget_chunk(plid,H5S_MAX_RANK,dims);
+  H5Pclose(plid);
+  if (rank < 1 || (tid = H5Dget_type(vid)) < 0) return (0);
+  *width = H5Tget_size(tid);
+  H5Tclose(tid);
+  for (i=0; i<rank; i++) chunk[i] = (size_t)dims[i];
+  return (*width>0 ? rank : 0);
+}
+
+gaint h5openvar (gah5id h5id, const char *vname, hid_t *dataspace, hid_t *h5varflg) {
+  size_t chunk[H5S_MAX_RANK],shape[H5S_MAX_RANK],width,want;
+  hsize_t dims[H5S_MAX_RANK];
+  long cache=cachesf*pfi->cachesize;
+  gaint rank,i;
+
+  if (h5opencache(h5id,vname,dataspace,h5varflg,cache)) return (1);
+  rank = H5Sget_simple_extent_ndims(*dataspace);
+  if (rank>=0 && rank<=MAXLISTED && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {
+    for (i=0; i<rank; i++) shape[i] = (size_t)dims[i];
+    gafitdims(rank,shape,NULL);
+  }
+  /* its cache can only be set while it is opened, and depends on its chunks */
+  rank = h5chunks(*h5varflg,chunk,&width);
+  if (rank>0 && H5Sget_simple_extent_dims(*dataspace,dims,NULL)==rank) {
+    for (i=0; i<rank; i++) shape[i] = (size_t)dims[i];
+    want = gachunkcache(chunk,shape,rank,width,0);
+    if (want>(size_t)(cache>0 ? cache : 0)) {
+      h5closevar(*dataspace,*h5varflg);
+      return (h5opencache(h5id,vname,dataspace,h5varflg,(long)want));
+    }
+  }
+  return (0);
+}
+
+/* cache: bytes of chunk cache, or 0 for the library default */
+
+static gaint h5opencache (gah5id h5id, const char *vname, hid_t *dataspace, hid_t *h5varflg, long cache) {
   hid_t fid,vid,plid,dsid;
   size_t nslots;
   gadouble pp;
@@ -3590,14 +4899,13 @@ gaint h5openvar (gah5id h5id, char *vname, hid_t *dataspace, hid_t *h5varflg) {
   plid = H5Pcreate (H5P_DATASET_ACCESS);
   nslots = 51203;
   pp = 0.75;
-  H5Pset_chunk_cache(plid, nslots, cachesf*pfi->cachesize, pp);
+  if (cache>0) H5Pset_chunk_cache(plid, nslots, cache, pp);
 
   /* now open the variable with the modified property list */
   fid = (hid_t)h5id;
   vid = H5Dopen2 (fid, vname, plid);
   if (vid<0) {
-    snprintf(pout,1255,"Error: H5Dopen2 failed for variable %s \n",vname);
-    gaprnt(0,pout);
+    gaprntf (0,"Error: H5Dopen2 failed for variable %s \n",vname);
     return (1); 
   }
 
@@ -3624,16 +4932,14 @@ gaint h5closevar (hid_t dsid, hid_t vid) {
   /* release variable dataspace */
   if (dsid > (hid_t)0) {
     if ((H5Sclose(dsid))<0) {
-      snprintf(pout,1255,"H5Sclose failed to close dataspace %d\n",(gaint)dsid);
-      gaprnt(1,pout);
+      gaprntf (1,"H5Sclose failed to close dataspace %d\n",(gaint)dsid);
       return (1);
     }
   }
   /* close variable */
   if (vid > (hid_t)0) {
     if ((H5Dclose(vid))<0) {
-      snprintf(pout,1255,"H5Dclose failed to close varid %d\n",(gaint)vid);
-      gaprnt(1,pout);
+      gaprntf (1,"H5Dclose failed to close varid %d\n",(gaint)vid);
       return (1);
     }
   }
@@ -3644,7 +4950,7 @@ gaint h5closevar (hid_t dsid, hid_t vid) {
 /* Read a row varying in the X direction from an HDF5 grid */
 gaint gah5row (gaint x, gaint y, gaint z, gaint t, gaint e, gaint len, gadouble *gr, char *gru) {
 #if USEHDF5 == 1
-gaint i,yy,zz;
+gaint i,yy,zz,hasx=0,nout=len;
 hsize_t  start[16], count[16];
 hid_t vid, datatype, memspace;
 size_t sz, datasize;
@@ -3691,13 +4997,15 @@ gafloat *fval;
   for (i=0; i<16; i++) {
     start[i] = -999;
     count[i] = -999;
-    if (pvr->units[i] == -100) { start[i] = x-1; count[i] = len; }
+    if (pvr->units[i] == -100) { start[i] = x-1; count[i] = len; hasx=1; }
     if (pvr->units[i] == -101) { start[i] = yy;  count[i] = 1;   }
     if (pvr->units[i] == -102) { start[i] = zz;  count[i] = 1;   }
     if (pvr->units[i] == -103) { start[i] = t-1; count[i] = 1;   }
     if (pvr->units[i] == -104) { start[i] = e-1; count[i] = 1;   }
     if (pvr->units[i] >= 0) { start[i] = pvr->units[i];   count[i] = 1; }
   }
+  /* A variable without X contributes one native value to the whole row. */
+  if (!hasx) len=1;
   /* select the desired hyperslab in the source dataspace */
   if ((H5Sselect_hyperslab(pvr->dataspace, H5S_SELECT_SET, start, NULL, count, NULL))<0) {
     gaprnt(0,"HDF5 Error: unable to select dataspace hyperslab\n");
@@ -3744,8 +5052,7 @@ gafloat *fval;
       } 
     }
     else {
-      snprintf(pout,1255,"H5T_FLOAT of size %d not handled\n",(int)datasize);
-      gaprnt(0,pout);
+      gaprntf (0,"H5T_FLOAT of size %d not handled\n",(int)datasize);
       return (1);
     }
   }
@@ -3887,17 +5194,19 @@ gafloat *fval;
       }
     }
     else {
-      snprintf(pout,1255,"H5T_INTEGER of size %d not handled\n",(int)datasize);
-      gaprnt(2,pout);
+      gaprntf (2,"H5T_INTEGER of size %d not handled\n",(int)datasize);
       return (1);
     }
   }
   else {
-    snprintf(pout,1255,"HDF5 Error: Data class %d not handled\n", dataclass);
-    gaprnt(0,pout);
+    gaprntf (0,"HDF5 Error: Data class %d not handled\n", dataclass);
     return(1);
   }
 
+  if (!hasx) {
+    for (i=1;i<nout;i++) gr[i]=gr[0];
+    len=nout;
+  }
   /* Set missing data values to exact value if specified */
   /* Use the gavar undef to set the fuzzy test limits */
   /* If gavar undef equals zero, change it to 1/EPSILON */
@@ -3940,137 +5249,44 @@ return (0);
 
 /* Retrieves a numeric HDF5 Attribute. */
 
-gaint h5attr(gah5id varid, char *vname, char *aname, gadouble *value) {
+gaint h5attr(gah5id varid, const char *vname, char *aname, gadouble *value) {
 #if USEHDF5 == 1
-hid_t vid,aid,atype,aspace,rc;    
-H5T_class_t aclass;
-H5T_sign_t asign;
-size_t asize;
-gaint rank;
-char cval;
-unsigned char ucval;
-short sval;
-unsigned short usval;
-gaint ival;
-gauint uival;
-long lval;
-unsigned long ulval;
-float fval;
-gadouble dval;
+  hid_t vid=(hid_t)varid,aid=-1,atype=-1,aspace=-1;
+  H5T_class_t aclass;
+  size_t asize;
+  gaint rc=1;
+  (void)vname;
 
-  vid=(hid_t)varid;
-
-  /* get the attribute id */
-  if ((aid = H5Aopen_by_name(vid, vname, aname, H5P_DEFAULT, H5P_DEFAULT))<0) {
+  /* Callers pass the open dataset, not its parent file. CF attributes
+     commonly use a scalar dataspace; length-one arrays work as well.
+     Check the element count before reading into one double. */
+  if (H5Aexists(vid,aname)<=0) {
     snprintf(pout,1255,"HDF5 attribute named \"%s\" does not exist\n",aname);
-    gaprnt(2,pout);
-    return(1);
-  } 
-  /* get the attribute rank, make sure it is 1 */
-  if ((aspace = H5Aget_space(aid))<0) { gaprnt(2,"H5Aget_space failed\n"); return (1); }
-  if ((rank   = H5Sget_simple_extent_ndims(aspace))!=1) { gaprnt(2,"rank != 1\n"); return (1); }
-  /* get the attribute type, class, and size */
-  if ((atype  = H5Aget_type(aid))<0) { gaprnt(2,"H5Aget_type failed\n"); return (1); } 
-  if ((aclass = H5Tget_class(atype))<0) { gaprnt(2,"H5Tget_class failed\n"); return (1); } 
-  if ((asize  = H5Tget_size(atype))==0) { gaprnt(2,"H5Tget_size failed\n"); return (1); } 
-  
-  if (aclass == H5T_FLOAT) {
-    if (asize == 4) {
-      if ((rc = H5Aread(aid,H5T_NATIVE_FLOAT,(void*)&fval))<0) {
-	gaprnt(2,"H5Aread failed\n"); return (1);
-      }
-      *value = (gadouble)fval;
-    }
-    else if (asize == 8) {
-      if ((rc = H5Aread(aid,H5T_NATIVE_DOUBLE,(void*)&dval))<0) {
-	gaprnt(2,"H5Aread failed\n"); return (1);
-      }
-      *value = dval;
-    } 
-    else {
-      gaprnt(2,"H5T_FLOAT attribute size is not 4 or 8\n");
-      return (1);
-    }
+    if (!h5quiet) gaprnt(2,pout);
+    return 1;
   }
-  else if (aclass == H5T_INTEGER) {
-    /* signed or unsigned? */
-    if ((asign = H5Tget_sign(atype))<0) { gaprnt(2,"H5Tget_sign failed\n"); return (1); } 
-    /* byte */
-    if (asize == 1) {
-      if (asign==H5T_SGN_NONE) {  
-	if ((rc = H5Aread(aid,H5T_NATIVE_UCHAR,(void*)&ucval))<0) {
-	  gaprnt(2,"H5Aread failed for type UCHAR\n"); return (1);
-	}
-	*value = (gadouble)ucval;
-      }
-      else {
-	if ((rc = H5Aread(aid,H5T_NATIVE_CHAR,(void*)&cval))<0) {
-	  gaprnt(2,"H5Aread failed for type CHAR\n"); return (1);
-	}
-	*value = (gadouble)cval;
-      }
-    }
-    /* short */
-    else if (asize == 2) {
-      if (asign==H5T_SGN_NONE) {  
-	if ((rc = H5Aread(aid,H5T_NATIVE_USHORT,(void*)&usval))<0) {
-	  gaprnt(2,"H5Aread failed for type USHORT\n"); return (1);
-	}
-	*value = (gadouble)usval;
-      }
-      else {
-	if ((rc = H5Aread(aid,H5T_NATIVE_SHORT,(void*)&sval))<0) {
-	  gaprnt(2,"H5Aread failed for type SHORT\n"); return (1);
-	}
-	*value = (gadouble)sval;
-      }
-    }
-    /* int */
-    else if (asize == 4) {
-      if (asign==H5T_SGN_NONE) {  
-	if ((rc = H5Aread(aid,H5T_NATIVE_UINT,(void*)&uival))<0) {
-	  gaprnt(2,"H5Aread failed for type UINT\n"); return (1);
-	}
-	*value = (gadouble)uival;
-      }
-      else {
-	if ((rc = H5Aread(aid,H5T_NATIVE_INT,(void*)&ival))<0) {
-	  gaprnt(2,"H5Aread failed for type INT\n"); return (1);
-	}
-	*value = (gadouble)ival;
-      }
-    }
-    /* long */
-    else if (asize == 8) {
-      if (asign==H5T_SGN_NONE) {  
-	if ((rc = H5Aread(aid,H5T_NATIVE_ULONG,(void*)&ulval))<0) {
-	  gaprnt(2,"H5Aread failed for type ULONG\n"); return (1);
-	}
-	*value = (gadouble)ulval;
-      }
-      else {
-	if ((rc = H5Aread(aid,H5T_NATIVE_LONG,(void*)&lval))<0) {
-	  gaprnt(2,"H5Aread failed for type LONG\n"); return (1);
-	}
-	*value = (gadouble)lval;
-      }
-    }
-    else {
-      gaprnt(2,"H5T_INTEGER attribute size is not 1, 2, 4, or 8\n");
-      return (1);
-    }
-  }
-  else {
-    gaprnt(2,"HDF5 attribute is not a numeric data type \n");
-    return(1);
-  }
-  
-  H5Aclose(aid);
-  H5Tclose(atype);
-  return (0);
-
+  aid=H5Aopen(vid,aname,H5P_DEFAULT);
+  if (aid<0) goto cleanup;
+  aspace=H5Aget_space(aid);
+  if (aspace<0 || H5Sget_simple_extent_npoints(aspace)!=1) goto cleanup;
+  atype=H5Aget_type(aid);
+  if (atype<0) goto cleanup;
+  aclass=H5Tget_class(atype); asize=H5Tget_size(atype);
+  if (aclass==H5T_FLOAT) {
+    if (asize!=4 && asize!=8) goto cleanup;
+  } else if (aclass==H5T_INTEGER) {
+    if (asize!=1 && asize!=2 && asize!=4 && asize!=8) goto cleanup;
+  } else goto cleanup;
+  if (H5Aread(aid,H5T_NATIVE_DOUBLE,value)<0) goto cleanup;
+  rc=0;
+cleanup:
+  if (atype>=0) H5Tclose(atype);
+  if (aspace>=0) H5Sclose(aspace);
+  if (aid>=0) H5Aclose(aid);
+  return rc;
+#else
+  return 0;
 #endif
-  return(0);
 }
 
 
@@ -4092,8 +5308,7 @@ size_t sz;
   /* Get the attribute index number from its name */
   attr_index = SDfindattr(sds_id, attr_name);
   if (attr_index == -1) {
-    snprintf(pout,1255,"Warning: HDF attribute named \"%s\" does not exist\n",attr_name);
-    gaprnt(1,pout);
+    gaprntf (1,"Warning: HDF attribute named \"%s\" does not exist\n",attr_name);
     return(1);
   } 
 
@@ -4104,8 +5319,7 @@ size_t sz;
   } 
   else {
     if (attr_count != 1) {
-      snprintf(pout,1255,"Warning: HDF attribute named \"%s\" has more than one value\n",attr_name);
-      gaprnt(1,pout);
+      gaprntf (1,"Warning: HDF attribute named \"%s\" has more than one value\n",attr_name);
       return(1);
     }
 
@@ -4217,9 +5431,8 @@ size_t sz;
 	break;
 	
       default:
-	snprintf(pout,1255,"Warning: HDF Attribute \"%s\" is not a numeric data type (%d)\n", 
+	gaprntf (1,"Warning: HDF Attribute \"%s\" is not a numeric data type (%d)\n", 
 		attr_name, attr_dtype);
-	gaprnt(1,pout);
 	return(1);
       };
   }
@@ -4231,214 +5444,112 @@ size_t sz;
 }
 
 
-/* Subroutine to print out NetCDF attributes */
-gaint ncpattrs(gaint ncid, char *varnam, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USENETCDF == 1
-gadouble *dattr_val;
-gafloat  *fattr_val;
-long   *iattr_val;
-short  *sattr_val;
-char   *cattr_val;
-char  **strattr_val;
-char   *battr_val;
-char attr_name[MAX_NC_NAME];
-nc_type attr_dtype;
-gaint error=0, aindx=-999, rc, i, j, varid, n_atts;
-size_t sz,asize;
+/* Print a NetCDF attribute that holds numbers, with the name of their type.
+   Every whole number but the largest type fits in a long long.  Returns 0 for
+   a type that is not a number. */
+static gaint ncpnumbers(gaint ncid, gaint varid, const char *abbrv, char *name, nc_type type, size_t n) {
+static const struct { nc_type type; const char *label; } kinds[] = {
+  {NC_BYTE,"Byte"},     {NC_UBYTE,"Byte"},   {NC_SHORT,"Int16"},   {NC_USHORT,"UInt16"},
+  {NC_INT,"Int32"},     {NC_UINT,"UInt32"},  {NC_INT64,"Int64"},   {NC_UINT64,"UInt64"},
+  {NC_FLOAT,"Float32"}, {NC_DOUBLE,"Float64"} };
+union { void *any; long long *i; unsigned long long *u; float *f; double *d; } v;
+gaint k,rc;
+size_t i;
 
-/* Get the variable id and number of attributes */
+  for (k=0; k<(gaint)(sizeof(kinds)/sizeof(kinds[0])); k++) if (kinds[k].type==type) break;
+  if (k==(gaint)(sizeof(kinds)/sizeof(kinds[0]))) return(0);
+  v.any = galloc(n*8,"ncattnum");
+  if (v.any==NULL) {
+    gaprnt(0,"Memory Allocation Error: attribute values\n");
+    return(1);
+  }
+  if      (type==NC_UINT64) rc = nc_get_att_ulonglong(ncid, varid, name, v.u);
+  else if (type==NC_FLOAT)  rc = nc_get_att_float(ncid, varid, name, v.f);
+  else if (type==NC_DOUBLE) rc = nc_get_att_double(ncid, varid, name, v.d);
+  else                      rc = nc_get_att_longlong(ncid, varid, name, v.i);
+  if (rc!=NC_NOERR) {
+    gaprntf (2,"Unable to read attribute %s of %s: %s\n",name,abbrv,nc_strerror(rc));
+  }
+  else {
+    gaprntf (2,"%s %s %s ",abbrv,kinds[k].label,name);
+    for (i=0; i<n; i++) {
+      if      (type==NC_UINT64) snprintf(pout,1255,"%llu",v.u[i]);
+      else if (type==NC_FLOAT)  snprintf(pout,1255,"%g",v.f[i]);
+      else if (type==NC_DOUBLE) snprintf(pout,1255,"%g",v.d[i]);
+      else                      snprintf(pout,1255,"%lld",v.i[i]);
+      gaprnt(2,pout);
+      if (type==NC_BYTE || type==NC_UBYTE) gaprnt(2," ");
+      else if (i<n-1) gaprnt(2,",");
+    }
+    gaprnt(2,"\n");
+  }
+  gree(v.any,"f141");
+  return(1);
+}
+#endif
+
+/* Subroutine to print out NetCDF attributes */
+gaint ncpattrs(gaint ncid, const char *varnam, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+#if USENETCDF == 1
+char  *cattr_val;
+char **strattr_val;
+char attr_name[MAX_NC_NAME+1];
+nc_type attr_dtype;
+gaint aindx, rc, varid, n_atts;
+size_t i,asize;
+
+  /* Get the variable id and number of attributes */
   if (cmpwrd("global",abbrv)) {
     varid = NC_GLOBAL;
     rc = nc_inq_natts(ncid,&n_atts);
-    if (rc != NC_NOERR) error=1;
   }
   else {
     rc = nc_inq_varid(ncid, varnam, &varid);
-    if (rc != NC_NOERR) error=1;
-    if (!error) {
-      rc = nc_inq_varnatts(ncid, varid, &n_atts);
-      if (rc != NC_NOERR) error=1;
-    }
+    if (rc == NC_NOERR) rc = nc_inq_varnatts(ncid, varid, &n_atts);
   }
+  if (rc != NC_NOERR) return(0);  /* zero attributes printed */
 
   /* Print out the header */
-  if (!error) {
-    if (hdrflg) {
-      if (n_atts > 0) {
-	snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-	gaprnt(2,pout);
-      }
-    }
+  if (hdrflg && n_atts > 0) {
+    gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
   }
-  else {
-    return(0);  /* zero attributes printed */
-  }
-  
-  /* Loop through list of attributes, print the name of each one */ 
-  for (aindx=0; aindx<n_atts; aindx++) {
 
-    /* Get current attribute's name */
-    if (nc_inq_attname(ncid, varid, aindx, attr_name) == -1) {
-      snprintf(pout,1255,"nc_inq_attname failed for variable %s, attribute number %d\n", abbrv, aindx);
-      gaprnt(2,pout);
+  /* Loop through list of attributes, print the name, type, and value of each one */
+  for (aindx=0; aindx<n_atts; aindx++) {
+    rc = nc_inq_attname(ncid, varid, aindx, attr_name);
+    if (rc == NC_NOERR) rc = nc_inq_att(ncid, varid, attr_name, &attr_dtype, &asize);
+    if (rc != NC_NOERR) {
+      gaprntf (2,"Unable to retrieve attribute number %d for variable %s: %s\n",aindx,abbrv,nc_strerror(rc));
+      continue;
     }
-    else {
-      /* Get current attribute's data type and length */
-      if (nc_inq_att(ncid, varid, attr_name, &attr_dtype, &asize) == -1) {
-	snprintf(pout,1255,"nc_inq_att failed for variable %s, attribute number %d\n", abbrv, aindx);
-	gaprnt(2,pout);
+    if (asize==0) continue;
+
+    if (attr_dtype==NC_CHAR) {
+      cattr_val = (char *)galloc(asize+1,"cattrval1");
+      if (cattr_val!=NULL && nc_get_att_text(ncid, varid, attr_name, cattr_val) == NC_NOERR) {
+        cattr_val[asize] = '\0';
+        gaprntf (2,"%s String %s ",abbrv,attr_name);
+        prntwrap(abbrv, attr_name, cattr_val);
       }
-      else {
-        if (asize>0) {
-	  /* Retrieve and print out the attribute */
-	  switch (attr_dtype) 
-	    {
-	    case (NC_BYTE):
-	      sz = (asize+1) * sizeof (NC_BYTE);
-	      battr_val = (char *) galloc(sz,"battrval1");
-	      if (nc_get_att_schar(ncid, varid, attr_name, (signed char*)battr_val) == -1) {
-		gaprnt(2,"nc_get_att_schar failed for type NC_BYTE\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Byte "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%d ", (gaint)(battr_val[i])); 
-		  gaprnt(2,pout);
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(battr_val,"f139");
-	      break;
-	    case (NC_CHAR):
-	      sz = (asize+1) * sizeof (NC_CHAR);
-	      cattr_val = (char *) galloc(sz,"cattrval1");
-	      if (nc_get_att_text(ncid, varid, attr_name, cattr_val) == -1) {
-		gaprnt(2,"nc_get_att_text failed for type NC_CHAR\n"); 
-	      }
-	      else {
-		cattr_val[asize]='\0';
-		gaprnt(2,abbrv); 
-		gaprnt(2," String ");
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		prntwrap(abbrv, attr_name, cattr_val);
-	      }
-	      gree(cattr_val,"f140");
-	      break;
-	    case (NC_STRING):
-	      /* NC_STRING attribute is an array (size asize) of pointers to variable length strings. */
-	      strattr_val = (char **) galloc(asize*sizeof(char*),"strattrval1");
-	      if (nc_get_att_string(ncid, varid, attr_name, strattr_val) == -1) {
-		gaprnt(2,"nc_get_att_string failed for type NC_STRING\n"); 
-	      }
-	      else {
-	      /*  We only look at the first one, strattr_val[0], and don't check if asize>1.
-		  We get the length of the first string, copy it into cval, then free the array */
-                sz = 1 + strlen(strattr_val[0]);
-                cattr_val = (char *) galloc(sz*sizeof(char),"cattrval1");
-                for (j=0; j<sz; j++) cattr_val[j] = strattr_val[0][j];
-                cattr_val[sz]='\0';
-                nc_free_string(asize, strattr_val);
-                gree(strattr_val);
-                gaprnt(2,abbrv); 
-                gaprnt(2," String ");
-                gaprnt(2,attr_name); 
-                gaprnt(2," ");
-                prntwrap(abbrv, attr_name, cattr_val);
-	      }
-	      gree(cattr_val,"f140");
-	      break;
-	    case (NC_SHORT):
-	      sz = asize * sizeof (NC_SHORT);
-	      sattr_val = (short *) galloc(sz,"sattrval1");
-	      if (nc_get_att_short(ncid, varid, attr_name, sattr_val) == -1) {
-		gaprnt(2,"nc_get_att_short failed for type NC_SHORT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Int16 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%d", (gaint)(sattr_val[i])); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(sattr_val,"f141");
-	      break;
-	    case (NC_LONG):
-	      sz = asize * sizeof (NC_LONG);
-	      iattr_val = (long *) galloc(sz,"iattrval1");
-	      if (nc_get_att_long(ncid, varid, attr_name, iattr_val) == -1) {
-		gaprnt(2,"nc_get_att_long failed for type NC_LONG\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Int32 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%ld", iattr_val[i]); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(iattr_val,"f142");
-	      break;
-	    case (NC_FLOAT):
-	      sz = asize * sizeof (gafloat);
-	      fattr_val = (gafloat *) galloc(sz,"fattrval1");
-	      if (nc_get_att_float(ncid, varid, attr_name, fattr_val) == -1) {
-		gaprnt(2,"nc_get_att_float failed for type NC_FLOAT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Float32 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%g", fattr_val[i]);
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(fattr_val,"f143");
-	      break;
-	    case (NC_DOUBLE): 
-	      sz = asize * sizeof (gadouble);
-	      dattr_val = (gadouble *) galloc(sz,"dattrval1");
-	      if (nc_get_att_double(ncid, varid, attr_name, dattr_val) == -1) {
-		gaprnt(2,"nc_get_att_double failed for type NC_FLOAT\n"); 
-	      }
-	      else {
-		gaprnt(2,abbrv); 
-		gaprnt(2," Float64 "); 
-		gaprnt(2,attr_name); 
-		gaprnt(2," ");
-		for (i=0; i<asize; i++) {
-		  snprintf(pout,1255,"%g", dattr_val[i]); 
-		  gaprnt(2,pout);
-		  if (i<asize-1) gaprnt(2,",");
-		}
-		gaprnt(2,"\n");
-	      }
-	      gree(dattr_val,"f144");
-	      break;
-	    default:
-	      snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
-	      gaprnt(2,pout);
-	    };
-	} /* end of if statement for asize >0 */
-      } /* end of if-else statement for ncattinq */
-    } /* end of if-else statement for ncattname */
-  } /* end of for loop on aindx */
+      if (cattr_val!=NULL) gree(cattr_val,"f140");
+    }
+    else if (attr_dtype==NC_STRING) {
+      /* an array of strings; one line for each */
+      strattr_val = (char **)galloc(asize*sizeof(char *),"strattrval1");
+      if (strattr_val!=NULL && nc_get_att_string(ncid, varid, attr_name, strattr_val) == NC_NOERR) {
+        for (i=0; i<asize; i++) {
+          gaprntf (2,"%s String %s ",abbrv,attr_name);
+          prntwrap(abbrv, attr_name, strattr_val[i]!=NULL ? strattr_val[i] : "");
+        }
+        nc_free_string(asize, strattr_val);
+      }
+      if (strattr_val!=NULL) gree(strattr_val,"f140a");
+    }
+    else if (!ncpnumbers(ncid, varid, abbrv, attr_name, attr_dtype, asize)) {
+      gaprntf (2,"Failed to retrieve attribute %d of type %d \n", aindx, attr_dtype);
+    }
+  }
   return(n_atts);
 #endif
   gaprnt(0,"Reading NetCDF attributes is not supported in this build\n");
@@ -4447,7 +5558,7 @@ size_t sz,asize;
 
 
 /* Subroutine to print out HDF attributes */
-gaint hdfpattrs(gaint sdid, char *varname, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+gaint hdfpattrs(gaint sdid, const char *varname, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USEHDF == 1
 gaint     attr_index, rc, i;
 char    attr_name[H4_MAX_NC_NAME];
@@ -4486,8 +5597,7 @@ size_t sz;
   if (!error) {
     if (hdrflg) {
       if (n_atts > 0) {
-	snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-	gaprnt(2,pout);
+	gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
       }
     }
   }
@@ -4500,8 +5610,7 @@ size_t sz;
 	 
     /* Get info about the current attribute and then print out Name, Type, and Value */
     if (SDattrinfo(sds_id, attr_index, attr_name, &attr_dtype, &attr_count) == -1) {
-      snprintf(pout,1255,"SDattrinfo failed for variable %s, attribute number %d\n", abbrv, attr_index);
-      gaprnt(2,pout);
+      gaprntf (2,"SDattrinfo failed for variable %s, attribute number %d\n", abbrv, attr_index);
     }
     else {
       switch (attr_dtype) 
@@ -4514,8 +5623,7 @@ size_t sz;
 	  }
 	  else {
 	    cattr_val[attr_count]='\0';
-	    snprintf(pout,1255,"%s String %s ",abbrv,attr_name); 
-	    gaprnt(2,pout);
+	    gaprntf (2,"%s String %s ",abbrv,attr_name);
 	    prntwrap(abbrv, attr_name, cattr_val);
 	  }
 	  gree(cattr_val,"f145");
@@ -4548,8 +5656,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", (gaint)(icattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", (gaint)(icattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4567,8 +5674,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", (gauint)(uicattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", (gauint)(uicattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4586,8 +5692,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", (gaint)(sattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", (gaint)(sattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4605,8 +5710,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", (gauint)(usattr_val[i])); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", (gauint)(usattr_val[i]));
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4624,8 +5728,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%d ", iattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%d ", iattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4643,8 +5746,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%u ", uiattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%u ", uiattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4662,8 +5764,7 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%g ", fattr_val[i]);
-	      gaprnt(2,pout);
+	      gaprntf (2,"%g ", fattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
@@ -4681,16 +5782,14 @@ size_t sz;
 	    gaprnt(2,attr_name); 
 	    gaprnt(2," ");
 	    for (i=0; i<attr_count; i++) {
-	      snprintf(pout,1255,"%g ", dattr_val[i]); 
-	      gaprnt(2,pout);
+	      gaprntf (2,"%g ", dattr_val[i]);
 	    }
 	    gaprnt(2,"\n");
 	  }
 	  gree(dattr_val,"f154");
 	  break;
 	default:
-	  snprintf(pout,1255,"Failed to retrieve attribute %d of type %d \n", attr_index, attr_dtype);
-	  gaprnt(2,pout);
+	  gaprntf (2,"Failed to retrieve attribute %d of type %d \n", attr_index, attr_dtype);
 	};
     }  /* end of if-else statment following call to SDattrinfo */
   } 
@@ -4701,7 +5800,7 @@ size_t sz;
 }
 
 /* Subroutine to print out HDF5 (variable) attributes */
-gaint h5pattrs(gah5id fid, char *vname, char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
+gaint h5pattrs(gah5id fid, const char *vname, const char *abbrv, gaint hdrflg, gaint fnum, char* ftit) {
 #if USEHDF5 == 1
 H5O_info_t oinfo;
 H5T_class_t aclass=-1;
@@ -4725,7 +5824,7 @@ gadouble *dval=NULL;
 
   /* Get the variable id and number of attributes */
   h5id = (hid_t)fid;
-  rc = h5openvar(fid, vname, &vid, &dsid);
+  rc = h5opencache(fid, vname, &dsid, &vid, 0);
   if (rc) err=1;
   if (!err) {
 #if H5_VERSION_GE(1,12,0)
@@ -4740,8 +5839,7 @@ gadouble *dval=NULL;
   n_atts = (gaint)oinfo.num_attrs;
   if (hdrflg) {
     if (n_atts > 0) {
-      snprintf(pout,1255,"Native Attributes for File %i : %s \n",fnum,ftit);
-      gaprnt(2,pout);
+      gaprntf (2,"Native Attributes for File %i : %s \n",fnum,ftit);
     }
   }
 
@@ -4750,8 +5848,9 @@ gadouble *dval=NULL;
 	 
     /* get the attribute id */
     err=0;
+    aspace=atype=-1; aname=NULL;
     ai = (hsize_t)aindex;
-    aid = H5Aopen_by_idx(vid,".",H5_INDEX_CRT_ORDER,H5_ITER_INC,ai,H5P_DEFAULT,H5P_DEFAULT); if (aid<0) err=1;
+    aid = H5Aopen_by_idx(vid,".",H5_INDEX_NAME,H5_ITER_INC,ai,H5P_DEFAULT,H5P_DEFAULT); if (aid<0) err=1;
     /* get the attribute name */
     if (!err) len    = H5Aget_name(aid,0,NULL); if (len<=0) err=1;
     sz = (len+1)*sizeof(char);
@@ -4759,14 +5858,17 @@ gadouble *dval=NULL;
     if (!err) rc     = H5Aget_name(aid,len+1,aname); if (rc<0) err=1;
     /* get the attribute rank */
     if (!err) aspace = H5Aget_space(aid); if (aspace<0) err=1;
-    if (!err) rank   = H5Sget_simple_extent_ndims(aspace); if (rank<0) err=1;
+    if (!err) rank   = (gaint)H5Sget_simple_extent_npoints(aspace); if (rank<0) err=1;   /* how many values */
     /* get the attribute type, class, and size */
     if (!err) atype  = H5Aget_type(aid); if (atype<0) err=1;
     if (!err) aclass = H5Tget_class(atype); if (aclass<0) err=1;
     if (!err) asize  = H5Tget_size(atype); if (asize==0) err=1;
     if (err) {
-      snprintf(pout,1255,"Unable to retrieve required info for attribute number %d for variable %s \n",aindex,abbrv);
-      gaprnt(2,pout);
+      gaprntf (2,"Unable to retrieve required info for attribute number %d for variable %s \n",aindex,abbrv);
+      if (aname) gree(aname,"f153m");
+      if (atype>=0) H5Tclose(atype);
+      if (aspace>=0) H5Sclose(aspace);
+      if (aid>=0) H5Aclose(aid);
       continue; /* move on to the next attribute */
     }
     else {
@@ -4777,9 +5879,9 @@ gadouble *dval=NULL;
 	  sz = rank*sizeof(gafloat);
 	  if ((fval = (gafloat*)galloc(sz,"fval"))!=NULL) {
 	    if ((rc = H5Aread(aid,H5T_NATIVE_FLOAT,fval))>=0) {
-	      snprintf(pout,1255,"%s Float32 %s ",abbrv,aname); gaprnt(2,pout);
+	      gaprntf (2,"%s Float32 %s ",abbrv,aname);
 	      for (i=0; i<rank; i++) {
-		snprintf(pout,1255,"%g ", fval[i]); gaprnt(2,pout);
+		gaprntf (2,"%g ", fval[i]);
 	      }
 	      gaprnt(2,"\n");
 	    }
@@ -4791,9 +5893,9 @@ gadouble *dval=NULL;
 	  sz = rank*sizeof(gadouble);
 	  if ((dval = (gadouble*)galloc(sz,"dval"))!=NULL) {
 	    if ((rc = H5Aread(aid,H5T_NATIVE_DOUBLE,dval))>=0) {
-	      snprintf(pout,1255,"%s Float64 %s ",abbrv,aname); gaprnt(2,pout);
+	      gaprntf (2,"%s Float64 %s ",abbrv,aname);
 	      for (i=0; i<rank; i++) {
-		snprintf(pout,1255,"%g ", dval[i]); gaprnt(2,pout);
+		gaprntf (2,"%g ", dval[i]);
 	      }
 	      gaprnt(2,"\n");
 	    }
@@ -4810,10 +5912,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned char);
 	      if ((ucval = (unsigned char*)galloc(sz,"ucval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_UCHAR,(void*)ucval))>=0) {
-		  snprintf(pout,1255,"%s Byte %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Byte %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", (gaint)ucval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", (gaint)ucval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4824,10 +5925,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(char);
 	      if ((cval = (char*)galloc(sz,"cval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_CHAR,(void*)cval))>=0) {
-		  snprintf(pout,1255,"%s Byte %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Byte %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", (gaint)cval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", (gaint)cval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4841,10 +5941,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned short);
 	      if ((usval = (unsigned short*)galloc(sz,"usval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_USHORT,(void*)usval))>=0) {
-		  snprintf(pout,1255,"%s UInt16 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt16 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", (gaint)usval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", (gaint)usval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4855,10 +5954,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(short);
 	      if ((sval = (short*)galloc(sz,"sval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_SHORT,(void*)sval))>=0) {
-		  snprintf(pout,1255,"%s Int16 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int16 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", (gaint)sval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", (gaint)sval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4872,10 +5970,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(gauint);
 	      if ((uival = (gauint*)galloc(sz,"uival"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_UINT,(void*)uival))>=0) {
-		  snprintf(pout,1255,"%s UInt32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt32 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%u ", uival[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%u ", uival[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4886,10 +5983,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(gaint);
 	      if ((ival = (gaint*)galloc(sz,"ival"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_INT,(void*)ival))>=0) {
-		  snprintf(pout,1255,"%s Int32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int32 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%d ", ival[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%d ", ival[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4903,10 +5999,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(unsigned long);
 	      if ((ulval = (unsigned long*)galloc(sz,"ulval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_ULONG,(void*)ulval))>=0) {
-		  snprintf(pout,1255,"%s UInt32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s UInt64 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%lu ", ulval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%lu ", ulval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4917,10 +6012,9 @@ gadouble *dval=NULL;
 	      sz = rank*sizeof(long);
 	      if ((lval = (long*)galloc(sz,"lval"))!=NULL) {
 		if ((rc = H5Aread(aid,H5T_NATIVE_LONG,(void*)lval))>=0) {
-		  snprintf(pout,1255,"%s Int32 %s ",abbrv,aname); gaprnt(2,pout);
+		  gaprntf (2,"%s Int64 %s ",abbrv,aname);
 		  for (i=0; i<rank; i++) {
-		    snprintf(pout,1255,"%ld ", lval[i]); 
-		    gaprnt(2,pout);
+		    gaprntf (2,"%ld ", lval[i]);
 		  }
 		  gaprnt(2,"\n");
 		}
@@ -4929,18 +6023,27 @@ gadouble *dval=NULL;
 	    }
 	  }
 	  else {
-	    snprintf(pout,1255,"HDF5 class H5T_INTEGER of size %d not handled\n",(gaint)asize);
-	    gaprnt(2,pout);
+	    gaprntf (2,"HDF5 class H5T_INTEGER of size %d not handled\n",(gaint)asize);
 	  }
 	}
       }
       else if (aclass == H5T_STRING) {
-	if ((stosize = H5Aget_storage_size(aid))==0) {
-	  if ((string = (char*)malloc((stosize+1)*sizeof(char)))!=NULL) {
+	if (H5Tis_variable_str(atype)>0) {
+	  char **strs = (char **)calloc(rank>0 ? rank : 1,sizeof(char *));
+	  if (strs) {
+	    if ((rc = H5Aread(aid,atype,(void*)strs))>=0) {
+	      gaprntf (2,"%s String %s ",abbrv,aname);
+	      prntwrap(abbrv,aname,rank>0 && strs[0] ? strs[0] : "");
+	      H5Dvlen_reclaim(atype,aspace,H5P_DEFAULT,strs);
+	    }
+	    free(strs);
+	  }
+	}
+	else {
+	  stosize = asize*(rank>0 ? rank : 1);
+	  if ((string = (char*)calloc(stosize+1,sizeof(char)))!=NULL) {
 	    if ((rc = H5Aread(aid,atype,(void*)string))>=0) {
-	      string[stosize]='\0';
-	      snprintf(pout,1255,"%s String %s ",abbrv,aname);
-	      gaprnt(2,pout);
+	      gaprntf (2,"%s String %s ",abbrv,aname);
 	      prntwrap(abbrv,aname,string);
 	    }
 	    free(string);
@@ -4949,8 +6052,9 @@ gadouble *dval=NULL;
       }
     }
     gree(aname,"f153l");
-    H5Aclose(aid);
     H5Tclose(atype);
+    H5Sclose(aspace);
+    H5Aclose(aid);
   }
   
   h5closevar(dsid,vid);
@@ -4960,24 +6064,23 @@ gadouble *dval=NULL;
 }
 
 /* routine to print out a string attribute that may have carriage returns in it */
-void prntwrap(char *vname, char *aname, char *str ) {
-  char *pos, *line;
-  pos = line = str;        
-  while (*pos != '\0') { 
-    if (*pos == '\n') {
-      *pos = '\0';         /* swap null for carriage return */
+void prntwrap(const char *vname, const char *aname, const char *str ) {
+  const char *end;
+  char *line;
+
+  while ((end=strchr(str,'\n'))!=NULL) {
+    line = (char *)galloc(end-str+1,"attline");
+    if (line!=NULL) {
+      memcpy (line,str,end-str);
+      line[end-str] = '\0';
       gaprnt(2,line);
-      /* add varname, attr_type, and attr_name after carriage return */
-      snprintf(pout,1255," \n%s String %s ",vname,aname); 
-      gaprnt(2,pout);
-      *pos = '\n';         /* put the carriage return back in */
-      line = pos+1;
+      gree (line,"attline");
     }
-    pos++;
+    /* add varname, attr_type, and attr_name after carriage return */
+    gaprntf (2," \n%s String %s ",vname,aname);
+    str = end+1;
   }
-  if (line < pos) {    /* Print string that has no carriage returns in it */
-    gaprnt(2,line); 
-  }
+  gaprnt(2,str);
   gaprnt(2,"\n");
 }
 
@@ -5108,6 +6211,66 @@ char *fn=NULL;
   return (t);
 }
 
+#if USENETCDF == 1
+/* The library returns zeros for what a NetCDF-3 file should hold beyond its
+   end, as after a download or a copy that stopped. The sum of the variables,
+   without the header, tells a file that is certainly too short. */
+static void ganccheck (gaint ncid, const char *filename, gaint note) {
+  struct stat status;
+  gaint nvars,i,d,ndims,unlimited,format,ids[NC_MAX_VAR_DIMS],records=0;
+  size_t length,width;
+  gadouble fixed=0.0,record=0.0,packed=0.0,bytes,needed;
+  nc_type type;
+
+  if (stat(filename,&status) || nc_inq_format(ncid,&format)!=NC_NOERR ||
+      format==NC_FORMAT_NETCDF4 || format==NC_FORMAT_NETCDF4_CLASSIC ||
+      nc_inq_nvars(ncid,&nvars)!=NC_NOERR || nc_inq_unlimdim(ncid,&unlimited)!=NC_NOERR) return;
+  for (i=0; i<nvars; i++) {
+    if (nc_inq_varndims(ncid,i,&ndims)!=NC_NOERR || nc_inq_vardimid(ncid,i,ids)!=NC_NOERR ||
+	nc_inq_vartype(ncid,i,&type)!=NC_NOERR || nc_inq_type(ncid,type,NULL,&width)!=NC_NOERR) return;
+    bytes = (gadouble)width;
+    for (d=0; d<ndims; d++) {
+      if (ids[d]==unlimited) continue;
+      if (nc_inq_dimlen(ncid,ids[d],&length)!=NC_NOERR) return;
+      bytes *= (gadouble)length;
+    }
+    if (ndims>0 && ids[0]==unlimited) {       /* one after the other in each record */
+      records++;
+      packed = bytes;
+      record += 4.0*ceil(bytes/4.0);
+    }
+    else fixed += 4.0*ceil(bytes/4.0);
+  }
+  if (records==1) record = packed;            /* a single one is not padded */
+  if (fixed>0.0) fixed -= 3.0;                /* nor is the last one always */
+  if (records>0) {
+    if (nc_inq_dimlen(ncid,unlimited,&length)!=NC_NOERR) return;
+    record = length<1 ? 0.0 : record*(gadouble)length-3.0;
+  }
+  needed = fixed+record;
+  if ((gadouble)status.st_size>=needed) return;
+  snprintf(pout,1255,"Warning: %.900s is cut short: %.0f bytes instead of %.0f. What is missing reads as zero.\n",
+	   filename,(gadouble)status.st_size,needed);
+  if (note) gaopnote(pout);
+  else gaprnt(1,pout);
+}
+#endif
+
+/* The id of a group in a NetCDF-4 file, in place of that of the file.  Without a name
+   it stays as it is.  Returns 1 if there is no such group. */
+
+gaint ncgroup (const char *group, gaint *ncid) {
+#if (USENETCDF==1 && HAVENETCDF4==1)
+gaint id;
+  if (group==NULL) return (0);
+  if (nc_inq_grp_full_ncid(*ncid,group,&id)!=NC_NOERR) return (1);
+  *ncid = id;
+  return (0);
+#else
+  return (group!=NULL);
+#endif
+}
+
 /* Open a netcdf file */
 gaint gaopnc (struct gafile *pfil, gaint tflag, gaint eflag) {
 #if  USENETCDF == 1
@@ -5123,15 +6286,21 @@ char *filename;
   rc = nc_open(filename, NC_NOWRITE, &i);
   if (rc != NC_NOERR) {
     if (eflag) {
-      snprintf(pout,1255,"Error: nc_open failed to open file %s\n",filename);
-      gaprnt(0,pout);
-      snprintf(pout,1255,"%s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"Error: nc_open failed to open file %s\n",filename);
+      gaprntf (0,"%s\n",nc_strerror(rc));
     }
     return (1);
   }
   /* set the ncid in the gafile structure */
-  pfil->ncid = i;     
+  pfil->ncid = pfil->ncroot = i;
+  if (ncgroup(pfil->group,&(pfil->ncid))) {
+    if (eflag) gaprntf (0,"Error: there is no group %.200s in file %.900s\n",pfil->group,filename);
+    nc_close (i);
+    pfil->ncid = pfil->ncroot = -999;
+    return (1);
+  }
+  pfil->opens++;
+  if (!ga_time_is_worker()) ganccheck(i,filename,!tflag);
 #endif
   return (0);
 }
@@ -5153,8 +6322,7 @@ gaint gaophdf (struct gafile *pfil, gaint tflag, gaint eflag) {
   /* open the file, set the file id in the gafile structure */
   if ((sd_id = SDstart(filename, DFACC_READ))==FAIL) {
     if (eflag) {
-      snprintf(pout,1255,"gaophdf error: SDstart failed to open hdf-sds file %s\n",filename);
-      gaprnt(0,pout);
+      gaprntf (0,"gaophdf error: SDstart failed to open hdf-sds file %s\n",filename);
     }
     return (1);
   }
@@ -5179,25 +6347,25 @@ gaint gaoph5 (struct gafile *pfil, gaint tflag, gaint eflag) {
   else {
     filename = pfil->name;
   }
-  /* open the hdf5 file */
-  if ((fapl = H5Pcreate(H5P_FILE_ACCESS))>=0) {
+  /* open the hdf5 file.  The library has many lines to say of one that is not
+     there, which is nothing special with a template. */
+  if (access(filename,F_OK)==0 && (fapl = H5Pcreate(H5P_FILE_ACCESS))>=0) {
     if ((H5Pset_fclose_degree(fapl,H5F_CLOSE_STRONG))>=0) {
       if ((h5id = H5Fopen(filename, H5F_ACC_RDONLY, fapl))>=0) {
 	op=1;
       }
     }
+    H5Pclose(fapl);
   }
-
-  H5Pclose(fapl);
   /* if file opened, set the file id in the gafile structure */
   if (op) {
     pfil->h5id = h5id;     
+    pfil->opens++;
     return (0);
   }
   else {
     if (eflag) {
-      snprintf(pout,1255,"Error: Unable to open HDF5 file %s \n",filename);
-      gaprnt(0,pout);
+      gaprntf (0,"Error: Unable to open HDF5 file %s \n",filename);
     }
     return (1);
   }
@@ -5213,14 +6381,13 @@ gaint gaclosenc (struct gafile *pfi) {
   oldncopts = ncopts ;
   ncopts = 0;
   if (pfi->ncid != -999) {
-    rc = nc_close(pfi->ncid);
+    rc = nc_close(pfi->ncroot);
     if (rc != NC_NOERR) {
       gaprnt(0,"Error: nc_close failed\n");
-      snprintf(pout,1255,"%s\n",nc_strerror(rc));
-      gaprnt(0,pout);
+      gaprntf (0,"%s\n",nc_strerror(rc));
       return (1);
     }
-    pfi->ncid = -999;
+    pfi->ncid = pfi->ncroot = -999;
   }
   ncopts = oldncopts ;
 #endif

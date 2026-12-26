@@ -13,8 +13,13 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 
 repo_root="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=versions.env
+source "$repo_root/release/versions.env"
 build_root="$1"
 output_root="$2"
+work_root="${OPENGRADS_RELEASE_WORK_ROOT:-$(dirname -- "$build_root")}"
+deps_root="${OPENGRADS_DEPS_ROOT:-$work_root/deps}"
+adios2_root="${OPENGRADS_ADIOS2_ROOT:-$work_root/adios2}"
 grads_version="$(<"$repo_root/cola/src/VERSION")"
 dist_version="$(<"$repo_root/release/VERSION")"
 machine="$(uname -m)"
@@ -22,6 +27,20 @@ archive_base="opengrads-hpc-$dist_version-macos-$machine"
 bundle_root="$output_root/$archive_base"
 lib_root="$bundle_root/lib"
 plugin_root="$bundle_root/plugins"
+package_python="$(command -v python3)"
+package_log_root="$output_root/packaging-logs"
+mkdir -p "$package_log_root"
+
+# Keep progress on stderr: most smoke tests capture stdout for assertions.
+# Logs live outside the archive and survive the temporary smoke directory.
+checked()
+{
+  local label="$1" limit="$2"
+  shift 2
+  "$package_python" "$repo_root/release/run-checked.py" \
+    --label "$label" --timeout "$limit" --log-dir "$package_log_root" "$@"
+}
+printf '[package] Collecting macOS bundle and dependencies.\n' >&2
 
 rm -rf -- "$bundle_root"
 mkdir -p "$bundle_root/bin" "$lib_root" "$plugin_root" "$bundle_root/etc" \
@@ -31,12 +50,14 @@ mkdir -p "$bundle_root/bin" "$lib_root" "$plugin_root" "$bundle_root/etc" \
 install -m 0755 "$build_root/src/grads" "$bundle_root/bin/grads"
 # The terminal display starts this in the tmux pane it draws into.
 install -m 0755 "$repo_root/libexec/grads-termview" "$bundle_root/libexec/grads-termview"
+install -m 0755 "$repo_root/libexec/opengrads-update" "$bundle_root/libexec/opengrads-update"
+install -m 0755 "$repo_root/libexec/opengrads-version" "$bundle_root/libexec/opengrads-version"
 
 # The X displays (Cairo, the default, and X11) open a window through
 # XQuartz. They are plug-ins, loaded only when asked for, so the archive does
 # not depend on XQuartz: without it, it runs headless, and Cairo still
 # provides the full hardcopy path (printim, print). The terminal display
-# (Term) needs no X server: it shows the picture in iTerm2 or WezTerm.
+# (Term) needs no X server: it shows the picture in the terminal.
 plugin_sources=()
 plugin_stems=()
 
@@ -109,10 +130,28 @@ copy_formula_notice()
     -type f 2>/dev/null)
 }
 
-for formula in adios2 cairo libgeotiff hdf5 libomp netcdf gcc \
+copy_notice()
+{
+  local source_file="$1"
+  local target_file="$2"
+  if [[ -r "$source_file" ]]; then
+    install -m 0644 "$source_file" "$target_file"
+  fi
+}
+
+for formula in cairo libgeotiff hdf5 libomp netcdf gcc \
                libx11 libxcb libxau libxdmcp libxext libxrender; do
   copy_formula_notice "$formula"
 done
+copy_notice "$work_root/sources/ADIOS2-$ADIOS2_VERSION/LICENSE" \
+  "$bundle_root/licenses/ADIOS2-LICENSE"
+copy_notice "$work_root/sources/ADIOS2-$ADIOS2_VERSION/Copyright.txt" \
+  "$bundle_root/licenses/ADIOS2-Copyright.txt"
+if [[ ! -r "$deps_root/share/licenses/blosc2/LICENSE.txt" ]]; then
+  printf 'Blosc2/codec notices are missing from %s.\n' "$deps_root" >&2
+  exit 1
+fi
+cp -a "$deps_root/share/licenses/blosc2" "$bundle_root/licenses/"
 install -m 0755 "$repo_root/release/opengrads-macos" "$bundle_root/opengrads"
 
 executable_dir="$bundle_root/bin"
@@ -201,6 +240,11 @@ while (( index < ${#queue[@]} )); do
   done < <(otool -L "$binary" | awk 'NR > 1 { print $1 }')
 done
 
+if ! find "$lib_root" -maxdepth 1 -name 'libblosc2*.dylib' -print -quit | grep -q .; then
+  printf 'The macOS archive does not bundle the shared Blosc2 runtime.\n' >&2
+  exit 1
+fi
+
 # Repoint every recorded path at the bundle itself, then re-sign: editing a
 # Mach-O header invalidates the ad-hoc signature that arm64 macOS requires.
 relocate()
@@ -208,6 +252,8 @@ relocate()
   local binary="$1"
   local rpath="$2"
   local install_name reference soname
+
+  printf '[package] Relocating %s\n' "$binary" >&2
 
   install_name="$(otool -D "$binary" | awk 'NR > 1 { print; exit }')"
   if [[ -n "$install_name" ]]; then
@@ -227,7 +273,7 @@ relocate()
   done < <(otool -L "$binary" | awk 'NR > 1 { print $1 }')
 
   install_name_tool -add_rpath "$rpath" "$binary" 2>/dev/null || true
-  codesign --force --sign - "$binary" >/dev/null 2>&1
+  checked "sign-$(basename -- "$binary")" 60 -- codesign --force --sign - "$binary"
 }
 
 relocate "$bundle_root/bin/grads" "@executable_path/../lib"
@@ -243,13 +289,15 @@ done
 smoke_root="$(mktemp -d /tmp/opengrads-macos-smoke.XXXXXX)"
 trap 'rm -rf -- "$smoke_root"' EXIT
 
-smoke_output="$(env -i HOME="$smoke_root" PATH=/usr/bin:/bin \
+smoke_output="$(checked headless-cairo 90 -- env -i HOME="$smoke_root" PATH=/usr/bin:/bin \
   OPENGRADS_COLOR=0 "$bundle_root/opengrads" -bl -d gxdummy -h Cairo <<GRADS
 q config
 q threads
 set vpage 0 11 0 8.5
 draw recf 1 1 6 5
 printim $smoke_root/smoke.png x800 y600
+q commands
+color 0 10 -kind bluered
 quit
 GRADS
 )"
@@ -257,6 +305,24 @@ grep -Fq 'adios2-bp5' <<< "$smoke_output"
 grep -Fq 'openmp' <<< "$smoke_output"
 grep -Fq 'netcdf' <<< "$smoke_output"
 grep -Fq 'Calculation threads = 4' <<< "$smoke_output"
+# gscript's color.gs, found along the launcher's GASCRP
+grep -Fq 'clevs= 0 1 2 3 4 5 6 7 8 9 10' <<< "$smoke_output"
+# q commands starts the bundled GrADS once more to compare the pictures
+grep -Fq 'These draw the same picture, and it takes all of them.' <<< "$smoke_output"
+# A script of the user's own by the same name comes before the bundled one.
+mkdir -p "$smoke_root/mine"
+printf "function main(args)\nsay 'user color 'args\n" > "$smoke_root/mine/color.gs"
+user_output="$(checked user-script 60 -- env -i HOME="$smoke_root" PATH=/usr/bin:/bin GASCRP="$smoke_root/mine" \
+  OPENGRADS_COLOR=0 "$bundle_root/opengrads" -bl -d gxdummy -h gxdummy <<'GRADS'
+color 0 10
+quit
+GRADS
+)"
+if ! grep -Fqx 'user color 0 10' <<< "$user_output"; then
+  printf "The user's own color.gs did not come before the bundled one.\n" >&2
+  printf '%s\n' "$user_output" >&2
+  exit 1
+fi
 if [[ ! -s "$smoke_root/smoke.png" ]]; then
   printf 'Cairo hardcopy output was not produced by the macOS bundle.\n' >&2
   printf '%s\n' "$smoke_output" >&2
@@ -266,8 +332,8 @@ fi
 # The X displays load with the bundled X libraries alone: with no X server
 # they get as far as connecting to it.
 for display in Cairo X11; do
-  smoke_output="$(env -i HOME="$smoke_root" PATH=/usr/bin:/bin \
-    OPENGRADS_COLOR=0 "$bundle_root/opengrads" -l -d "$display" 2>&1 <<< quit || true)"
+  smoke_output="$(checked "no-x-$display" 60 --allow-failure -- env -i HOME="$smoke_root" PATH=/usr/bin:/bin \
+    OPENGRADS_COLOR=0 "$bundle_root/opengrads" -l -d "$display" <<< quit)"
   if ! grep -Fq 'Unable to connect to X server' <<< "$smoke_output"; then
     printf 'The %s display plug-in did not load from the macOS bundle.\n' "$display" >&2
     printf '%s\n' "$smoke_output" >&2
@@ -276,19 +342,21 @@ for display in Cairo X11; do
 done
 
 # The terminal display draws without an X server: it writes the picture to a
-# directory, or prints it as an iTerm2 image sequence. With OPENGRADS_TERM=1,
-# as inside iTerm2 or WezTerm with no X server, the launcher picks it.
+# directory, or prints it as an iTerm2 image sequence (to a pipe, as here).
+# With OPENGRADS_TERM=1, as in a terminal that shows pictures with no X
+# server, the launcher picks it.
 for how in file inline picked; do
   case "$how" in
     file) term_args=(-l -d Term -g 400x300); term_env=(GA_TERM_MODE=file) ;;
-    inline) term_args=(-l -d Term -g 400x300); term_env=(GA_TERM_MODE=inline) ;;
+    inline) term_args=(-l -d Term -g 400x300); term_env=(GA_TERM_MODE=inline GA_TERM_PROTOCOL=iterm2) ;;
     picked) term_args=(); term_env=(GA_TERM_MODE=file OPENGRADS_TERM=1) ;;
   esac
-  smoke_output="$(env -i HOME="$smoke_root" PATH=/usr/bin:/bin TMPDIR="$smoke_root" \
-    OPENGRADS_COLOR=0 GA_TERM_DIR="$smoke_root/term-$how" GA_TERM_SYNC=1 "${term_env[@]}" \
-    "$bundle_root/opengrads" ${term_args[@]+"${term_args[@]}"} 2>&1 <<GRADS || true
+  smoke_output="$(checked "term-$how" 90 -- env -i HOME="$smoke_root" PATH=/usr/bin:/bin TMPDIR="$smoke_root" \
+    OPENGRADS_COLOR=0 GA_TERM_DIR="$smoke_root/term-$how" GA_TERM_SYNC=1 \
+    GA_TERM_LOG="$package_log_root/term-$how.driver.log" "${term_env[@]}" \
+    "$bundle_root/opengrads" ${term_args[@]+"${term_args[@]}"} <<GRADS
 draw recf 1 1 6 5
-q pos
+q pos nowait
 quit
 GRADS
 )"
@@ -305,20 +373,32 @@ GRADS
 done
 printf 'The Term display drew from the macOS bundle.\n'
 
+# Read all supported Blosc codecs through the relocated archive, not the
+# build prefix. This proves the packaged ADIOS2 and Blosc2 work together.
+checked bp5-compression 300 -- env OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  OPENGRADS_DEPS_ROOT="$deps_root" OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
+  "$repo_root/pytests/TestBP5Compression.sh"
+
 # Where XQuartz is installed, draw in a window on its virtual X server and
 # print from that session.
 xvfb=/opt/X11/bin/Xvfb
 if [[ -x "$xvfb" ]]; then
-  "$xvfb" :73 -nolisten tcp -screen 0 1280x1024x24 > "$smoke_root/xvfb.log" 2>&1 &
+  printf '[package] Starting XQuartz Xvfb.\n' >&2
+  "$xvfb" :73 -nolisten tcp -screen 0 1280x1024x24 > "$package_log_root/xvfb.log" 2>&1 &
   xvfb_pid=$!
   trap 'kill "$xvfb_pid" 2>/dev/null || true; rm -rf -- "$smoke_root"' EXIT
   for i in $(seq 1 50); do
     [[ -S /tmp/.X11-unix/X73 ]] && break
     sleep 0.2
   done
+  if [[ ! -S /tmp/.X11-unix/X73 ]] || ! kill -0 "$xvfb_pid" 2>/dev/null; then
+    printf 'XQuartz Xvfb did not start.\n' >&2
+    cat "$package_log_root/xvfb.log" >&2
+    exit 1
+  fi
   for display in Cairo X11; do
-    smoke_output="$(env -i HOME="$smoke_root" PATH=/usr/bin:/bin DISPLAY=:73 \
-      OPENGRADS_COLOR=0 "$bundle_root/opengrads" -l -d "$display" 2>&1 <<GRADS || true
+    smoke_output="$(checked "window-$display" 90 -- env -i HOME="$smoke_root" PATH=/usr/bin:/bin DISPLAY=:73 \
+      OPENGRADS_COLOR=0 "$bundle_root/opengrads" -l -d "$display" <<GRADS
 draw recf 1 1 6 5
 draw string 2 6 $display window
 printim $smoke_root/window-$display.png x800 y600
@@ -339,7 +419,13 @@ else
 fi
 
 mkdir -p "$output_root"
-tar -C "$output_root" -czf "$output_root/$archive_base.tar.gz" "$archive_base"
+version_output="$(checked version 30 -- env -i PATH=/usr/bin:/bin "$bundle_root/opengrads" --version)"
+if [[ "$version_output" != "$(cat "$bundle_root/VERSION")" ]]; then
+  printf 'Packaged --version does not match VERSION metadata:\n%s\n' "$version_output" >&2
+  exit 1
+fi
+
+checked archive 300 -- tar -C "$output_root" -czf "$output_root/$archive_base.tar.gz" "$archive_base"
 (
   cd "$output_root"
   shasum -a 256 "$archive_base.tar.gz" > "$archive_base.tar.gz.sha256"

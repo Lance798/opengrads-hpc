@@ -1,0 +1,21 @@
+// Added in 2026 as a GPLv2 sdfopen regression fixture; see ../../../COPYING.
+// One member of an ensemble, whose files have no dimension for it.
+netcdf member_low {
+dimensions:
+  time = 2 ;
+  lat = 2 ;
+  lon = 2 ;
+variables:
+  double time(time) ;
+    time:units = "days since 2020-01-01" ;
+  float lat(lat) ;
+    lat:units = "degrees_north" ;
+  float lon(lon) ;
+    lon:units = "degrees_east" ;
+  short v(time, lat, lon) ;
+data:
+  time = 0, 1 ;
+  lat = 10, 20 ;
+  lon = 100, 110 ;
+  v = 310, 311, 312, 313,  320, 321, 322, 323 ;
+}

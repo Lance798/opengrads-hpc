@@ -1,3 +1,4 @@
+* power - Power spectrum of a global field: power expr. Needs a plug-in with the function sh_power.
 function power(args)
 
    expr = subwrd(args,1)

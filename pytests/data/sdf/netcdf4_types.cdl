@@ -1,0 +1,42 @@
+netcdf netcdf4_types {
+// Every number type of NetCDF-4, for the missing values and the attributes.
+// Make the file with: ncgen -4 -o netcdf4_types.nc netcdf4_types.cdl
+dimensions:
+	lat = 2 ;
+	lon = 3 ;
+variables:
+	double lat(lat) ;
+		lat:units = "degrees_north" ;
+	double lon(lon) ;
+		lon:units = "degrees_east" ;
+	ubyte ub(lat, lon) ;
+		ub:_FillValue = 255UB ;
+		ub:list = 1UB, 2UB ;
+	ushort us(lat, lon) ;
+		us:_FillValue = 65535US ;
+		us:list = 40000US, 2US ;
+	uint ui(lat, lon) ;
+		ui:_FillValue = 4294967295U ;
+		ui:list = 4000000000U, 2U ;
+	int64 il(lat, lon) ;
+		il:_FillValue = -9000000000LL ;
+		il:list = -5000000000LL, 2LL ;
+	uint64 ul(lat, lon) ;
+		ul:_FillValue = 9000000000ULL ;
+		ul:list = 18446744073709551615ULL, 2ULL ;
+	int in(lat, lon) ;
+		in:_FillValue = -1 ;
+		in:many = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 ;
+		string in:words = "alpha", "beta gamma" ;
+		string in:note = "one string" ;
+
+data:
+ lat = 10, 20 ;
+ lon = 100, 110, 120 ;
+ ub = 1, 2, 3, 4, _, 6 ;
+ us = 1, 2, 3, 4, _, 6 ;
+ ui = 1, 2, 3, 4, _, 6 ;
+ il = 1, 2, 3, 4, _, 6 ;
+ ul = 1, 2, 3, 4, _, 6 ;
+ in = 1, 2, 3, 4, _, 6 ;
+}

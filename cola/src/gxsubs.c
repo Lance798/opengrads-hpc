@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string.h>
 #include <dlfcn.h>
 #include "gatypes.h"
 #include "gx.h"
@@ -54,6 +55,7 @@ static void (*gconv) (gadouble, gadouble, gadouble *, gadouble *); /* for grid r
 static void (*bconv) (gadouble, gadouble, gadouble *, gadouble *); /* for back transform rnt */
 static gaint bcol;                           /* background color */
 static gaint savcol;                         /* for color save/restore */
+static void gxpage (void);
 static char *mask;                           /* pointer to mask array */
 static gaint maskx;                          /* Size of a row in the array */
 static gaint masksize;                       /* Size of mask array */
@@ -325,6 +327,8 @@ gaint gxload(char *gxdopt, char *gxpopt) {
   dlerror();
   dsubs.gxdintr  = dlsym(dhandle,"gxdintr"); 
   dlerror();
+  dsubs.gxdpart  = dlsym(dhandle,"gxdpart"); 
+  dlerror();
   return(0);
 }
 
@@ -383,6 +387,12 @@ void gxintr (void) {
   if (intflg && dsubs.gxdintr) dsubs.gxdintr();
 }
 
+
+/* The command that Ctrl-C interrupted had drawn something, and it stays on the
+   page. A display that does not draw straight to the screen has to show it. */
+void gxpartial (void) {
+  if (intflg && dsubs.gxdpart) dsubs.gxdpart();
+}
 
 /* Query the width of a character */
 gadouble gxqchl (char ch, gaint fn, gadouble w) {
@@ -461,14 +471,42 @@ void gxfrme (gaint action) {
     dsubs.gxdfrm (9);                /* clear the X request buffer */
   }
   gxhfrm (action);                   /* reset metabuffer */
+  gxpage ();
+}
+
+/* If background is not black/white, draw a full page rectangle and populate the metabuffer */
+
+static void gxpage (void) {
   bcol = gxdbkq();
   if (bcol>1) {
-    /* If background is not black/white, draw a full page rectangle and populate the metabuffer */
     savcol = lcolor;
+    gxsignal(GX_BACKGROUND_BEGIN);
     gxcolr(bcol);
     gxrecf(0.0, rxsize, 0.0, rysize);
     gxcolr(savcol);
+    gxsignal(GX_BACKGROUND_END);
   }
+}
+
+/* Double buffering: throw away what is drawn of the next frame. The one on
+   display stays, and drawing starts over on an empty page behind it. */
+
+void gxfrmdrop (void) {
+  gxmaskclear();
+  if (intflg && bufmod) {
+    dsubs.gxdfrm (7);                /* clears the page that is drawn on */
+    dsubs.gxdfrm (9);
+  }
+  if (gxhfrmdrop()) gxpage ();
+}
+
+/* Leave double buffering with the frame on display as the page */
+
+void gxfrmkeep (void) {
+  gxmaskclear();
+  if (intflg && bufmod) dsubs.gxdsgl ();
+  bufmod = 0;
+  gxhfrmkeep();
 }
 
 
@@ -481,6 +519,10 @@ void gxfrme (gaint action) {
 gaint gxundo (void **state) {
 
   if (gxhundo(state)) return (1);    /* Nothing to undo */
+  if (bufmod && !gxhdouble()) {      /* An animation is undone */
+    if (intflg) dsubs.gxdsgl ();
+    bufmod = 0;
+  }
   if (intflg) {
     dsubs.gxdfrm (7);                /* Clear graphics, keep the event queue */
     gxhdrw (0,0);                    /* Replay what is left of the buffer */
@@ -527,15 +569,60 @@ gaint hwid;
   lwide = hwid;
 }
 
-/* Move to x, y with 'clipping'.  Clipping is implmented
-   coarsely, where any move or draw point that is outside the
-   clip region is not plotted.                          */
+/* Whether a point is outside of the clip region. One on its border is not, such
+   as an arrow at the lowest level: rounding can put it beside the border by the
+   last digit, which is different for each kind of processor. */
+
+#define ONBORDER 1e-6                   /* inches */
+
+static gaint gxoutside (gadouble *x, gadouble *y) {
+  if (*x>=clminx && *x<=clmaxx && *y>=clminy && *y<=clmaxy) return (0);
+  if (*x<clminx && *x>clminx-ONBORDER) *x = clminx;
+  if (*x>clmaxx && *x<clmaxx+ONBORDER) *x = clmaxx;
+  if (*y<clminy && *y>clminy-ONBORDER) *y = clminy;
+  if (*y>clmaxy && *y<clmaxy+ONBORDER) *y = clmaxy;
+  return (!(*x>=clminx && *x<=clmaxx && *y>=clminy && *y<=clmaxy));
+}
+
+/* The part of the line from (x1,y1) to (x2,y2) that is inside of the clip region,
+   for a line with both ends outside: it may cut a corner. Returns 0 if there is
+   none. */
+
+static gaint gxcorner (gadouble *x1, gadouble *y1, gadouble *x2, gadouble *y2) {
+gadouble dx,dy,p[4],q[4],from=0.0,to=1.0,r;
+gaint i;
+
+  if ((*x1<=clminx && *x2<=clminx) || (*x1>=clmaxx && *x2>=clmaxx) ||
+      (*y1<=clminy && *y2<=clminy) || (*y1>=clmaxy && *y2>=clmaxy)) return (0);
+  dx = *x2-*x1;
+  dy = *y2-*y1;
+  p[0] = -dx; q[0] = *x1-clminx;
+  p[1] =  dx; q[1] = clmaxx-*x1;
+  p[2] = -dy; q[2] = *y1-clminy;
+  p[3] =  dy; q[3] = clmaxy-*y1;
+  for (i=0; i<4; i++) {
+    if (p[i]==0.0) continue;                 /* between these two borders, as seen above */
+    r = q[i]/p[i];
+    if (p[i]<0.0) { if (r>from) from = r; }
+    else if (r<to) to = r;
+  }
+  if (!(from<to)) return (0);
+  *x2 = *x1+to*dx;
+  *y2 = *y1+to*dy;
+  *x1 += from*dx;
+  *y1 += from*dy;
+  return (1);
+}
+
+/* Move to x, y with clipping */
 
 void gxmove (gadouble x, gadouble y) {        /* Move to x,y   */
+gaint outside;
   mflag = 0;
+  outside = gxoutside(&x,&y);
   oldx = x;
   oldy = y;
-  if ( x<clminx || x>clmaxx || y<clminy || y>clmaxy ) {
+  if (outside) {
     cflag=1;
     return;
   }
@@ -550,13 +637,24 @@ void gxmove (gadouble x, gadouble y) {        /* Move to x,y   */
 void gxdraw (gadouble x, gadouble y) {        /* Draw to x,y   */
 gadouble xnew,ynew;
 gaint pos=0;
-  if ( x<clminx || x>clmaxx || y<clminy || y>clmaxy ) {
+  if (gxoutside(&x,&y)) {
+    xnew = x; ynew = y;
     if (!cflag) {
       bdterp (oldx,oldy,x,y,&xnew,&ynew);
       gxvcon(xnew,ynew,&xnew,&ynew);
       hout2(-11,xnew,ynew);
       if (intflg) dsubs.gxddrw (xnew,ynew);
       cflag=1;
+    }
+    else if (gxcorner(&oldx,&oldy,&xnew,&ynew)) {
+      gxvcon(oldx,oldy,&oldx,&oldy);
+      gxvcon(xnew,ynew,&xnew,&ynew);
+      hout2(-10,oldx,oldy);
+      hout2(-11,xnew,ynew);
+      if (intflg) {
+        dsubs.gxdmov (oldx,oldy);
+        dsubs.gxddrw (xnew,ynew);
+      }
     }
     oldx = x; oldy = y;
     return;
@@ -1200,90 +1298,84 @@ gaint len,i;
   gxchpl (chrs, len, xx, yy, height, width, angle);
 }
 
+/* What is left of a polygon on the inner side of one border of the clip region:
+   where x (axis 0) or y (axis 1) is above at (side 1), or below it (side -1). An
+   edge that crosses the border is cut there. out has room for twice the points.
+   Returns their number. */
+
+static gaint gxcutpoly (const gadouble *xy, gaint num, gadouble *out, gaint axis, gadouble at, gadouble side) {
+const gadouble *a,*b;
+gadouble da,db;
+gaint i,n=0;
+
+  for (i=0; i<num; i++) {
+    a = xy+2*i;
+    b = xy+2*(i+1<num ? i+1 : 0);
+    da = side*(a[axis]-at);
+    db = side*(b[axis]-at);
+    if (da>=0.0) {
+      out[2*n] = a[0];
+      out[2*n+1] = a[1];
+      n++;
+    }
+    if ((da>=0.0) != (db>=0.0)) {
+      out[2*n+axis] = at;
+      out[2*n+1-axis] = a[1-axis] + (b[1-axis]-a[1-axis])*da/(da-db);
+      n++;
+    }
+  }
+  return (n);
+}
+
 /* Do polygon fill.  It is assumed the bulk of the work will be done
    in hardware.  We do perform clipping at this level, and
    actually do the work to clip at the clipping boundry.       */
 
 void gxfill (gadouble *xy, gaint num) {
-gadouble *r, *out, *buff, x, y, xybuff[40];
-gaint i,flag,onum,aflag;
+gadouble *in,*out,*r,xybuff[32];
+gaint i,border;
 
   if (num<3) return;
-  /* Do clipping.    */
+  in = num<=16 ? xybuff : (gadouble *)malloc(sizeof(gadouble)*num*2);
+  if (in==NULL) goto err;
+  memcpy (in,xy,sizeof(gadouble)*num*2);
 
-  aflag = 0;
-  if (num<10) buff = xybuff;
-  else {
-    buff = (gadouble *)malloc(sizeof(gadouble)*num*4);
-    if (buff==NULL) {
-      printf("Memory allocation error in gxfill.  Can't fill contour\n");
+  for (border=0; border<4; border++) {
+    for (i=0; i<num; i++) {
+      if (border==0 ? in[2*i]<clminx : border==1 ? in[2*i]>clmaxx :
+          border==2 ? in[2*i+1]<clminy : in[2*i+1]>clmaxy) break;
+    }
+    if (i==num) continue;                    /* all of it is on the inner side */
+    out = (gadouble *)malloc(sizeof(gadouble)*num*4);
+    if (out==NULL) goto err;
+    num = gxcutpoly (in,num,out,border/2,border==0 ? clminx : border==1 ? clmaxx : border==2 ? clminy : clmaxy,
+                     border%2 ? -1.0 : 1.0);
+    if (in!=xybuff) free (in);
+    in = out;
+    if (num<3) {
+      free (in);
       return;
     }
-    aflag = 1;
   }
 
-  r = xy;
-  out = buff;
-  onum = 0;
-  flag = 0;
-  if (*r<clminx || *r>clmaxx || *(r+1)<clminy || *(r+1)>clmaxy) flag=1;
-  for (i=0; i<num; i++) {
-    if (*r<clminx || *r>clmaxx || *(r+1)<clminy || *(r+1)>clmaxy) {
-      if (!flag) {
-        bdterp (*(r-2), *(r-1), *r, *(r+1), &x, &y);
-        *out = x;
-        *(out+1) = y;
-        onum++;
-        out+=2;
-      }
-      *out = *r;
-      *(out+1) = *(r+1);
-      if (*r<clminx) *out = clminx;
-      if (*r>clmaxx) *out = clmaxx;
-      if (*(r+1)<clminy) *(out+1) = clminy;
-      if (*(r+1)>clmaxy) *(out+1) = clmaxy;
-      onum++;
-      out+=2;
-      flag = 1;
-    } else {
-      if (flag) {
-        bdterp (*(r-2), *(r-1), *r, *(r+1), &x, &y);
-        *out = x;
-        *(out+1) = y;
-        onum++;
-        out+=2;
-      }
-      *out = *r;
-      *(out+1) = *(r+1);
-      onum++;
-      out+=2;
-      flag = 0;
-    }
-    r+=2;
-  }
-
-  r = buff;
-  for (i=0; i<onum; i++) {
-    gxvcon (*r,*(r+1),r,r+1);
-    r+=2;
-  }
+  for (i=0,r=in; i<num; i++,r+=2) gxvcon (*r,*(r+1),r,r+1);
 
   /* Output to metabuffer */
 
-  hout1(-7,onum);             /* start a polygon fill */
-  r = buff;
-  hout2(-10,*r,*(r+1));       /* move to first point in polygon */
-  r+=2;
-  for (i=1; i<onum; i++) {
-    hout2(-11,*r,*(r+1));     /* draw to next point in polygon */
-    r+=2;
-  }
+  hout1(-7,num);              /* start a polygon fill */
+  hout2(-10,in[0],in[1]);     /* move to first point in polygon */
+  for (i=1; i<num; i++) hout2(-11,in[2*i],in[2*i+1]);     /* draw to next point in polygon */
   hout0(-8);                  /* terminate polygon */
 
   /* Output to hardware */
 
-  if (intflg) dsubs.gxdfil (buff, onum);
-  if (aflag) free(buff);
+  if (intflg) dsubs.gxdfil (in,num);
+  if (in!=xybuff) free (in);
+  return;
+
+err:
+  printf("Memory allocation error in gxfill.  Can't fill contour\n");
+  if (in!=NULL && in!=xybuff) free (in);
 }
 
 /* Perform edge interpolation for clipping  */

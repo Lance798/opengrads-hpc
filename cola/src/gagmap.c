@@ -88,7 +88,7 @@ gaint gribmap (void) {
  /* Get the descriptor file name */
  if (ifile==NULL) {
    printf ("\n");
-   cnt = nxtcmd (cmd,"Enter name of Data Descriptor file: ");
+   cnt = nxtcmd (cmd,sizeof(cmd),"Enter name of Data Descriptor file: ");
    if (cnt==0) return(1);
    getwrd(crec,cmd,250);
    ifile = crec;

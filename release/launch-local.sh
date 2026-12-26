@@ -39,11 +39,20 @@ sed "s/\\.so/.$plugin_ext/g" "$repo_root/etc/udpt-local" > "$plugin_table"
 export GA_ROOT="$plugin_dir"
 export GAUDPT="$plugin_table"
 export GADDIR="$repo_root/cola/data"
-if [[ -n "${GASCRP:-}" ]]; then
-  export GASCRP="$GASCRP:$repo_root/lib/scripts"
-else
-  export GASCRP="$repo_root/lib/scripts"
-fi
+# The user's own scripts first, as in the launchers
+# GrADS separates the directories in GASCRP at blanks, commas, semicolons, and
+# colons; one of these in the path of this install gets a backslash.
+script_entry()
+{
+  if [[ "$1" == *[\ ,\;:]* ]]; then
+    printf '%s' "$1" | sed 's/[ ,;:]/\\&/g'
+  else
+    printf '%s' "$1"
+  fi
+}
+export OPENGRADS_SCRIPTS="$repo_root/lib/scripts"
+script_dir="$(script_entry "$repo_root/lib/scripts")"
+export GASCRP="${GASCRP:+$GASCRP:}$script_dir:$script_dir/gscript"
 
 runtime_path="$plugin_dir"
 if [[ -n "${OPENGRADS_RUNTIME_LIBRARY_PATH:-}" ]]; then
@@ -56,4 +65,10 @@ case "$library_variable" in
   *) export LD_LIBRARY_PATH="$runtime_path${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
 esac
 
+export OPENGRADS_COLOR="${OPENGRADS_COLOR:-1}"
+# Bash 3.2 treats an empty array as unset under nounset. Prepend optional
+# flags to the positional arguments so color-disabled startup works there.
+if [[ "$OPENGRADS_COLOR" != 0 ]]; then
+  set -- -C "${OPENGRADS_COLOR_SCHEME:-1}" "$@"
+fi
 exec "$grads_binary" "$@"

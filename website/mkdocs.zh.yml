@@ -1,0 +1,65 @@
+# The Chinese half of the documentation website. What is not here comes from mkdocs.yml.
+INHERIT: mkdocs.yml
+site_url: https://lance798.github.io/opengrads-hpc/zh/
+site_description: opengrads-hpc 使用說明：以 GrADS 畫天氣、氣候與模式資料，包括向量、平均、LWP、腳本，以及和 OpenGrADS 的差別。
+docs_dir: zh
+site_dir: site/zh
+
+theme:
+  language: zh-Hant
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: white
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: 深色
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: 淺色
+
+extra:
+  alternate:
+    - name: English
+      link: ../
+      lang: en
+    - name: 繁體中文
+      link: ./
+      lang: zh-Hant
+
+nav:
+  - 總覽: index.md
+  - 圖庫: gallery.md
+  - VVMex 輸出: vvmex.md
+  - 開始使用:
+      - install.md
+      - quickstart.md
+      - data.md
+      - dimensions.md
+  - 畫圖:
+      - plots.md
+      - vectors.md
+      - colors.md
+      - axes.md
+      - lines.md
+      - animation.md
+      - save.md
+  - 計算:
+      - averages.md
+      - recipes.md
+      - functions.md
+      - stations.md
+  - 腳本:
+      - scripts.md
+      - batch.md
+  - 參考資料:
+      - settings.md
+      - terminal.md
+      - troubleshooting.md
+      - compare.md
+      - changelog.md

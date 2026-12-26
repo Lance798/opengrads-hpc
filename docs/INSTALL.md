@@ -38,6 +38,11 @@ everything, runs the BP5, SDF, OpenMP, and undo regression tests, and writes a
 relocatable archive to `release-dist`. It is the same script CI runs, so it is
 the best-tested path.
 
+Regression suites use at most four calculation cores to match the CI CPU
+budget, retaining serial references and two-/four-core worker checks.
+`OPENGRADS_BUILD_JOBS` controls compilation parallelism separately; it does
+not select the core counts exercised by the tests.
+
 Use the steps below instead if you want a development build you can rebuild
 incrementally.
 
@@ -49,17 +54,22 @@ incrementally.
 export OPENGRADS_WORK="$HOME/opengrads-deps"
 ./release/build-dependencies.sh "$OPENGRADS_WORK"
 
-deps_root="$OPENGRADS_WORK/deps"        # ncurses, readline
+deps_root="$OPENGRADS_WORK/deps"        # ncurses, readline, Blosc2
 adios2_root="$OPENGRADS_WORK/adios2"    # serial ADIOS2
 ```
 
-This builds ncurses, GNU Readline, and ADIOS2 from checksum-pinned upstream
-releases recorded in [`release/versions.env`](../release/versions.env). It is
-incremental: components already installed are skipped.
+This builds ncurses, GNU Readline, Blosc2, and ADIOS2 from checksum-pinned upstream
+releases recorded in [`release/versions.env`](../release/versions.env) on Linux.
+On macOS it builds only Blosc2 and ADIOS2; Homebrew provides the terminal and
+graphics dependencies. It is incremental: components already installed are
+skipped, except that an older ADIOS2 build without Blosc2 is rebuilt to enable
+compressed BP5 reads.
 
 To reuse dependencies you already have, skip this and point `deps_root` and
 `adios2_root` at your own prefixes. `$adios2_root/bin/adios2-config` must
-exist.
+exist, and ADIOS2 must have Blosc2 enabled for compressed output. The Linux
+packager requires shared Blosc2 and its codec notices under
+`$deps_root/share/licenses/blosc2`, which the bootstrap installs.
 
 ### 2. Configure and build
 
@@ -135,8 +145,9 @@ The startup line should contain `readline netcdf adios2-bp5 openmp`.
 ```
 
 With an X display the launcher selects the Cairo plug-ins, falling back to X11
-and then to headless `gxdummy`. Without one, in iTerm2 or WezTerm, it selects
-the [terminal display](TERMINAL.md). Opening BP5 data needs no descriptor file:
+and then to headless `gxdummy`. Without one, in a terminal that shows
+pictures (iTerm2, WezTerm, kitty, Ghostty), it selects the
+[terminal display](TERMINAL.md). Opening BP5 data needs no descriptor file:
 
 ```text
 bpopen /path/to/output.bp
@@ -168,8 +179,9 @@ Avoid `make -B`, which can trigger unnecessary Autotools regeneration.
 missing, repeat step 2; if it lives elsewhere, set `OPENGRADS_BUILD_ROOT`.
 
 **No X window.** Check `echo "$DISPLAY"`. Remote sessions need `ssh -X` or
-`-Y`. Headless mode needs no X. From iTerm2 or WezTerm, the terminal display
-shows plots without X; see [TERMINAL.md](TERMINAL.md).
+`-Y`. Headless mode needs no X. From iTerm2, WezTerm, kitty, Ghostty or a
+sixel terminal, the terminal display shows plots without X; see
+[TERMINAL.md](TERMINAL.md).
 
 **ADIOS2 not detected.** Confirm `"$adios2_root/bin/adios2-config" --serial
 --c-flags` works, then reconfigure with that exact prefix.

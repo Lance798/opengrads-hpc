@@ -1,3 +1,4 @@
+* rgbmap - A page of colors by their parts of red and green.
 r = 0
 b = 80
 c = 16

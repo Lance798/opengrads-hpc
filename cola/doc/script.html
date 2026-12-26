@@ -169,6 +169,11 @@ still work if you type<p>
 <ul><code>setenv GASCRP /home1/grads/lib/</code></ul>
 
 <p>
+Several directories may be given, separated by blanks, commas, semicolons,
+or colons. If one of these characters is part of a directory name, put a
+backslash before it: <code>'/home1/My\ Scripts /home1/grads/lib'</code>.
+
+<p>
 If the script cannot be found, then <code>.gs</code> is appended and GrADS
 tries yet again.  Thus,
 
@@ -536,8 +541,9 @@ name directly:
 <p>
 would be invalid.
 <p>
-Variable names may <i>not</i> be longer than 16 characters, either
-before or after substitution.
+Variable names may <i>not</i> be longer than 16 characters as they are
+written in the script. After substitution, a compound variable name may have
+up to 255 characters.
 <p>
 Note that the GrADS scripting language is not particularly
 efficient in handling large numbers of variables.  Thus compound

@@ -47,7 +47,10 @@ Operands are:
 Operations between two variables are done on equivalent grid points in each grid. 
 Missing data values in either grid give a result of a missing
 data value at that grid point.  Dividing by zero gives a result
-of a missing data value at that grid point.<p>
+of a missing data value at that grid point.  A divisor below 1e-8 counts
+as zero when it is more than 1e8 times smaller than the dividend, as the
+cosine of the latitude is at a pole; other small divisors, and numbers
+typed in the expression, are used as they are.<p>
 
 Operations cannot be done between grids that have different
 scaling in their varying dimensions -- i.e., grids that have

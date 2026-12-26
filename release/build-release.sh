@@ -35,21 +35,9 @@ unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH SUPPLIBS \
   CFLAGS CXXFLAGS CPPFLAGS LDFLAGS PKG_CONFIG_PATH
 export PATH="$deps_root/bin:$PATH"
 export CPPFLAGS="-I$deps_root/include"
-# RHEL-family packages put the UDUNITS headers in a subdirectory, unlike
-# Debian which installs them straight into /usr/include.
-if [[ -r /usr/include/udunits2/udunits.h ]]; then
-  export CPPFLAGS="$CPPFLAGS -I/usr/include/udunits2"
-fi
-# Debian hides HDF5 under a serial/parallel multiarch subdirectory, so the
-# configure probe misses it and dtype hdf5_grid is silently unavailable.
-if [[ ! -r /usr/include/hdf5.h && -r /usr/include/hdf5/serial/hdf5.h ]]; then
-  export CPPFLAGS="$CPPFLAGS -I/usr/include/hdf5/serial"
-  hdf5_libdir="/usr/lib/$(uname -m)-linux-gnu/hdf5/serial"
-  if [[ -d "$hdf5_libdir" ]]; then
-    export LDFLAGS="${LDFLAGS:+$LDFLAGS }-L$hdf5_libdir -Wl,-rpath,$hdf5_libdir"
-  fi
-fi
 export LDFLAGS="-L$deps_root/lib -Wl,-rpath,$deps_root/lib"
+# shellcheck source=system-libraries.sh
+source "$repo_root/release/system-libraries.sh"
 export PKG_CONFIG_PATH="$deps_root/lib/pkgconfig:$deps_root/share/pkgconfig"
 export LD_LIBRARY_PATH="$adios2_root/lib:$adios2_root/lib64:$deps_root/lib:$deps_root/lib64"
 
@@ -68,13 +56,76 @@ make -C src --jobs "$jobs" \
 OPENGRADS_BUILD_ROOT="$build_root" \
 OPENGRADS_ADIOS2_ROOT="$adios2_root" \
   "$repo_root/pytests/TestBP5.sh"
+OPENGRADS_BUILD_ROOT="$build_root" \
+OPENGRADS_ADIOS2_ROOT="$adios2_root" OPENGRADS_DEPS_ROOT="$deps_root" \
+  "$repo_root/pytests/TestBP5Compression.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestSDFOpen.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestOpenMP.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPerformance.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestIf.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestRoll.sh"
+OPENGRADS_BUILD_ROOT="$build_root" GA_TEST_TIME_FORMAT=binary "$repo_root/pytests/TestSpatialReductions.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestVersion.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestAveSection.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestUndo.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPrompt.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestHelp.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestGscript.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestVVMTopo.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestClearCanvas.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestVectorExport.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestZSlice.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestZInt.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestReductionIO.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestSaturation.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestDefineNames.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDimensions.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSetCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestQueryCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestCommands.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDrawCommand.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestDescriptor.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestSelfDescribing.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestBuildOptions.sh"
+
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeLoader.sh"
+if grep -Eq '^#define USEHDF5 1$' "$build_root/src/config.h"; then
+  OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeSpatialFunctions.sh"
+  OPENGRADS_BUILD_ROOT="$build_root" GA_TEST_TIME_FORMAT=h5 "$repo_root/pytests/TestSpatialReductions.sh"
+  OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeFileInputs.sh"
+  OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTimeRoll.sh"
+  OPENGRADS_BUILD_ROOT="$build_root" GA_TEST_TIME_FORMAT=h5 "$repo_root/pytests/TestPerformance.sh"
+fi
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestTimeSpatialFunctions.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestSpatialReductions.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestTimeFileInputs.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestTimeRoll.sh"
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+GA_TEST_TIME_FORMAT=bp5 "$repo_root/pytests/TestPerformance.sh"
+OPENGRADS_BUILD_ROOT="$build_root" bash "$repo_root/pytests/TestNetCDFTimeWorkers.sh"
+
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestProgress.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestAxisScale.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestExtremeValues.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestScriptLanguage.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestFunctionResults.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestOriginal.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPlotDetails.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestPictureCommands.sh"
+OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestInterrupt.sh"
 OPENGRADS_BUILD_ROOT="$build_root" "$repo_root/pytests/TestTermDisplay.sh"
 
 "$repo_root/release/package-linux.sh" \
   "$build_root" "$deps_root" "$adios2_root" "$work_root" "$output_root"
+
+# The archive just made updates itself, to a copy of itself numbered higher.
+OPENGRADS_UPDATE_ARCHIVE="$output_root/opengrads-hpc-$(<"$repo_root/release/VERSION")-linux-$(uname -m).tar.gz" \
+  "$repo_root/pytests/TestUpdate.sh"

@@ -1,3 +1,4 @@
+* utFish - Test of a plug-in with the function fish: stream function and velocity potential.
 function main(fname)
 
 if ( fname = '' )

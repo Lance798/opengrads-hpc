@@ -45,6 +45,8 @@
 
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "gatypes.h"
 
 static gaint color_on = 0; /* off by default */
@@ -131,7 +133,19 @@ void gatxt(char *color) {
 
 }
 
-static char buffer[256];
+/* The last string colorized; it grows to hold the longest message */
+static char *buffer = NULL;
+static size_t bufsiz = 0;
+
+static gaint ga_color_room (size_t len) {
+char *more;
+  if (len<=bufsiz) return (1);
+  more = (char *)realloc(buffer,len+256);
+  if (more==NULL) return (0);
+  buffer = more;
+  bufsiz = len+256;
+  return (1);
+}
 
 /* Map a color name to its ANSI sequence. Bright names share the normal
    sequences because the bright table above is commented out. */
@@ -160,6 +174,16 @@ static char *ga_color_sequence(char *color) {
   return NULL;
 }
 
+/* Bare sequence for streamed output, respecting the same color switch as
+   prompts and messages. NULL restores the terminal's default foreground. */
+char *gatxtc(char *color) {
+  char *seq;
+  if (!color_on) return "";
+  if (color==NULL) return reset;
+  seq = ga_color_sequence(color);
+  return seq ? seq : "";
+}
+
 /* Colorize a line editor prompt. \001 and \002 are readline's
    RL_PROMPT_START_IGNORE and RL_PROMPT_END_IGNORE: they tell it the enclosed
    bytes occupy no screen columns, and readline strips them before printing.
@@ -176,24 +200,24 @@ char *gatxtp(char *str, char *color) {
   seq = ga_color_sequence(color);
   if ( seq==NULL ) return str;
 
-  snprintf(buffer,255,"\001%s\002%s\001%s\002",seq,str,reset);
-  buffer[255] = '\0';
-  return (char *) buffer;
+  if ( !ga_color_room(strlen(seq)+strlen(str)+strlen(reset)+5) ) return str;
+  snprintf(buffer,bufsiz,"\001%s\002%s\001%s\002",seq,str,reset);
+  return buffer;
 }
 
-char *gatxts(char *str, char *color) { /* colorize the string */
+const char *gatxts(const char *str, char *color) { /* colorize the string */
   char *seq;
 
   if ( !color_on ) return str;
   seq = ga_color_sequence(color);
   if ( seq==NULL ) return str;
 
-  snprintf(buffer,255,"%s%s%s",seq,str,reset);
-  buffer[255] = '\0';
-  return (char *) buffer;
+  if ( !ga_color_room(strlen(seq)+strlen(str)+strlen(reset)+1) ) return str;
+  snprintf(buffer,bufsiz,"%s%s%s",seq,str,reset);
+  return buffer;
 }
 
-char *gatxtl(char *str, gaint level) { /* colorize according to level */
+const char *gatxtl(const char *str, gaint level) { /* colorize according to level */
 
   if ( scheme==0 ) {
     if (level==-1) return gatxts(str,"Green"); /* prompt */

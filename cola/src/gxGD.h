@@ -10,6 +10,7 @@ void  gxGDbpoly (void);
 void  gxGDcol (gaint);
 void  gxGDdrw (gadouble, gadouble);
 gaint gxGDend (char *, char *, gaint, gaint);
+void gxGDstop (void);
 gaint gxGDepoly (gadouble *, gaint);
 gaint gxGDfgimg (char *);
 void  gxGDflush (void);

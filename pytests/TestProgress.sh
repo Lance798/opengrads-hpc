@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Added in 2026 for calculation progress. GPLv2; see COPYING.
 #
-# Long calculations (ave and its kin, tloop, eloop, gint, define) show a
-# progress line on the terminal: what runs, how far along, how long it has
-# taken and about how long is left. It appears only on a terminal and only
-# once a calculation has run for a while (GA_PROGRESS sets the delay; it is
-# set tiny here so the short calculations below show it), and it is taken
-# away before anything else is printed, so output and logs read as before.
+# Long calculations show a progress line on the terminal: what runs, how far
+# along, how long it has taken and about how long is left. It appears only on
+# a terminal and only once a command has run for a while (GA_PROGRESS sets
+# the delay; it is set tiny here so the short calculations below show it),
+# and it is taken away before anything else is printed, so output and logs
+# read as before. Every display and define that takes that long shows it,
+# with or without a loop in it that tells how far it is.
 
 set -euo pipefail
 
@@ -52,7 +53,7 @@ trap 'rm -rf -- "$test_root"' EXIT
 # got: each progress frame on a line of its own ("frame ..."), each erase
 # ("erase"), and the rest of the output with them taken out ("text ...").
 cat > "$test_root/onterm.py" <<'PYTHON'
-import os, pty, re, select, sys, time
+import errno, os, pty, re, select, signal, sys, time
 launcher, settings, commands = sys.argv[1], sys.argv[2], sys.argv[3:]
 env = dict(os.environ, OPENGRADS_COLOR='0')
 # Python sets LC_CTYPE for what it starts; the settings name the locale
@@ -61,25 +62,53 @@ for k in ('GA_PROGRESS', 'LC_TERMINAL', 'TERM_PROGRAM', 'TMUX', 'LC_ALL', 'LC_CT
 env.update(dict(kv.split('=', 1) for kv in settings.split() if '=' in kv))
 pid, fd = pty.fork()
 if pid == 0:
-    os.execve(launcher, [launcher, '-bl', '-d', 'gxdummy', '-h', 'gxdummy'], env)
+    os.execve(launcher, [launcher, '-bl', '-d', 'gxdummy', '-h', os.environ.get('HARDCOPY', 'gxdummy')], env)
 out = bytearray()
 def pump(most):
-    end = time.time() + most
-    while time.time() < end:
+    end = time.monotonic() + most
+    while time.monotonic() < end:
         r, _, _ = select.select([fd], [], [], 0.05)
         if r:
             try:
-                out.extend(os.read(fd, 65536))
-            except OSError:
-                return
-pump(2)
-for c in commands + ['quit']:
-    n = len(out)
-    os.write(fd, (c + '\r').encode())
-    end = time.time() + 30
-    while time.time() < end and b'ga->' not in out[n + len(c):]:
-        pump(0.1)
-pump(1)
+                data = os.read(fd, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                return False
+            if not data:
+                return False
+            out.extend(data)
+    return True
+def prompt(start):
+    end = time.monotonic() + 30
+    while b'ga->' not in out[start:]:
+        if time.monotonic() >= end:
+            raise AssertionError('prompt timeout: ' + repr(out[-1500:]))
+        if not pump(0.1):
+            raise AssertionError('exited before prompt: ' + repr(out[-1500:]))
+try:
+    prompt(0)
+    for c in commands:
+        n = len(out)
+        os.write(fd, (c + '\r').encode())
+        prompt(n + len(c))
+    # Quit closes the terminal; it never produces another ga-> prompt.
+    os.write(fd, b'quit\r')
+    end = time.monotonic() + 30
+    while pump(0.1):
+        if time.monotonic() >= end:
+            raise AssertionError('quit timeout: ' + repr(out[-1500:]))
+    child, status = os.waitpid(pid, 0)
+    pid = None
+    assert os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0, status
+finally:
+    if pid is not None:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+    os.close(fd)
 d = out.decode('utf-8', 'replace')
 for m in re.finditer(r'\r([^\r\n]*?)\x1b\[K|\x1b\]9;4;(\d+)(?:;(\d+))?\x07', d):
     if m.group(1) is not None:
@@ -144,4 +173,53 @@ grep -Eq '^iterm 1 [0-9]+$' <<< "$result" || fail 'iTerm2 was not told the progr
 [[ "$(grep '^iterm ' <<< "$result" | tail -n 1)" == 'iterm 0 ' ]] ||
   fail "iTerm2's progress bar was left up" "$result"
 
-printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, no terminal\n'
+# 6. A display without ave and the like shows the line too, and the wait counts
+#    from the start of the command: ten averages of 0.1 s make a second.
+#    (The file has a hole for its data, so it takes no space.)
+python3 - "$test_root" <<'PYTHON'
+import os, sys
+with open(os.path.join(sys.argv[1], 'big.dat'), 'wb') as f:
+    f.truncate(3000 * 3000 * 4 * 2)
+with open(os.path.join(sys.argv[1], 'big.ctl'), 'w') as f:
+    f.write('dset ^big.dat\nundef -999\nxdef 3000 linear 0 0.1\nydef 3000 linear 0 0.05\nzdef 1 levels 1000\n'
+            'tdef 2 linear 00z01jan2020 1hr\nvars 1\na 0 99 a\nendvars\n')
+PYTHON
+plain="$(printf 'sqrt(a+1)+%.0s' {1..40})a"
+means="$(printf 'ave(a,t=1,t=2)+%.0s' {1..24})a"
+result="$(onterm 'GA_PROGRESS=0.3 LANG=C' "open $test_root/big.ctl" 'set gxout stat' "d $plain")"
+grep -Eq '^frame display( \[[#.]+\] +[0-9]+%(  [0-9]+/3000)?)?  [0-9]+ threads?  ' <<< "$result" ||
+  fail 'a long display without a loop showed no progress line' "$result"
+result="$(onterm 'GA_PROGRESS=0.6 LANG=C' "open $test_root/big.ctl" 'set t 1' 'set gxout stat' "d $means")"
+grep -q '^frame ' <<< "$result" ||
+  fail 'many short averages in one command showed no progress line' "$result"
+awk '/^frame /{shown=1} /^erase$/{shown=0} /^text .*ga->/{if (shown) bad=1}
+     END{exit bad}' <<< "$result" ||
+  fail 'a progress line was left up after many averages' "$result"
+# Each part of the expression is a step: the line gets on, and does not start
+# anew with each of them
+awk '/^frame /{ if (match($0,/[0-9]+%/)) { p=substr($0,RSTART,RLENGTH-1)+0; if (p<last) bad=1; if (p>last) steps++; last=p } }
+     END{exit bad || steps<2}' <<< "$result" ||
+  fail 'the parts of an expression were not counted' "$result"
+
+# 7. What else has steps to count: the parts of an expression, the frames of an
+#    animation, the levels of fndlvl and vint, drawing, and writing a file.
+result="$(onterm 'GA_PROGRESS=0.000001 LANG=C' "open $model_ctl" 'set t 1' 'd ts+ps*2-pr' 'd ua;va' \
+  'd fndlvl(ta,273,lev=1000,lev=300)' 'd vint(ps,hus,300)' 'set gxout shaded' 'd ts' 'set t 1 5' 'c' 'd ps')"
+for shows in 'display [[][#.]+[]] +[0-9]+%  [0-9]+ threads?  ' 'fndlvl [[][#.]+[]] +[0-9]+%  ' \
+             'vint [[][#.]+[]] +[0-9]+%  ' 'draw [[][#.]+[]] +[0-9]+%  [0-9]+/[0-9]+  ' \
+             'display( > [a-z]+)? [[][#.]+[]] +[2-9][0-9]%  [1-4]/5  '; do
+  grep -Eq "^frame $shows" <<< "$result" || fail "no progress line like $shows" "$result"
+done
+if grep -iq '^text .*error' <<< "$result"; then
+  fail 'one of the commands with steps failed' "$result"
+fi
+if find "$build_root/src/.libs" -maxdepth 1 \( -name 'libgxpCairo.so' -o -name 'libgxpCairo.dylib' \) \
+    -print -quit 2> /dev/null | grep -q .; then
+  result="$(HARDCOPY=Cairo onterm 'GA_PROGRESS=0.000001 LANG=C' "open $model_ctl" 'd ts' \
+    "gxprint $test_root/one.png" "gxprint $test_root/one.pdf")"
+  grep -Eq '^frame gxprint [[][#.]+[]] +[0-9]+%  [0-9]+ threads?  ' <<< "$result" ||
+    fail 'writing a picture showed no progress line' "$result"
+  [[ -s "$test_root/one.png" && -s "$test_root/one.pdf" ]] || fail 'the pictures were not written' "$result"
+fi
+
+printf 'Progress checks passed: ave with its threads, tloop, define of an ave, delay, off, iTerm2, any long command, parts of an expression, frames, levels, drawing, files, no terminal\n'

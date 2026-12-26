@@ -15,11 +15,17 @@
  * time is a CF time coordinate, one value per step, which a descriptor-free
  * open turns into the TDEF. --no-time leaves it out, for the fallback.
  * --steps N writes N steps instead of two, for averages long enough to read
- * many steps at once.
+ * many steps at once. --long-text N makes the title and the texts of the
+ * temperature N characters long.
  *
  * Three fields are not full grids: theta_ref is a Z profile and terrain a
  * Y,X field, both written at the first step only, so they hold for every
  * time; domain_mean is a global value written every step, a time series.
+ *
+ * --blocks writes another dataset instead: one field of 5 steps in 264
+ * blocks each, as a model does that runs on so many processes. Each row of
+ * blocks has columns of its own, and the rows are not all of one height. The
+ * values are x + 100 y + 10000 z + 100000 t, all counted from 1.
  */
 
 #include <stdio.h>
@@ -44,6 +50,95 @@ static void *require_handle(void *handle, const char *operation)
     exit(EXIT_FAILURE);
   }
   return handle;
+}
+
+enum { FIELD_NX = 48, FIELD_NY = 54, FIELD_NZ = 3, FIELD_NT = 5 };
+
+static int write_blocks(const char *path)
+{
+  const size_t shape[3] = {FIELD_NZ, FIELD_NY, FIELD_NX};
+  size_t start[3] = {0, 0, 0}, count[3] = {1, 1, 1};
+  float values[FIELD_NX * FIELD_NY];
+  adios2_step_status status;
+  adios2_adios *adios;
+  adios2_io *io;
+  adios2_variable *variable;
+  adios2_engine *engine;
+  size_t t, z, y, x, row, n;
+
+  adios = require_handle(adios2_init_serial(), "adios2_init_serial");
+  io = require_handle(adios2_declare_io(adios, "opengrads_bp5_blocks"),
+                      "adios2_declare_io");
+  fail_error(adios2_set_engine(io, "BP5"), "adios2_set_engine(BP5)");
+  variable = require_handle(
+      adios2_define_variable(io, "field", adios2_type_float, 3, shape, start,
+                             count, adios2_constant_dims_false),
+      "adios2_define_variable(field)");
+  engine = require_handle(adios2_open(io, path, adios2_mode_write),
+                          "adios2_open");
+  for (t = 1; t <= FIELD_NT; ++t) {
+    fail_error(adios2_begin_step(engine, adios2_step_mode_append, -1.0f, &status),
+               "adios2_begin_step");
+    for (z = 0; z < FIELD_NZ; ++z) {
+      for (row = 0, start[1] = 0; row < 12; ++row, start[1] += count[1]) {
+        count[1] = 3 + row % 4;                       /* 3 + 4 + 5 + 6, three times */
+        for (start[2] = 0; start[2] < FIELD_NX; start[2] += count[2]) {
+          count[2] = 6 + (start[2] == 0 ? row % 3 : 0);
+          if (start[2] + count[2] + 6 > FIELD_NX) count[2] = FIELD_NX - start[2];
+          start[0] = z;
+          for (n = 0, y = start[1]; y < start[1] + count[1]; ++y)
+            for (x = start[2]; x < start[2] + count[2]; ++x)
+              values[n++] = (float)(x + 1 + 100 * (y + 1) + 10000 * (z + 1) + 100000 * t);
+          fail_error(adios2_set_selection(variable, 3, start, count),
+                     "adios2_set_selection(field)");
+          fail_error(adios2_put(engine, variable, values, adios2_mode_sync),
+                     "adios2_put(field)");
+        }
+      }
+    }
+    fail_error(adios2_end_step(engine), "adios2_end_step");
+  }
+  fail_error(adios2_close(engine), "adios2_close");
+  fail_error(adios2_finalize(adios), "adios2_finalize");
+  return EXIT_SUCCESS;
+}
+
+/* Fields of 2 x 3 with names that agree in their first letters or in all that
+   follows the last slash: each holds its number, from one, times 100, and more. */
+static int write_names(const char *path)
+{
+  static const char *names[] = {"micro/Mass_Mixing_Ratio_of_Cloud", "micro/Mass_Mixing_Ratio_of_Rain",
+                                "other/Mass_Mixing_Ratio_of_Rain", "2m_temperature"};
+  const size_t shape[2] = {2, 3}, start[2] = {0, 0};
+  float values[6];
+  adios2_step_status status;
+  adios2_adios *adios;
+  adios2_io *io;
+  adios2_engine *engine;
+  adios2_variable *variable;
+  size_t k, n;
+
+  adios = require_handle(adios2_init_serial(), "adios2_init_serial");
+  io = require_handle(adios2_declare_io(adios, "opengrads_bp5_names"),
+                      "adios2_declare_io");
+  fail_error(adios2_set_engine(io, "BP5"), "adios2_set_engine(BP5)");
+  engine = require_handle(adios2_open(io, path, adios2_mode_write),
+                          "adios2_open");
+  fail_error(adios2_begin_step(engine, adios2_step_mode_append, -1.0f, &status),
+             "adios2_begin_step");
+  for (n = 0; n < sizeof(names)/sizeof(names[0]); ++n) {
+    variable = require_handle(
+        adios2_define_variable(io, names[n], adios2_type_float, 2, shape, start,
+                               shape, adios2_constant_dims_true),
+        "adios2_define_variable(names)");
+    for (k = 0; k < 6; ++k) values[k] = (float)(100 * (n + 1) + k);
+    fail_error(adios2_put(engine, variable, values, adios2_mode_sync),
+               "adios2_put(names)");
+  }
+  fail_error(adios2_end_step(engine), "adios2_end_step");
+  fail_error(adios2_close(engine), "adios2_close");
+  fail_error(adios2_finalize(adios), "adios2_finalize");
+  return EXIT_SUCCESS;
 }
 
 int main(int argc, char **argv)
@@ -83,19 +178,33 @@ int main(int argc, char **argv)
   float temperature[24];
   double surface_pressure[12];
   double mask[12];
-  size_t step, z, y, x, index, nsteps;
+  size_t step, z, y, x, index, nsteps, length;
+  const char *title = "OpenGrADS BP5 attribute fixture";
+  const char *temperature_name = "Air temperature";
+  char *long_text = NULL;
   int arg;
 
+  if (argc == 3 && strcmp(argv[2], "--blocks") == 0) return write_blocks(argv[1]);
+  if (argc == 3 && strcmp(argv[2], "--names") == 0) return write_names(argv[1]);
   with_time = 1;
   nsteps = 2;
   for (arg = 2; arg < argc; ++arg) {
     if (strcmp(argv[arg], "--no-time") == 0) with_time = 0;
     else if (strcmp(argv[arg], "--steps") == 0 && arg + 1 < argc &&
              atoi(argv[arg + 1]) > 0) nsteps = (size_t)atoi(argv[++arg]);
+    else if (strcmp(argv[arg], "--long-text") == 0 && arg + 1 < argc &&
+             atoi(argv[arg + 1]) > 0) {
+      length = (size_t)atoi(argv[++arg]);
+      long_text = require_handle(calloc(length + 1, 1), "calloc(long text)");
+      memset(long_text, 't', length);
+      title = temperature_name = long_text;
+    }
     else break;
   }
   if (argc < 2 || arg != argc) {
-    fprintf(stderr, "usage: %s OUTPUT.bp [--no-time] [--steps N]\n", argv[0]);
+    fprintf(stderr, "usage: %s OUTPUT.bp [--no-time] [--steps N] [--long-text N]\n"
+                    "       %s OUTPUT.bp --blocks\n"
+                    "       %s OUTPUT.bp --names\n", argv[0], argv[0], argv[0]);
     return EXIT_FAILURE;
   }
 
@@ -156,12 +265,11 @@ int main(int argc, char **argv)
                    "adios2_define_variable_attribute(time/units)");
   }
   require_handle(adios2_define_attribute(
-                     io, "title", adios2_type_string,
-                     "OpenGrADS BP5 attribute fixture"),
+                     io, "title", adios2_type_string, title),
                  "adios2_define_attribute(title)");
   require_handle(adios2_define_variable_attribute(
                      io, "long_name", adios2_type_string,
-                     "Air temperature", "temperature", "/"),
+                     temperature_name, "temperature", "/"),
                  "adios2_define_variable_attribute(temperature/long_name)");
   require_handle(adios2_define_variable_attribute(
                      io, "units", adios2_type_string, "K",
@@ -260,5 +368,6 @@ int main(int argc, char **argv)
 
   fail_error(adios2_close(engine), "adios2_close");
   fail_error(adios2_finalize(adios), "adios2_finalize");
+  free(long_text);
   return EXIT_SUCCESS;
 }

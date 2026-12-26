@@ -134,7 +134,7 @@ gaint main (gaint argc, char *argv[])  {
  
   if (ifi==NULL) {
     command_line_help();
-    nxtcmd (rec,"Enter stn ctl filename: ");
+    nxtcmd (rec,sizeof(rec),"Enter stn ctl filename: ");
     getwrd (cname,rec,255);
     ifi = cname;
   }
@@ -412,7 +412,7 @@ gaint rc;
   return (0);
 }
 
-void gaprnt (gaint i, char *ch) {
+void gaprnt (gaint i, const char *ch) {
   printf ("%s",ch);
 }
 

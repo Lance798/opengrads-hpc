@@ -1,0 +1,48 @@
+netcdf groups_shared {
+dimensions:
+	time = 2 ;
+	lat = 2 ;
+	lon = 3 ;
+variables:
+	double time(time) ;
+		time:units = "days since 2020-01-01" ;
+		time:_Storage = "contiguous" ;
+		time:_Endianness = "little" ;
+	double lat(lat) ;
+		lat:units = "degrees_north" ;
+		lat:_Storage = "contiguous" ;
+		lat:_Endianness = "little" ;
+	double lon(lon) ;
+		lon:units = "degrees_east" ;
+		lon:_Storage = "contiguous" ;
+		lon:_Endianness = "little" ;
+
+// global attributes:
+		:_NCProperties = "version=2,netcdf=4.10.1,hdf5=2.2.0" ;
+		:_SuperblockVersion = 2 ;
+		:_IsNetcdf4 = 1 ;
+		:_Format = "netCDF-4" ;
+data:
+
+ time = 0, 1 ;
+
+ lat = 21, 22 ;
+
+ lon = 120, 121, 122 ;
+
+group: FIELDS {
+  variables:
+  	float v(time, lat, lon) ;
+  		v:_Storage = "contiguous" ;
+  		v:_Endianness = "little" ;
+
+  // group attributes:
+  data:
+
+   v =
+  111, 112, 113,
+  121, 122, 123,
+  211, 212, 213,
+  221, 222, 223 ;
+  } // group FIELDS
+}

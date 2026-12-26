@@ -1,37 +1,42 @@
 # Undo
 
-This fork can step the plot back one command at a time. Undo is **off by
-default**; turn it on and choose how many steps to keep with `set undo`.
+This fork can step the plot back one command at a time. Undo is **on from
+start-up, keeping ten steps**; `set undo` keeps another number, and
+`set undo off` turns it off.
 
 ```text
-ga-> set undo 10
-Undo is on, keeping up to 10 steps
 ga-> set gxout shaded
 ga-> display ts
 ga-> display ps
 ga-> undo
-Undid 1 step, 1 of 10 still available
+Undid 1 step; 1 more can be undone (up to 10 kept)
 ga-> clear
 ga-> undo
-Undid 1 step, 1 of 10 still available
+Undid 1 step; 1 more can be undone (up to 10 kept)
 ```
 
 The last `undo` brings back the `ts` plot that `clear` removed.
+
+`set undo 10` means the last ten commands that changed the picture can be
+undone, one `undo` at a time. Each such command is kept as a step, the
+oldest dropping out once there are ten; each `undo` takes the newest step
+back, and there is no redo. "1 more can be undone" counts the steps left
+now, and "up to 10 kept" is the setting.
 
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `set undo <steps>` | Turn undo on and keep that many steps (1 to 10000). |
-| `set undo on` | Turn undo on with the default of 10 steps. |
+| `set undo on` | Turn undo on with the default of 10 steps, as at start-up. |
 | `set undo off` | Turn undo off and release the stored steps. |
 | `set undo 0` | Same as `set undo off`. |
 | `undo` | Step the plot back one step. |
 | `undo <n>` | Step back up to `n` steps, stopping when none are left. |
-| `q undo` | Report whether undo is on, how many steps are available, and how much of the graphics buffer the current plot occupies. |
+| `q undo` | Report whether undo is on, how many steps can be undone now, and how much of the graphics buffer the current plot occupies. |
 
-Changing the step count starts a fresh stack: the steps stored under the old
-setting are released.
+Changing the step count keeps the steps already stored; when the new count
+is smaller, only the newest that fit stay. `set undo off` releases them.
 
 ## What a step is
 
@@ -39,7 +44,8 @@ One step is one command you issue that changes the picture. A command that
 draws nothing — `set gxout shaded`, `open`, `q dims` — costs no step, so `undo`
 always reaches the last thing that actually appeared.
 
-`clear` (`c`) is a step too, and so are `clear norset` and `clear graphics`:
+`clear` (`c`) is a step too, and so are `clear canvas` (`cc`), `clear norset`,
+and `clear graphics`:
 undoing it brings the cleared picture back, and the steps taken on that
 picture can then be undone in turn.
 
@@ -48,6 +54,10 @@ A script counts as a single step, however much it draws: running
 last line. A script that starts with `c`, as many do, is undone back to the
 picture from before it. Commands issued through the Python interface are
 counted individually, like typed commands.
+
+An animation is a single step as well: `animate`, a script with double
+buffering, or a `display` that runs through a range of times. Undoing it brings
+back the picture from before it, also when Ctrl-C had stopped it on the way.
 
 ## What undo restores, and what it does not
 
@@ -85,7 +95,7 @@ For example, after `display ts` (a line plot), `display ts*10` and `undo`, the
 next line plot gets the axis range it would get on a cleared page, not the
 range of the undone plot.
 
-Settings are not rolled back, with two exceptions, both of which make undo
+Settings are not rolled back, with three exceptions, all of which make undo
 reverse what the command did:
 
 - A display uses up the options that apply to one display only (`set cint`,
@@ -94,6 +104,13 @@ reverse what the command did:
   the display can be issued again as it was.
 - A clear resets options such as `set vrange`, `set xlint`, `set xlabs`, and
   `set grads off`; undoing it gives them back.
+- An animation by a script changes the time and other settings for its frames;
+  undoing it puts back all that were in force before.
+
+`cc` also remembers explicitly selected one-display settings for reuse on the
+next canvas. Undo restores that remembered style along with the picture;
+settings issued after the undone command still take precedence. See
+[CLEAR_CANVAS.md](CLEAR_CANVAS.md).
 
 Either way, an option you have set since keeps your new value. Everything
 else keeps its current value:
@@ -117,9 +134,9 @@ drop the stored steps. After that, `undo` reports `Nothing to undo` until new
 drawing happens. This covers:
 
 - `reset` and `reinit`.
-- `swap`, `set dbuff on`, and `set dbuff off`. Undo and double buffering do not
-  mix: in double-buffering mode every frame resets the stack, and a clear
-  there is not a step.
+- `set dbuff on`, typed at the prompt. There are no steps until
+  `set dbuff off`: each `swap` begins a new picture. A script that turns double
+  buffering on and off again is one step, as above.
 - `clear hbuff`.
 - A graphics-buffer allocation failure, which disables buffering for the
   current plot.
@@ -128,7 +145,8 @@ When the stack is full, the oldest step goes, and with it the picture a clear
 kept, if that was the step.
 
 `set undo` itself is a session setting: `reinit` drops the stored steps but
-leaves undo on.
+leaves undo as it was set. To start without undo, put `set undo off` in a
+script run at start-up (`grads -c 'set undo off'`).
 
 ## Cost
 

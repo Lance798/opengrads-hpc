@@ -1,0 +1,6 @@
+mkdocs==1.6.1
+mkdocs-material==9.8.3
+jieba==0.42.1
+# for samples/make.py: with other versions its numbers, which the pages show, could change
+numpy==2.4.6
+netCDF4==1.7.6

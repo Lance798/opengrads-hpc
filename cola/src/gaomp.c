@@ -27,8 +27,11 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <stdio.h>
 
+#include "grads.h"
 #include "gaomp.h"
+#include "gatime.h"
 
 #ifndef USEOPENMP
 #define USEOPENMP 0
@@ -73,6 +76,7 @@ void ga_omp_init(void) {
 gaint ga_omp_set_threads(gaint threads) {
   ga_omp_init();
   if (threads < 1) return 1;
+  if (threads!=ga_omp_threads) ga_time_shutdown();
 #if USEOPENMP == 1
   ga_omp_threads = threads;
   omp_set_num_threads(ga_omp_threads);
@@ -97,6 +101,11 @@ gaint ga_omp_enabled(void) {
 }
 
 gaint ga_omp_parallelize(gaint cells) {
+gaint eligible;
   ga_omp_init();
-  return ga_omp_threads > 1 && cells >= GA_PARALLEL_MIN_CELLS;
+  eligible = ga_omp_threads > 1 && cells >= GA_PARALLEL_MIN_CELLS;
+#if USEOPENMP == 1
+  if (eligible && !omp_in_parallel()) ga_perf_kernel();
+#endif
+  return eligible;
 }

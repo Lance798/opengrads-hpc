@@ -464,9 +464,9 @@ void CB_CmdLine(Widget w, void *data)
 
   while (rc>-1) {
 #if READLINE == 1
-    nxrdln(&cmd[0],"ga->> ");
+    nxrdln(&cmd[0],sizeof(cmd),"ga->> ");
 #else
-    nxtcmd(&cmd[0],"ga>>");
+    nxtcmd(&cmd[0],sizeof(cmd),"ga>>");
 #endif
     if ( cmd[0] == '.' ) 
     {

@@ -35,7 +35,7 @@
 #include <stdio.h>
 int gaudi (void *pcm) { return 0; }
 int   gaudc (char *com ) {return -1; }              /* Execute a UDC */
-void* gaudf (char *name) { return (void *) NULL; }  /* Return pointer to UDF handler */
+void* gaudf (const char *name) { return (void *) NULL; }  /* Return pointer to UDF handler */
 
 #else
 
@@ -57,8 +57,8 @@ char * nxtwrd(char * ch);
 /* Private Data */
 
 static char pout[256];   /* Build error msgs here */
-static char Com[1024];
-static char Cmd[1024];
+static char Com[8193];   /* a line typed at the prompt has up to 8191 characters */
+static char Cmd[8193];
 
 static      gaudx_t *Udx =      (gaudx_t *) NULL; 
 static struct gacmn *Pcm = (struct gacmn *) NULL;
@@ -68,7 +68,7 @@ static struct gacmn *Pcm = (struct gacmn *) NULL;
 static gaudx_t * gaudx_create  (char *filename);
 static void      gaudx_destroy (gaudx_t *self);
 
-static gaudx_t * gaudx_find    (gaudx_t *self, char *name, int which);
+static gaudx_t * gaudx_find    (gaudx_t *self, const char *name, int which);
 static void      gaudx_summary (gaudx_t *udx, int which, int fmt);
 static void      gaudx_query   (gaudx_t *self, int fmt);
 static void      gaudx_append  (gaudx_t *self, gaudx_t *another);
@@ -123,11 +123,11 @@ int gaudc (char *com_) {
   if ( !com_ ) return -1;
 
   /* Check for all spaces */
-  getstr(com=Com,com_,1024); /* handles blank line */
+  getstr(com=Com,com_,8192); /* handles blank line */
   if ( strlen(com)==0 ) return -1;
 
   /* case insensitive version of input string */
-  strncpy(cmd=Cmd,com_,1023); cmd[1023]='\0';
+  strncpy(cmd=Cmd,com_,8192); cmd[8192]='\0';
   lowcas(cmd);
 
   /* Handle UDX related commands */
@@ -213,7 +213,7 @@ int gaudf_ (struct gafunc *pfc, struct gastat *pst) {
 }
 
 /* -- Return pointer to handler of UDF 'name' -- */
-void* gaudf (char *name) {                
+void* gaudf (const char *name) {                
   gaudx_t *udx_;
   int (*fpntr)(struct gafunc *, struct gastat *);  
   /* Check if initialized */
@@ -311,9 +311,9 @@ static gaudx_t * gaudx_create(char *filename) {
 
         /* Handle ^/$ in DLL file name */
         if ( argv[4][0]=='^' || argv[4][0]=='$' ) {
-          udx->fname = (char *) malloc (strlen(argv[4])+strlen(cname)+1);
+          udx->fname = (char *) malloc (4096);
           if ( !udx->fname ) goto memerr;
-          fnmexp(udx->fname,argv[4],cname);
+          fnmexp(udx->fname,4096,argv[4],cname);
         } else
           STRCPY(udx->fname,argv[4]);
 
@@ -463,7 +463,7 @@ static void gaudx_summary (gaudx_t *udx, int which, int fmt) {
 
 /* Check whether an extention exists; returns UDX_CMD, UDX_FUN or -1 (error) */
 
-static gaudx_t * gaudx_find(gaudx_t *udx, char *name, int which) {
+static gaudx_t * gaudx_find(gaudx_t *udx, const char *name, int which) {
   udx = (gaudx_t *) udx->root;
   while (udx) { 
     if ( cmpwrd(udx->name,name) && udx->type==which ) return udx;
