@@ -68,8 +68,9 @@ for sequential in (False,True):
 (root/'data.dat').write_bytes(struct.pack('<%df'%(nx*ny*(nz+1)*nt),*[value(v,z,t,i) for t in range(nt) for v,z in ((0,0),(0,1),(1,0)) for i in range(nx*ny)]))
 descriptor('tabs.ctl'); (root/'tabs.ctl').write_text((root/'tabs.ctl').read_text().replace(' ','\t'))
 (root/'folder').mkdir(); descriptor('folder.ctl')
-out=run('open tabs.ctl','open folder','d b')
-assert 'is open as file 1' in out[0] and 'is open as file 2' in out[1] and 'Contouring' in out[2],out
+out=run('open tabs.ctl','q file','open folder','d b')
+assert 'is open as file 1' in out[0] and 'is open as file 2' in out[2] and 'Contouring' in out[3],out
+assert re.search(r'^ +a +2 +99 +first\n +b +0 +99 +second$',out[1],re.M),out[1]          # the name was a_2_99_first
 
 # A circular file, with toff in front of tdef or behind it, and wrong ones
 tdef='tdef %d linear 00z01jan2000 1dy'%nt

@@ -2,7 +2,7 @@
 
 opengrads-hpc 是用指令畫圖、分析天氣、氣候與模式資料的工具。它以 OpenGrADS 2.2.1 為基礎，ctl 檔、指令和腳本都和原本的 GrADS 相同，另外加上多核心計算、ADIOS2/BP5 讀取、在終端機直接看圖，並修正了一些會算錯的函數。
 
-[開始使用](quickstart.md){ .md-button .md-button--primary } [安裝](install.md){ .md-button }
+[開始使用](quickstart.md){ .md-button .md-button--primary } [圖庫](gallery.md){ .md-button } [安裝](install.md){ .md-button }
 
 ```grads
 open model.ctl

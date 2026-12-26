@@ -37,6 +37,7 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | A GRIB descriptor that got or lost a variable after `gribmap`<br><small>Temperature at 500 hPa, 266.4 K. From the second time on, values came from another level or variable.</small> | `set t 2`<br>`d ta` | 288.7 | **`open` says to run `gribmap` again** | <span class="since" title="Since this version">1.0.18+</span> |
 | The second member of an ensemble in files that `xdfopen` takes as one | `set e 2`<br>`d v` | missing | **1210** | <span class="since" title="Since this version">1.0.18+</span> |
 | Levels that a descriptor names for `xdfopen`<br><small>`zdef plev`, with 1000, 850, and 500 hPa in the file. They were upside down.</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="Since this version">1.0.18+</span> |
+| Levels of a file without units, 1000 to 500<br><small>With the attribute `axis`; without it the original does not open the file. They were upside down.</small> | `set z 1`<br>`q dims` | Lev = 500 | **Lev = 1000** | <span class="since" title="Since this version">1.0.18+</span> |
 | Numbers written with `set fwex`, for a region in degrees<br><small>5 by 6 grid points. The rest came from beside the grid.</small> | `set lon 101 120`<br>`d ts` | 230 numbers | **30 numbers** | <span class="since" title="Since this version">1.0.18+</span> |
 | Title of a NetCDF-4 file, if it is of the type string<br><small>So are the descriptions of the variables, which were empty.</small> | `q file` | M | **Monthly rainfall** | <span class="since" title="Since this version">1.0.18+</span> |
 
@@ -81,7 +82,7 @@ Each row was run in both programs. The right answers can be worked out by hand. 
 | A function call inside of another<br><small>Only when the inner one has several arguments.</small> | `subwrd(sublin(result,2),8)` | “Unmatched parens” | **works** | <span class="since" title="Since this version">1.0.17+</span> |
 | Saving a picture after `swap`<br><small>Also after an animation.</small> | `'swap'`<br>`'printim plot.png'` | an empty page | **the picture on the screen** | <span class="since" title="Since this version">1.0.17+</span> |
 | Last line without a line end, or a tab before a command | `say 'last line'` | not run, garbled | **works** | <span class="since" title="Since this version">1.0.17+</span> |
-| Grid numbers of a place on the page, after a plot with exchanged axes<br><small>With `set xyrev on`, or time by height.</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="Since this version">1.0.18+</span> |
+| Grid numbers of a place on the page, after certain plots<br><small>With `set xyrev on`, time by height, or a line on top of a map.</small> | `q xy2gr 5 4` | Zdim = 131 | **Zdim = 3.25** | <span class="since" title="Since this version">1.0.18+</span> |
 
 ## Plots that were empty or wrong {#plots}
 

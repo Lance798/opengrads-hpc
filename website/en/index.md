@@ -6,7 +6,7 @@ scripts work as before. Added are calculations on several processor cores, a rea
 ADIOS2/BP5, pictures in the terminal, and corrections of functions that gave wrong
 numbers.
 
-[First plots](quickstart.md){ .md-button .md-button--primary } [Install](install.md){ .md-button }
+[First plots](quickstart.md){ .md-button .md-button--primary } [Gallery](gallery.md){ .md-button } [Install](install.md){ .md-button }
 
 ```grads
 open model.ctl

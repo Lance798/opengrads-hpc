@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """Verify the tool that runs scripts with two versions. Two small programs stand in for GrADS."""
 from pathlib import Path
-import struct
 import subprocess
 import sys
 import tempfile
 import unittest
-import zlib
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT/'release/try-scripts.py'
@@ -52,10 +50,10 @@ class TryScripts(unittest.TestCase):
             (folder/'opengrads').chmod(0o755)
         (self.root/'mine').mkdir()
 
-    def tool(self, *scripts):
+    def tool(self, *scripts, options=()):
         for name, text in scripts:
             (self.root/'mine'/name).write_text(text)
-        process = subprocess.run([sys.executable, str(TOOL), 'version old', 'version new']+['mine/'+name for name, _ in scripts],
+        process = subprocess.run([sys.executable, str(TOOL), 'version old', 'version new', *('mine/'+name for name, _ in scripts), *options],
                                  cwd=self.place.name, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
         return process.returncode, process.stdout
 
@@ -65,7 +63,6 @@ class TryScripts(unittest.TestCase):
         (self.root/'mine/map.png').write_text('of my own')
         code, text = self.tool(('same.gs', '''
 shade = int(Path('data.txt').read_text())
-assert not Path('map.png').exists()
 some = [(x, y, shade*x*y % 251) for x in range(40) for y in range(20)]
 png('map.png', 100, 60, [0, 1, 2, 3, 4] if number else [4, 0, 3], some)
 png('dated.png', 100, 60, [1], some+[(95, 59, number)])
@@ -104,6 +101,47 @@ Path('list.txt').write_text('1 2 3')
         self.assertNotEqual(code, 0)
         self.assertIn('is something else', text)
         self.assertTrue((self.root/'trial/older').is_dir())
+
+    def test_your_files_stay(self):
+        """Whatever a script does to the files beside it, and to those in folders and behind links."""
+        mine, away = self.root/'mine', self.root/'away'
+        (mine/'out/deep').mkdir(parents=True)
+        (mine/'.git').mkdir()
+        away.mkdir()
+        names = ['result.nc', 'data.txt', 'out/result.nc', 'out/deep/only.dat', 'gone.txt', 'linked/there.nc', 'one.nc', '.git/config']
+        (mine/'linked').symlink_to(away)
+        (mine/'up').symlink_to(mine)
+        for name in names[:-2]+names[-1:]:
+            (mine/name).write_text('of my own')
+        (away/'one.nc').write_text('of my own')
+        (mine/'one.nc').symlink_to(away/'one.nc')
+        (mine/'data.txt').chmod(0o444)
+        before = {name: ((mine/name).read_text(), (mine/name).stat().st_mtime_ns) for name in names}
+        code, text = self.tool(('writes.gs', """
+assert Path('data.txt').read_text() == 'of my own' and not Path('.git').exists() and not Path('up').exists()
+for name in 'result.nc', 'out/result.nc', 'linked/there.nc', 'one.nc', 'new.nc': Path(name).write_text('%d' % number)
+Path('gone.txt').unlink()
+"""))
+        self.assertEqual({name: ((mine/name).read_text(), (mine/name).stat().st_mtime_ns) for name in names}, before)
+        self.assertEqual(sorted(str(p.relative_to(self.root/'trial/new/1-writes')) for p in (self.root/'trial/new/1-writes').rglob('*') if p.is_file()),
+                         ['linked/there.nc', 'new.nc', 'one.nc', 'out/result.nc', 'result.nc'])
+        self.assertFalse((self.root/'trial/new/1-writes/out/deep').exists())
+        self.assertRegex(text, r'result\.nc +not the same file, please look at both')
+        self.assertEqual(code, 0, text)
+
+    def test_large_files(self):
+        """They are not copied without asking, and used themselves if they are named."""
+        with open(str(self.root/'mine/large.dat'), 'wb') as large:
+            large.truncate(1200000000)                      # takes no room on the disk
+        script = ('large.gs', "assert Path('large.dat').is_symlink() and Path('large.dat').stat().st_size == 1200000000\npng('a.png', 9, 9, [0], [])\n")
+        code, text = self.tool(script)
+        self.assertNotEqual(code, 0)
+        self.assertIn('--link large.dat', text)
+        self.assertFalse((self.root/'trial').exists())
+        code, text = self.tool(script, options=['--link', 'large.dat'])
+        self.assertEqual(code, 0, text)
+        self.assertRegex(text, r'a\.png +the same')
+        self.assertTrue((self.root/'mine/large.dat').is_file())
 
     def test_what_is_missing(self):
         for arguments, said in ((['nowhere', 'version new', 'a.gs'], 'There is no opengrads'), (['version old', 'version new', 'a.gs'], 'There is no script')):

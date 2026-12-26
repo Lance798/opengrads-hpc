@@ -49,6 +49,22 @@
 .md-typeset .gallery figcaption p { margin: 0 0 .5em; }
 .md-typeset .gallery figcaption .highlight { margin: 0; }
 
+/* the gallery, and each picture beside its commands */
+.md-typeset .shots > p { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 9.2rem), 1fr)); gap: 1.2rem 1rem; margin: 1em 0 2em; }
+.md-typeset .filter input { width: 100%; max-width: 24rem; padding: .45rem .7rem; font: inherit; font-size: .76rem; color: inherit; background: var(--md-default-bg-color); border: 1px solid var(--md-default-fg-color--lighter); border-radius: .2rem; }
+.md-typeset .filter input:focus { outline: 2px solid var(--md-typeset-a-color); outline-offset: 1px; }
+.md-typeset .shots a[hidden] { display: none; }
+.md-typeset .shots a { color: inherit; font-size: .72rem; line-height: 1.45; }
+.md-typeset .shots img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; margin-bottom: .35rem; }
+.md-typeset .shots a:hover, .md-typeset .shots a:focus-visible { color: var(--md-typeset-a-color); }
+.md-typeset .shots a:hover img, .md-typeset .shots a:focus-visible img { border-color: var(--md-typeset-a-color); }
+.md-typeset .back::before { content: "\2190\00a0"; }
+.md-typeset .back + h1, .md-typeset p:has(> .back) + h1 { margin-top: .4rem; }
+.md-typeset .example { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.4rem; align-items: start; }
+.md-typeset .example img { width: 100%; }
+.md-typeset .example > div > :first-child { margin-top: 0; }
+@media (min-width: 76.25em) { .md-typeset .example { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); } }
+
 /* the start page */
 .md-typeset .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.6rem), 1fr)); gap: 1.4rem 1rem; margin: 1.2em 0 2em; }
 .md-typeset .cards p { margin: 0; line-height: 1.5; }

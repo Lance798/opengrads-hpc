@@ -25,8 +25,8 @@
 *
 * It repeats the commands behind the picture (q commands) for each time and shows
 * a frame when all of it is drawn. The time is in the lower right corner. The
-* last frame stays as the picture. Ctrl-C stops on the way, and undo brings the
-* picture from before the animation back.
+* last frame stays as the picture, and what was set stays set. Ctrl-C stops on the
+* way, and undo brings the picture from before the animation back.
 *
 * set t 1 last and then d does this for one variable; with two, each would run
 * through all the times by itself.
@@ -206,6 +206,7 @@ function main(args)
 * The levels of the picture. GrADS knows them for the last shading and the last
 * contours; if there is more of either, draw it all once more to ask each time.
   if (shaded > 1 | lines > 1)
+    'reset settings keep'
     'set dbuff on'
     i = 1
     while (i <= n)
@@ -220,12 +221,13 @@ function main(args)
       if (kind.i != ''); rc = levels(i,kind.i); endif
       i = i + 1
     endwhile
-    if (gs = ''); 'set dbuff on'; endif
+    if (gs = ''); 'reset settings keep'; 'set dbuff on'; endif
   endif
   if (gs != '')
     rc = script(n,at,dim,first,last,step,sec,frames,look,mp4,fps,gs)
     if (shaded > 1 | lines > 1)
       'set dbuff off'
+      'reset settings'
       i = 1
       while (i <= n)
         _cmd.i
@@ -260,13 +262,6 @@ function main(args)
 * Leaving double buffering clears the page, so draw the last one to stay
   'set dbuff off'
   rc = draw(n,at,dim,stay)
-  if (_clock = 1); 'set timelab on'; endif
-* and strings are drawn as before
-  i = 1
-  while (i <= n)
-    if (subwrd(_cmd.i,1) = 'set' & (subwrd(_cmd.i,2) = 'string' | subwrd(_cmd.i,2) = 'strsiz')); _cmd.i; endif
-    i = i + 1
-  endwhile
   if (mp4 != ''); rc = movie(frames,frame,fps,mp4,dir,ready); endif
 return
 
@@ -330,8 +325,11 @@ function movie(frames,n,fps,name,dir,ready)
   say '  'first
 return 1
 
-* One frame: all the commands, with the time in place of the one in the picture
+* One frame: all the commands, with the time in place of the one in the picture. They
+* are meant for a GrADS that has just started, not for one with the settings of the
+* last layer of the frame before.
 function draw(n,at,dim,now)
+  'reset settings keep'
   if (at = 0); 'set 'dim' 'now; endif
   if (_clock = 1); 'set timelab off'; endif
   i = 1
@@ -363,14 +361,12 @@ function draw(n,at,dim,now)
   'set string 1 br 4 0'
   'set strsiz 0.12 0.13'
   'draw string 'x' 0.0801 'label
-* back to what they are when GrADS starts
-  'set string 1 bl 3 0'
-  'set strsiz 0.1 0.12'
 return 0
 
 * A script that does the same: the picture is a function in it, called in a loop
 function script(n,at,dim,first,last,step,sec,frames,look,mp4,fps,file)
-  if (substr(file,math_strlen(file)-2,3) != '.gs'); file = file'.gs'; endif
+  k = math_strlen(file)
+  if (k < 4); file = file'.gs'; else; if (substr(file,k-2,3) != '.gs'); file = file'.gs'; endif; endif
   mark = '* Written by GrADS (animate)'
   old = read(file)
   if (sublin(old,1) != 1); rc = close(file); endif
@@ -426,6 +422,7 @@ function script(n,at,dim,first,last,step,sec,frames,look,mp4,fps,file)
   rc = write(file,'')
   rc = write(file,'* The picture for one 'name(dim))
   rc = write(file,'function frame('dim')')
+  rc = write(file,"  'reset settings'")
   setting = "  'set "dim" '"dim
   if (at = 0); rc = write(file,setting); endif
   if (_clock = 1); rc = write(file,"  'set timelab off'"); endif

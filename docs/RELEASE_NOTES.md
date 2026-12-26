@@ -29,6 +29,8 @@ Only in opengrads-hpc:
   1.0.14 to 1.0.16, and refused by 1.0.17.
 - Many files opened as one by `xdfopen` with `options template 365_day_calendar`: from
   March of a leap year on, the values were those of the day before, in 1.0.9 to 1.0.17.
+- `animate` with several layers in 1.0.17: a level, region, or option that was set
+  between two `d` was in effect for the first of them, too, in every frame.
 
 The GrADS baseline remains `2.2.1.oga.1`.
 
@@ -43,6 +45,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - **`animate -gs movie`** writes the animation as a script with a loop, for you to
   change. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
+- **`reset settings`** gives all options and dimensions their defaults and leaves the
+  page as it is, for scripts that draw one frame after the other.
 - **Names of any length** for variables, for what `define` makes, and for members of
   an ensemble. They were cut after 15 letters, so that `mass_mixing_ratio_of_cloud`
   and `mass_mixing_ratio_of_rain` had the same name. The short names still work.
@@ -78,7 +82,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
 - Colors and lines where they cross a corner of the frame, and arrows and error bars
   that lie on the frame (ARM and macOS).
 - `q w2gr`, `q xy2gr`, and the like after a plot of time by height or with
-  `set xyrev on`, and after the data of the plot were closed or undefined.
+  `set xyrev on`, for a line on top of a map, and after the data of the plot were
+  closed or undefined.
 
 ### Fixed
 
@@ -92,6 +97,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
   shape has.
 - Titles and descriptions of NetCDF-4 files that are of the type string had one letter,
   or none.
+- With tabs between them, the number of levels and the rest of the line were taken for a
+  part of a variable's name, and a descriptor with `dtype netcdf` did not open.
 - `undo` brings back all labels of `set xlabs` and `set ylabs`. It was the first one
   only, and the next plot read memory beyond it.
 
@@ -140,6 +147,10 @@ The GrADS baseline remains `2.2.1.oga.1`.
   files take them as one, and an `edef` with the size needs no variable for the members
   in the files. The records are read by the same functions as those of `open`, so that
   `ydef` knows `gaust62`, and a list of names can go on in the next line.
+- **`reset settings`** gives the options and the dimensions their defaults, as `reset`
+  does, but leaves the page as it is and double buffering on. In a script it is the
+  first command of each frame. With `reset settings keep` what was set before comes
+  back when the script ends.
 - **`undo` takes an animation back as one step,** with the settings from before:
   one by `animate`, by a script with double buffering, or by `d` through a range of
   times, also one that Ctrl-C stopped.
@@ -186,6 +197,13 @@ The GrADS baseline remains `2.2.1.oga.1`.
   271. In a calculation with several workers it depended on them which file came
   first. Each file is now read by its own. A variable that is missing in one file no
   longer counts as missing in the others.
+- **Animations of several layers.** Each frame of `animate`, also with `-mp4`, went on
+  with the settings that the frame before had ended with. A picture of wind at 1000 hPa
+  with heights at 500 hPa had the wind at 500 hPa in all frames, and after
+  `set xlab off` in front of the second `d` the axis had no labels. Now every frame is
+  what the same commands draw by hand, whatever has been set after the picture, and
+  the settings of yours are as before when it ends. `animate -gs ab`, a name of one or
+  two letters, ended with an error.
 - **A dimension fixed by its number in a NetCDF descriptor,** as in
   `w=>w1 40 t,1,z,y,x` for the second of several forecast steps. Since 1.0.14 the
   last dimension after such a number was not read, so that every X had the value of
@@ -206,7 +224,9 @@ The GrADS baseline remains `2.2.1.oga.1`.
   drawn from it was undefined; evenly spaced levels, such as 1000, 900, and 800 hPa, were
   at -8900, -18900, and -28900. Unevenly spaced ones were right.
 - **Levels without units with `sdfopen`** were upside down at random, as was the vertical
-  axis then. They now go up.
+  axis then. They now go up, and those that are pressures go down from the ground: by
+  the name of the variable, such as `plev`, or because the file has 1000 first and 500
+  after it. The attribute `positive` still decides where there is one.
 - **Binary files.** `options sequential` with numbers of one or two bytes gave values from
   places beside, from the second time on. So did headers and trailers that are no
   multiple of four bytes with such numbers.
@@ -227,7 +247,8 @@ The GrADS baseline remains `2.2.1.oga.1`.
   from before, and wrote what lay beside the grid in memory. `set fwrite -ex` did
   nothing, and is now the same as `set fwex`.
 - **Positions.** After a plot with exchanged axes, `q w2gr` and `q xy2gr` gave wrong
-  numbers. After `undefine`, `close`, a new `define`, or undo, and always after a time
+  numbers. So did `q xy2gr` and `q gr2xy` for the axis of values of a line that was
+  drawn on top of a map, and for stations there. After `undefine`, `close`, a new `define`, or undo, and always after a time
   series of a station, `q gr2w`, `q xy2gr`, and the like read memory that had been given
   back. `q xy2gr` left heights of -999 and below as they were.
 - `q w2gr` after `tloop` or `eloop` returned the coordinate itself instead of the
@@ -246,9 +267,9 @@ The GrADS baseline remains `2.2.1.oga.1`.
   number beyond 31 read past its list.
 - **Descriptors.** `vars 0` and a negative number; a member of an ensemble that begins in
   front of the time axis; `toff` in front of `tdef`; a date without a month; a tab behind
-  the size of an axis; the seconds of BUFR times; a directory with the name of the
-  descriptor. A damaged index or station map is told instead of being read beyond its
-  end.
+  the size of an axis, or behind the name of a variable; the seconds of BUFR times; a
+  directory with the name of the descriptor. A damaged index or station map is told
+  instead of being read beyond its end.
 - **NetCDF.** Files with more than 100 dimensions, or with names of dimensions longer than
   128 letters, ended GrADS. An attribute of the type string was cut to one letter in the
   title, and to nothing in the description of a variable. An axis whose values are all the

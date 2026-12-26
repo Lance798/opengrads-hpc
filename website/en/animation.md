@@ -36,7 +36,7 @@ draw title Cloud water path and rising air
 animate
 ```
 
-![The last frame: cloud water path with contours of vertical wind](img/animation-whole.webp){ width="640" loading=lazy }
+![Cloud water path with contours of vertical wind, at all times](img/animation-whole.webp){ width="640" loading=lazy }
 
 | Command | What it shows |
 | --- | --- |
@@ -78,8 +78,9 @@ while (t <= 7)
 endwhile
 ```
 
-Add your own commands to `frame`: a second panel, or a title that changes. At its end
-the time is in `label`, so for a title with the time put
+Add your own commands to `frame`: a second panel, or a title that changes. Options
+belong there, too, since each frame begins with `reset settings`, which gives them their
+defaults. At the end of `frame` the time is in `label`, so for a title with the time put
 `'draw title Cloud water at 'label` before `return`. Save the script under another
 name, since `animate` replaces the ones that it wrote itself.
 

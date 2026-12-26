@@ -93,7 +93,7 @@ d ta-273.15
 
 <div class="gallery" markdown>
 <figure markdown>
-![詳見[風場](vectors.md)](img/plots-vector.webp){ loading=lazy }
+![每個格點一支箭頭](img/plots-vector.webp){ loading=lazy }
 <figcaption markdown>
 **箭頭**　詳見[風場](vectors.md)。
 
