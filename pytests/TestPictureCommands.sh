@@ -337,14 +337,14 @@ class Frames(unittest.TestCase):
                 self.assertEqual(pixels('%s%03d.png' % (name, t)), pixels('hand%d.png' % t), (name, t))
             self.assertEqual(pixels('last.png'), pixels('hand%d.png' % NT), name)
         # by hand in a script: the page and double buffering stay as they are
-        out = grads('open grid.ctl', 'set z 2', 'set gxout shaded', 'd a', 'reset settings', 'q dims', 'q gxout', 'd b',
-                    'printim both.png', 'q commands', 'reset settings now', 'c', 'd a', 'set gxout shaded', 'reset settings',
-                    'd b', 'printim one.png', 'q commands')
-        self.assertIn('Lev = 1000', out[5])
-        self.assertIn('2D Graphic, 1 expr = Contour', out[6])
-        self.assertIn('reset settings', out[9])
-        self.assertIn('Invalid option', out[10])
-        for text, name in (out[9], 'both.png'), (out[17], 'one.png'):
+        out = grads('open grid.ctl', 'set timelab off', 'set z 2', 'set gxout shaded', 'd a', 'reset settings', 'q dims', 'q gxout',
+                    'set timelab off', 'd b', 'printim both.png', 'q commands', 'reset settings now', 'c', 'd a',
+                    'set gxout shaded', 'reset settings', 'set timelab off', 'd b', 'printim one.png', 'q commands')
+        self.assertIn('Lev = 1000', out[6])
+        self.assertIn('2D Graphic, 1 expr = Contour', out[7])
+        self.assertIn('reset settings', out[11])
+        self.assertIn('Invalid option', out[12])
+        for text, name in (out[11], 'both.png'), (out[20], 'one.png'):
             self.assertIn(SAME, text)
             grads(*[line for line in text.strip().splitlines() if line[:1] != '*'], 'printim again.png')
             self.assertEqual(pixels(name), pixels('again.png'))

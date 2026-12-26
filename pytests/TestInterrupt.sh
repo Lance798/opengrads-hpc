@@ -242,7 +242,8 @@ class Interrupted(unittest.TestCase):
 
     def test_animation_script(self):
         """The one of the library, also while it waits between frames. Undo goes back to the picture before."""
-        picture = ['reset', 'set t 7', 'set gxout shaded', 'd a']
+        # without the time of day in the corner: the minute can change between the two pictures
+        picture = ['reset', 'set timelab off', 'set t 7', 'set gxout shaded', 'd a']
         grads = self.start('open many.ctl', *picture, 'printim before.png x600 y450', 'animate 1 500')
         for options in '1 500', '1 3 -sec 5':
             if '-sec' in options:

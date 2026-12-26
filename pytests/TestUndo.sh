@@ -327,9 +327,11 @@ fi
 # The rendered output after an undo must match the shorter sequence exactly.
 # The data plot is the demanding case: it fills more than one buffer in the
 # chain, so the rewind has to cross a buffer boundary.
+# set timelab off: the minute in the corner can change between two pictures
 run_grads "$hardcopy" > "$test_root/rewound.log" <<GRADS_COMMANDS
 set undo 5
 open $model_ctl
+set timelab off
 set gxout shaded
 d ts
 set gxout contour
@@ -342,6 +344,7 @@ GRADS_COMMANDS
 
 run_grads "$hardcopy" > "$test_root/direct.log" <<GRADS_COMMANDS
 open $model_ctl
+set timelab off
 set gxout shaded
 d ts
 printim $test_root/direct.png
@@ -360,6 +363,7 @@ GRADS_SCRIPT
 run_grads "$hardcopy" > "$test_root/unclear.log" <<GRADS_COMMANDS
 set undo 5
 open $model_ctl
+set timelab off
 set gxout shaded
 d ts
 c
@@ -373,6 +377,7 @@ GRADS_COMMANDS
 run_grads "$hardcopy" > "$test_root/unscript.log" <<GRADS_COMMANDS
 set undo 5
 open $model_ctl
+set timelab off
 set gxout shaded
 d ts
 run $test_root/clearplot.gs
@@ -387,6 +392,7 @@ GRADS_COMMANDS
 run_grads "$hardcopy" > "$test_root/unmask.log" <<GRADS_COMMANDS
 set undo 5
 open $model_ctl
+set timelab off
 set gxout contour
 set clab masked
 d ts
@@ -400,6 +406,7 @@ GRADS_COMMANDS
 
 run_grads "$hardcopy" > "$test_root/mask.log" <<GRADS_COMMANDS
 open $model_ctl
+set timelab off
 set gxout contour
 set clab masked
 d ts
@@ -414,6 +421,7 @@ GRADS_COMMANDS
 run_grads "$hardcopy" > "$test_root/relabel.log" <<GRADS_COMMANDS
 set undo 5
 open $model_ctl
+set timelab off
 set lat 0
 set grads off
 set xlabs Jan | Feb | March | April | May
@@ -428,6 +436,7 @@ GRADS_COMMANDS
 
 run_grads "$hardcopy" > "$test_root/label.log" <<GRADS_COMMANDS
 open $model_ctl
+set timelab off
 set lat 0
 set grads off
 set xlabs Jan | Feb | March | April | May
