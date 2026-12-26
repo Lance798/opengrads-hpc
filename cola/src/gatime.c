@@ -142,9 +142,11 @@ static int time_capture(struct time_inputs *inputs,const char *name,struct gafil
     if(f->linear[d]!=0 && f->linear[d]!=1)return 0;
     /* DEFINE owns standard copied coordinate arrays. Their representation
        agrees with CPSCAL, including all levels outside a cropped profile. */
-    if(d!=3 && (f->gr2ab[d]!=(f->linear[d] ? liconv : gr2lev) ||
-                f->ab2gr[d]!=(f->linear[d] ? liconv : lev2gr)))return 0;
-    w.size[d]=f->dnum[d];w.offset[d]=f->dimoff[d];w.linear[d]=f->linear[d];
+    if(d!=3 && !(f->linear[d] && f->gr2ab[d]==countconv && f->ab2gr[d]==countconv) &&
+       (f->gr2ab[d]!=(f->linear[d] ? liconv : gr2lev) ||
+        f->ab2gr[d]!=(f->linear[d] ? liconv : lev2gr)))return 0;
+    w.size[d]=f->dnum[d];w.offset[d]=f->dimoff[d];
+    w.linear[d]=d!=3 && gacounted(f->gr2ab[d]) ? 2 : f->linear[d];   /* 2: it counts */
     for(a=0;a<2;a++) {
       double *axis=a ? f->abvals[d] : f->grvals[d];
       if(!axis)return 0;
@@ -474,7 +476,7 @@ static int time_receiveinputs(int fd,struct time_config *c,struct gacmn *pcm) {
     count=time_definition_count(w.size);if(!count)return 1;
     bytes=sizeof(w)+count*(sizeof(double)+1);
     for(d=0;d<5;d++) {
-      if(w.linear[d]!=0 && w.linear[d]!=1)return 1;
+      if(w.linear[d]<0 || w.linear[d]>2)return 1;
       for(a=0;a<2;a++) {
         n=w.axis[a][d];
         if((d==3 && n!=8) || (d!=3 && w.linear[d] && n!=3) ||
@@ -491,9 +493,9 @@ static int time_receiveinputs(int fd,struct time_config *c,struct gacmn *pcm) {
     node->pfi=f;node->abbrv=gakeep(w.name,strlen(w.name));
     node->pforw=pcm->pdf1;pcm->pdf1=node;
     for(d=0;d<5;d++) {
-      f->dnum[d]=w.size[d];f->dimoff[d]=w.offset[d];f->linear[d]=w.linear[d];
-      f->gr2ab[d]=d==3 ? NULL : w.linear[d] ? liconv : gr2lev;
-      f->ab2gr[d]=d==3 ? NULL : w.linear[d] ? liconv : lev2gr;
+      f->dnum[d]=w.size[d];f->dimoff[d]=w.offset[d];f->linear[d]=w.linear[d]!=0;
+      f->gr2ab[d]=d==3 ? NULL : w.linear[d]==2 ? countconv : w.linear[d] ? liconv : gr2lev;
+      f->ab2gr[d]=d==3 ? NULL : w.linear[d]==2 ? countconv : w.linear[d] ? liconv : lev2gr;
       for(a=0;a<2;a++) {
         double **axis=a ? f->abvals+d : f->grvals+d;
         n=w.axis[a][d];*axis=galloc((size_t)n*sizeof(double),"timedefaxis");

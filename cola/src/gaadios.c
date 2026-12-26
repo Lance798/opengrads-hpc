@@ -1317,7 +1317,9 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   engine = NULL;
   adios2_finalize(adios);
   adios = NULL;
+  gaopcounts (!xvalues && xsize>1,!yvalues && ysize>1);
   rc = gaopen(temporary,pcm);
+  gaopcounts (0,0);
   if (!rc) {
     struct gafile *opened;
     size_t n;
@@ -1333,6 +1335,8 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     gaprntf (2,"BP5 dataset opened without a descriptor: %lu fields, %lux%lux%lu, %lu steps\n",
              (unsigned long)included,(unsigned long)xsize,(unsigned long)ysize,
              (unsigned long)zsize,(unsigned long)steps);
+    if (!xvalues && xsize>1) gaprntf (2,"No values for X -- X counts grid points, 1 to %lu\n",(unsigned long)xsize);
+    if (!yvalues && ysize>1) gaprntf (2,"No values for Y -- Y counts grid points, 1 to %lu\n",(unsigned long)ysize);
     if (xmetres>0.0 || ymetres>0.0) {
       gaprntf (2,"%s %s Cartesian; mapped to degrees on GrADS's %.0f km sphere, "
                "centred on 0, as a descriptor for a Cartesian model writes them\n",

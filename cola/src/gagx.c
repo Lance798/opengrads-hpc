@@ -5808,7 +5808,7 @@ gadouble vmin,vmax,*tvals=0,x,y,tt;
 gadouble v,vincr,vstrt,vend;
 gadouble m,b,cs,xx,cwid,pos;
 gaint ii,len,tinc=0,colr,thck,flg,i,cnt,prec=6,sexp=0,shown=0;
-gaint logs=0,tens=0;
+gaint logs=0,tens=0,degrees=0;
 gadouble big,scale=1.0;
 char lab[30],olab[30],*chlb=NULL;
  
@@ -5920,6 +5920,9 @@ char lab[30],olab[30],*chlb=NULL;
     }
   }
 
+  /* longitudes and latitudes? */
+  if ((dim==0 || dim==1) && pcm->mproj>0 && !ganotglobe(pcm,dim)) degrees = 1;
+
   /* Select label interval */
   if (vmin>vmax) {
     v = 1.0*vmax;  /* Avoid optimization */
@@ -5945,11 +5948,11 @@ char lab[30],olab[30],*chlb=NULL;
         gaprnt (0,"gaaxis internal logic check 25\n");
         return;
       }
-      if (dim==1 && flg) {
+      if (dim==1 && flg && !ganotglobe(pcm,1)) {
         if (vincr>19.9) vincr=30.0;
         else if (vincr>10.0) vincr=10.0;
       }
-      if (dim==0 && flg) {
+      if (dim==0 && flg && !ganotglobe(pcm,0)) {
         if (vincr>74.5) vincr=90.0;
         else if (vincr>44.5) vincr=60.0;
         else if (vincr>24.9) vincr=30.0;
@@ -5996,7 +5999,7 @@ char lab[30],olab[30],*chlb=NULL;
     }
     if (big>0.0 && !(axis==1 && (pcm->xlstr || pcm->xlabs)) &&
         !(axis==0 && (pcm->ylstr || pcm->ylabs)) &&
-        !((dim==0 || dim==1) && pcm->mproj>0)) {
+        !degrees) {
       if (vincr>0.0) {
         i = (gaint)(floor(log10(big)) - floor(log10(vincr))) + 1;
         if (i>prec) prec = (i>15) ? 15 : i;
@@ -6030,8 +6033,8 @@ char lab[30],olab[30],*chlb=NULL;
       }
       else {
         if (tens) snprintf(lab,29,"10`a%d`n",(gaint)rint(log10(v)));
-        else if (dim==0 && pcm->mproj>0) len = galnch(v,lab);
-        else if (dim==1 && pcm->mproj>0) len = galtch(v,lab);
+        else if (dim==0 && degrees) len = galnch(v,lab);
+        else if (dim==1 && degrees) len = galtch(v,lab);
         else snprintf(lab,29,"%.*g",prec,v/scale);
       }
       len=0;
@@ -6330,6 +6333,13 @@ gaint rc=0, flag;
   pcm->ysiz2 = mpj.aymx;
 }
 
+/* Has X (0) or Y (1) no longitudes or latitudes, but the numbers of grid points?
+   That is for the default file, which has the coordinates of the plot. */
+
+gaint ganotglobe (const struct gacmn *pcm, gaint dim) {
+  return (pcm->pfid && pcm->pfid->type==1 && gacounted(pcm->pfid->gr2ab[dim]));
+}
+
 /* Plot map with proper data set, line style, etc. */
 /* If iflg true, check pass number */
 
@@ -6338,6 +6348,7 @@ struct mapopt mopt;
 gaint i;
 
   if (pcm->mproj==0 || (pcm->pass > 0 && iflg)) return;
+  if (ganotglobe(pcm,0) || ganotglobe(pcm,1)) return;
   if (pcm->mpdraw==0) return;
   gxclip (pcm->xsiz1, pcm->xsiz2, pcm->ysiz1, pcm->ysiz2);
   if (pcm->mapcol<0) {

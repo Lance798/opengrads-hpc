@@ -7,6 +7,7 @@ model.*      five days of a global model, from pytests/data
 cloud.*      an hour of small cumulus clouds over 6 x 6 km, made up
 monthly.*    ten years of monthly surface temperature, made up
 stations.*   temperature and wind at places in Taiwan, made up
+emission.nc  a NetCDF file without coordinates, made up
 storm/       a run of the model VVMex, as it writes it; see vvmex.py
 taiwan/      another one, with terrain
 
@@ -179,6 +180,19 @@ def stations(out):
         'v 0 99 northward wind [m/s]\nendvars\n')
 
 
+def emission(out):
+    """Emissions of three species, without any coordinates."""
+    with netCDF4.Dataset(out/'emission.nc', 'w', format='NETCDF3_CLASSIC') as nc:
+        for name, size in ('species', 3), ('ny', 60), ('nx', 90):
+            nc.createDimension(name, size)
+        y, x = np.mgrid[0:60, 0:90]
+        towns = sum(size*np.exp(-((x-px)**2+(y-py)**2)/wide) for px, py, size, wide in
+                    ((62, 47, 9, 40), (47, 38, 5, 30), (30, 20, 7, 45), (24, 12, 6, 25), (66, 22, 2, 60)))
+        voc = nc.createVariable('voc', 'f4', ('species', 'ny', 'nx'))
+        voc.long_name = 'emission of volatile organic compounds'
+        voc[:] = np.round(np.stack([towns, 0.6*towns+0.5, 0.3*towns**1.3]), 3)
+
+
 def runs(out):
     for run in sorted(HERE.glob('*.xz')):
         vvmex.unpack(run, out/run.stem)
@@ -187,7 +201,7 @@ def runs(out):
 if __name__ == '__main__':
     directory = Path(sys.argv[1] if len(sys.argv) > 1 else 'samples')
     directory.mkdir(parents=True, exist_ok=True)
-    for make in model, cloud, monthly, stations, runs:
+    for make in model, cloud, monthly, stations, emission, runs:
         make(directory)
     for file in sorted(directory.iterdir()):
         print('%9d  %s' % (sum(part.stat().st_size for part in file.glob('*')) if file.is_dir() else file.stat().st_size, file.name))

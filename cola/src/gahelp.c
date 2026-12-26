@@ -143,7 +143,7 @@ static const struct gahelp cmds[] = {
                "Keep a copy of the window and show it again (X window only).",
                "gradcomdscreen"},
   {"sdfopen",  "sdfopen file.nc", "sdfopen ~/data/t2m.nc", NULL,
-               "Open a NetCDF or HDF file that describes itself, without a descriptor file. For many files as one: xdfopen.",
+               "Open a NetCDF or HDF file without a descriptor file. An axis that the file has no values for counts grid points. file.nc/group opens a group in it. For many files as one: xdfopen.",
                "gradcomdsdfopen"},
   {"sdfwrite", "sdfwrite name", "define tm = ave(ts,t=1,t=12)  then  sdfwrite tm", NULL,
                "Write a defined variable to a NetCDF file, whose name set sdfwrite gives.",

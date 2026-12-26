@@ -4,8 +4,8 @@ Which command opens a file depends on how much the file says about itself.
 
 | Data | Open it with |
 | --- | --- |
-| NetCDF with longitude, latitude, time | `sdfopen file.nc` |
-| Other NetCDF or HDF5 | `open file.ctl`, a descriptor that you write |
+| NetCDF, [also without longitude and latitude](#files-without-coordinates) | `sdfopen file.nc` |
+| HDF5, or NetCDF with axes of your own | `open file.ctl`, a descriptor that you write |
 | Plain binary | `open file.ctl` |
 | ADIOS2 BP5 <span class="since" title="Only in opengrads-hpc, since this version">1.0.0+</span> | `bpopen run.bp`, or `open file.ctl` |
 | GRIB1 | `open file.ctl`, with an index file from `gribmap`. Run it again after each change of the descriptor |
@@ -41,10 +41,51 @@ Names can have any length, and begin with a digit: `2m_temperature` <span class=
 Capital letters make no difference, and a sign that means something in an expression
 becomes an underscore: `T-surface` is `t_surface`.
 
-What `sdfopen` does not find in a file it counts, and says so: `X counts grid points`,
-`T counts its steps`. The axis has grid numbers then instead of degrees or dates. So it
-is with times that are less than a minute apart, or in units that GrADS does not know
-<span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>: choose them with `set t 5`. For the right axes write a descriptor.
+## Files without coordinates {#files-without-coordinates}
+
+`sdfopen` looks for coordinates in the file, and where there are none it counts 1, 2, 3,
+and says so: `X counts grid points`, `T counts its steps`.
+
+| What the file has | The axis |
+| --- | --- |
+| A variable with the name of the dimension, `lon(lon)` | Its values |
+| A variable with another name, `lon(nlon)`, `time(nt)` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Its values |
+| Longitude and latitude of each point, `lon(ny,nx)`, on a straight grid <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Their values |
+| The same on a turned or curved grid: Lambert projection, swath of a satellite | Numbers. See the coordinates with `d lons` and `d lats` |
+| No coordinates, but dimensions such as `nx`, `ROW`, `nlev`, or `month` <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Numbers, for X, Y, Z, or T by the name |
+| No coordinates, and names that tell nothing <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span> | Numbers. The last dimension is X, before it are Y, Z, and T |
+
+This file has nothing but `voc(species,ny,nx)`:
+
+```grads
+sdfopen emission.nc
+set z 1
+set gxout shaded
+d voc
+cbarn
+```
+
+![A file without longitudes and latitudes, with the numbers of the grid points](img/data-counted.webp){ width="640" loading=lazy }
+
+Where X and Y are numbers there is no map, each grid box counts the same in `aave`,
+`ave`, and the like, and `hdivg` and `hcurl` give the difference per grid box <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>.
+
+If a dimension is taken for the wrong axis, or if you know the coordinates, write a few
+lines and open them with `xdfopen run.xdf`. Here Y gets a dimension, and X its longitudes,
+too:
+
+```text title="run.xdf"
+dset ^file.nc
+xdef nx 80 linear 119 0.05
+ydef ny
+```
+
+T counts, too, when the times are less than a minute apart, or in units that GrADS does
+not know <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>: choose them with `set t 5`.
+
+Variables can be in a group <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>, as in the files of TROPOMI and IMERG and the `.h5` files of VVMex.
+If there is more than one group, put its name behind that of the file:
+`sdfopen file.nc/PRODUCT`.
 
 ## Write a descriptor
 
@@ -150,5 +191,5 @@ edef %nodim% 3 names c00 p01 p02
 | Model | How |
 | --- | --- |
 | VVM, other models with x and y in metres | `sdfopen` <span class="since" title="Only in opengrads-hpc, since this version">1.0.9+</span> turns metres into degrees, so that areas and gradients are right. The middle of the domain is at 0 degrees |
-| WRF | `sdfopen` <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> for a quick look at `wrfout`, with grid numbers as axes and without the staggered winds. For maps convert the files first, for example with ARWpost |
+| WRF | `sdfopen` <span class="since" title="Only in opengrads-hpc, since this version">1.0.17+</span> for a quick look at `wrfout`, without the staggered winds. Mercator and lat-lon grids have their coordinates <span class="since" title="Only in opengrads-hpc, since this version">1.0.18+</span>, and others grid numbers; for a map convert these files first, for example with ARWpost |
 | BP5 | `bpopen` finds variables, axes, and times itself. See [BP5.md](https://github.com/Lance798/opengrads-hpc/blob/main/docs/BP5.md) |

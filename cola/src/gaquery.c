@@ -994,7 +994,7 @@ gaint n=0;
    its files that can be opened, and it is closed again. */
 
 struct datafile {
-  gaint nc,sd;
+  gaint nc,root,sd;                /* root: the file, if nc is a group in it */
   gah5id h5;
   gaint opened;
 };
@@ -1011,7 +1011,11 @@ hid_t how;
   }
 #endif
 #if USENETCDF == 1
-  if (kind==1) return (nc_open(name,NC_NOWRITE,&(file->nc))==NC_NOERR);
+  if (kind==1) {
+    if (nc_open(name,NC_NOWRITE,&(file->root))!=NC_NOERR) return (0);
+    file->nc = file->root;
+    return (1);
+  }
 #endif
 #if USEHDF == 1
   if (kind==2) return ((file->sd=SDstart(name,1))!=-1);
@@ -1021,7 +1025,7 @@ hid_t how;
 
 static void closedata (gaint kind, struct datafile *file) {
 #if USENETCDF == 1
-  if (kind==1) nc_close (file->nc);
+  if (kind==1) nc_close (file->root);
 #endif
 #if USEHDF == 1
   if (kind==2) SDend (file->sd);
@@ -1048,6 +1052,7 @@ gaint t,flag;
     name = gafndt(pfi->name,&now,&first,pfi->abvals[3],pfi->pchsub1,pfi->ens1,t,1,&flag);
     if (name==NULL) break;
     if (last==NULL || strcmp(name,last)) file->opened = opendata(pfi->ncflg,name,file);
+    if (file->opened && pfi->ncflg==1) ncgroup (pfi->group,&(file->nc));
     if (last) gree(last,"f213");
     last = name;
   }

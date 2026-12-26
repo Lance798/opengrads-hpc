@@ -471,7 +471,9 @@ struct sdfdim {
   gaint errflg;                /* Current error flag */
   gaint ncflg;                 /* 1==netcdf  2==hdfsds */
   gaint sdfopener;             /* Reopen: 0=open, 1=sdfopen, 2=xdfopen, 3=bpopen */
-  gaint ncid;                  /* netcdf file id */
+  gaint ncid;                  /* netcdf file id, or that of a group in it */
+  gaint ncroot;                /* the id of the file itself */
+  char *group;                 /* the name of the group, or NULL */
   gaint sdid;                  /* hdf-sds file id */
   gah5id h5id;                 /* hdf5 file id (hid_t is 64-bit) */
   gaint opens;                 /* counts the netcdf and hdf5 files that were opened, of a template */
@@ -701,6 +703,7 @@ struct gavar {
   gaint recoff;                /* Record (XY grid) offset of the start
                                   of this variable within a time group */
   gaint ncvid;                 /* netcdf vid for this variable         */
+  gaint ncgrp;                 /* the group around that of the file that has it, while it is opened, or 0 */
   gaint cachegen;              /* state of "set cachesf" when its chunk cache was set */
   gaint sdvid;                 /* hdf vid for this variable            */
   gah5id h5vid;                /* hdf5 dataset id for this variable    */
@@ -940,6 +943,7 @@ void gaprntf (gaint, const char *, ...) __attribute__ ((format (printf, 2, 3)));
 void gaprntf (gaint, const char *, ...);
 #endif
 void gaopnote (const char *);
+void gaopcounts (gaint, gaint);
 void gaopnotes (struct gafile *);
 
 /* Functions in GAUTIL.C: progress of long calculations */
@@ -1093,6 +1097,7 @@ gaint gancrow (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gahrow  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gah5row  (gaint, gaint, gaint, gaint, gaint, gaint, gadouble *, char *);
 gaint gaopnc (struct gafile *, gaint, gaint);
+gaint ncgroup (const char *, gaint *);
 gaint gaclosenc (struct gafile *);
 gaint gaclosehdf (struct gafile *);
 gaint gacloseh5 (struct gafile *);
@@ -1220,6 +1225,7 @@ void gaarrw (gadouble, gadouble, gadouble, gadouble, gadouble);
 void gaplvl (struct gacmn *);
 void gamscl (struct gacmn *);
 void gawmap (struct gacmn *, gaint);
+gaint ganotglobe (const struct gacmn *, gaint);
 void gacsel (gadouble, gadouble, gadouble *, gadouble *, gadouble *);
 void gaaxis (gaint, struct gacmn *, gaint);
 gaint galnch (gadouble, char *);
@@ -1282,6 +1288,7 @@ gaint gashdc (struct gacmn *, gadouble);
     cmpwrd: Compare two character strings
     nxtwrd: Point to the next blank delimited word in a string
     liconv: Linear conversion routine
+    countconv: The same for an axis that counts grid points
     gr2lev: Discrete level scaling routine
     lev2gr: Discrete level scaling routine
     intprs: Parse an integer expression
@@ -1346,6 +1353,8 @@ gaint cmpwrd (const char *, const char *);
 gaint cmpwrdl (char *, char *);
 char *nxtwrd (char *);
 gadouble liconv (gadouble *, gadouble);
+gadouble countconv (gadouble *, gadouble);
+gaint gacounted (gadouble (*) (gadouble *, gadouble));
 gadouble gr2lev (gadouble *, gadouble);
 gadouble lev2gr (gadouble *, gadouble);
 const char *e2ens (struct gafile *, gadouble );

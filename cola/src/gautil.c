@@ -685,6 +685,19 @@ gadouble liconv (gadouble *vals, gadouble v) {
   return ( (*vals * v) + *(vals+1) );
 }
 
+/* The same for an axis that counts grid points, since the file says nothing of where
+   they are.  By this function the rest of GrADS knows that X or Y are no longitudes
+   and latitudes there: there is no map, the labels are plain numbers, and every grid
+   box is as large as any other. */
+
+gadouble countconv (gadouble *vals, gadouble v) {
+  return (v*vals[0] + vals[1]);
+}
+
+gaint gacounted (gadouble (*conv) (gadouble *, gadouble)) {
+  return (conv==countconv);
+}
+
 /* Non-linear scaling routine for discrete levels.  Linear interp
    between levels.  Scaling beyond upper and lower bounds is
    linear based on the last and first grid spacing, respectively.

@@ -114,6 +114,89 @@ said,got=values('xdfopen late.ctl',[(1,1),(1,3),(1,4)]); assert got==[None,210,2
 said,left=run('xdfopen none.ctl','q file')
 assert 'None of the files of the template none_%ch.nc can be opened' in said and 'No Files Open' in left,(said,left)
 
+# Files whose dimensions have other names, or no values: nothing of it was opened. The files are written here,
+# as NetCDF classic: the variables are (dimensions, attributes, numbers), all doubles
+def netcdf(name,dims,variables):
+    def text(t): t=t.encode(); return struct.pack('>i',len(t))+t+b'\0'*(-len(t)%4)
+    order=list(dims); header=b'CDF\x01'+struct.pack('>i',0)+struct.pack('>ii',10,len(dims))+b''.join(text(d)+struct.pack('>i',dims[d]) for d in order)
+    def count(on):
+        n=1
+        for d in on: n*=dims[d]
+        return n
+    def table(start):
+        out=struct.pack('>ii',11,len(variables))
+        for v,(on,atts,numbers) in variables.items():
+            assert len(numbers)==count(on),(name,v)
+            out+=text(v)+struct.pack('>i',len(on))+b''.join(struct.pack('>i',order.index(d)) for d in on)
+            out+=(struct.pack('>ii',12,len(atts)) if atts else struct.pack('>ii',0,0))+b''.join(text(k)+struct.pack('>i',2)+text(t) for k,t in atts.items())
+            out+=struct.pack('>iii',6,8*len(numbers),start); start+=8*len(numbers)
+        return out
+    head=header+struct.pack('>ii',0,0)
+    (root/name).write_bytes(head+table(len(head)+len(table(0)))+b''.join(struct.pack('>%dd'%len(n),*n) for _,_,n in variables.values()))
+def opened(command,*places):
+    """What is said, X by Y by Z by T by E, and the numbers at places ('d v','x 2','y 3')"""
+    out=run(command,'q file',*sum((tuple('set '+q for q in p[1:])+(p[0],) for p in places),()))
+    size=re.search(r'Xsize = (\d+) +Ysize = (\d+) +Zsize = (\d+) +Tsize = (\d+) +Esize = (\d+)',out[1])
+    got=[float(m) for m in re.findall(r'Result value = (\S+)',''.join(out[2:]))]
+    return out[0],size and tuple(int(n) for n in size.groups()),got,out[1]
+east,north={'units':'degrees_east'},{'units':'degrees_north'}
+def grid(*sizes):
+    """Numbers whose digits tell the place: 321 is third, second, first"""
+    out=[0]
+    for n in sizes: out=[10*v+i+1 for v in out for i in range(n)]
+    return out
+netcdf('plain.nc',dict(spec=2,ROW=3,nx=4),{'voc':(['spec','ROW','nx'],{},grid(2,3,4)),'total':(['ROW','nx'],{},grid(3,4))})
+said,size,got,_=opened('sdfopen plain.nc',('d voc','x 4','y 2','z 1'),('d total','x 1','y 3'))
+assert size==(4,3,2,1,1) and got==[124,31],(said,size,got)
+for axis,name,n in ('X','nx',4),('Y','ROW',3),('Z','spec',2):
+    assert 'no coordinate variable for %s dimension %s -- %s counts grid points, 1 to %d.'%(axis,name,axis,n) in said,said
+# by their places if the names tell nothing, and by their names if they are the other way around
+netcdf('places.nc',dict(a=2,b=3,c=4),{'v':(['a','b','c'],{},grid(2,3,4))}); netcdf('turned.nc',dict(nx=4,ny=3),{'v':(['nx','ny'],{},grid(4,3))})
+said,size,got,_=opened('sdfopen places.nc',('d v','x 4','y 2','z 1')); assert size==(4,3,2,1,1) and got==[124],(said,size,got)
+said,size,got,_=opened('sdfopen turned.nc',('d v','x 4','y 2')); assert size==(4,3,1,1,1) and got==[42],(said,size,got)
+netcdf('one.nc',dict(n=9),{'v':(['n'],{},grid(9))}); said,size,got,_=opened('sdfopen one.nc',('d v','x 7')); assert size==(9,1,1,1,1) and got==[7],(said,size,got)
+# the numbers of grid points are no degrees: no weights, no poles, no map
+netcdf('large.nc',dict(ny=300,nx=360),{'v':(['ny','nx'],{},[float(j) for j in range(300) for i in range(360)])})
+_,_,got,_=opened('sdfopen large.nc',*[(c,) for c in ('d aave(v,g)','d aave(v,x=1,x=360,y=1,y=300)','d amean(v,g)','d asum(v*0+1,g)','d atot(v*0+1,g)')],
+                 *[(c,'x 5') for c in ('d ave(v,y=1,y=300)','d sum(v*0+1,y=1,y=300)','d gint(v*0+1,y=1,y=300)')])
+assert got==[149.5,149.5,149.5,108000,108000,149.5,300,300],got
+out=run('sdfopen large.nc','draw map','define w=v','d aave(w,g)','d v')
+assert 'there is no map' in out[1] and '149.5' in out[3] and 'latitude goes from' not in out[0],out
+# the variable with the values of a dimension has another name
+netcdf('named.nc',dict(nt=2,nz=2,nlat=3,nlon=4),{'time':(['nt'],{'units':'hours since 2020-05-01'},[0,6]),'lev':(['nz'],{'units':'hPa'},[1000,500]),
+    'latitude':(['nlat'],{},[23,22,21]),'lon':(['nlon'],east,[179,180,-179,-178]),'v':(['nt','nz','nlat','nlon'],{},grid(2,2,3,4))})
+said,size,got,about=opened('sdfopen named.nc',('d v','lon 181','lat 21','lev 500','time 06z01may2020'),('d lat',),('d v','x 1','y 3'))
+assert size==(4,3,2,2,1) and got==[2233,21,2211] and 'X has the values of the variable lon, for dimension nlon.' in said and 'Number of Variables = 1\n' in about,(said,size,got,about)
+# longitudes and latitudes with two dimensions are those of the axes if the grid is not turned
+def lonlat(turn): return {'XLONG':(['ny','nx'],east,[120+i-turn*j for j in range(3) for i in range(4)]),'lat':(['ny','nx'],north,[21+2*j+turn*i for j in range(3) for i in range(4)])}
+for name,turn in ('straight.nc',0.0),('curved.nc',0.1): netcdf(name,dict(ny=3,nx=4),dict(lonlat(turn),v=(['ny','nx'],{},grid(3,4))))
+said,size,got,_=opened('sdfopen straight.nc',('d v','lon 122','lat 25')); assert size==(4,3,1,1,1) and got==[33],(said,size,got)
+said,size,got,_=opened('sdfopen curved.nc',('d v','x 3','y 3'),('d lats',),('d xlong',)); assert size==(4,3,1,1,1) and got==[33,25.2,121.8] and 'curved or turned' in said,(said,size,got)
+# places are no axes; months and members count; what opens as ever stays as it is
+netcdf('stations.nc',dict(time=2,station=5),{'time':(['time'],{'units':'days since 2020-01-01'},[0,1]),'lon':(['station'],east,[120,121,122,123,124]),'lat':(['station'],north,[25,24,23,22,21]),'t':(['time','station'],{},grid(2,5))})
+said,size,got,_=opened('sdfopen stations.nc',('d t.1','x 4','t 2'),('d lons',)); assert size==(5,1,1,2,1) and got==[24,123],(said,size,got)
+netcdf('months.nc',dict(month=3,number=2,lat=3,lon=4),{'lat':(['lat'],north,[1,2,3]),'lon':(['lon'],east,[1,2,3,4]),'v':(['month','number','lat','lon'],{},grid(3,2,3,4))})
+said,size,got,_=opened('sdfopen months.nc',('d v','x 4','y 1','t 3','e 2')); assert size==(4,3,1,3,2) and got==[3214] and '1-month intervals' in said,(said,size,got)
+assert 'Time = 00Z01MAR2000' in run('sdfopen months.nc','set t 3','q dims')[2]
+netcdf('series.nc',dict(time=2,lev=3,flag=8,bnds=2),{'time':(['time'],{'units':'days since 2020-01-01','bounds':'edges'},[0,1]),'lev':(['lev'],{'units':'hPa'},[3,2,1]),
+    'edges':(['time','bnds'],{},[0]*4),'t':(['time','lev'],{},grid(2,3)),'f':(['time','lev','flag'],{},[0]*48)})
+said,size,_,about=opened('sdfopen series.nc'); assert size==(1,1,3,2,1) and 'Number of Variables = 1\n' in about,(said,size,about)
+netcdf('matrix.nc',dict(n=9),{'cov':(['n','n'],{},[1]*81)}); out=run('sdfopen matrix.nc','q file')
+assert 'does not have any non-coordinate variables' in out[0] and '  cov(n=9,n=9)' in out[0] and 'No Files Open' in out[1],out
+# a descriptor can name the dimensions, too
+(root/'rows.xdf').write_text('dset ^plain.nc\nxdef ROW\nydef nx\n')
+said,size,got,_=opened('xdfopen rows.xdf',('d voc','x 2','y 4','z 1')); assert size==(3,4,2,1,1) and got==[124],(said,size,got)
+# variables in a group of a NetCDF-4 file, also with a template and in time workers
+if re.search(r'^#define HAVENETCDF4 1$',Path(build,'src/config.h').read_text(),re.M):
+    said,size,got,_=opened('sdfopen groups.nc',('d v','lon 121','lat 22')); assert size==(3,2,1,2,1) and got==[122] and 'those of group /PRODUCT' in said,(said,size,got)
+    said,size,got,_=opened('sdfopen groups.nc/MORE',('d w','x 2','y 1')); assert size==(3,2,1,2,1) and got==[7],(said,size,got)
+    assert 'there is no group /NONE' in run('sdfopen groups.nc/NONE')[0]
+    # the values of the dimensions are outside of the group
+    said,size,got,_=opened('sdfopen groups_shared.nc',('d v','lon 121','lat 22','t 2')); assert size==(3,2,1,2,1) and got==[222],(said,size,got)
+    shutil.copy(str(root/'groups.nc'),str(root/'groups_01.nc')); shutil.copy(str(root/'groups.nc'),str(root/'groups_03.nc'))
+    (root/'groups.xdf').write_text('dset ^groups_%d2.nc\noptions template\ntdef time 4 linear 01jan2020 1dy\n')
+    said,size,got,_=opened('xdfopen groups.xdf',('d v','x 1','y 1','t 1'),('d v','t 3'),('q attr',)); assert got==[111,111],(said,size,got)
+
 # Mistakes in a descriptor.  Each is told, nothing is opened, and the file is closed again
 line=lambda *lines: 'dset ^times_in_seconds.nc\n'+'\n'.join(lines)+'\n'
 mistakes=((line('options sequential'),'Invalid options keyword'),(line('dtype grib'),'Data file type invalid'),(line('fileheader 4'),'Unknown keyword'),

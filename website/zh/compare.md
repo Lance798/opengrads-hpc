@@ -386,7 +386,7 @@ gxprint plot.pdf white
 | 指令 | 作用 | 版本 |
 | --- | --- | --- |
 | `bpopen run.bp`<br>`dtype bp5` | 直接開 ADIOS2 BP5 輸出，有沒有 ctl 檔都可以，Blosc 壓縮的從 1.0.13 起也行。1.0.17 起連模式還沒跑完的資料也能讀。 | <span class="since" title="從這一版開始">1.0.0+</span> |
-| `sdfopen` | 能開沒有經度或緯度的檔案、365 天曆法、以公尺為座標的模式網格。1.0.17 起還能開沒有高度或時間數值的檔案（例如 WRF 輸出），並在時間不等間距或檔案不完整時提醒。 1.0.18 起，時間寫成日期（`yyyymmddhhmmss`）的檔案能開；間隔不到一分鐘、或單位看不懂的檔案也能開，T 直接數步數。 | <span class="since" title="從這一版開始">1.0.9+</span> |
+| `sdfopen` | 能開沒有經度或緯度的檔案、365 天曆法、以公尺為座標的模式網格。1.0.17 起還能開沒有高度或時間數值的檔案（例如 WRF 輸出），並在時間不等間距或檔案不完整時提醒。 1.0.18 起，時間寫成日期（`yyyymmddhhmmss`）的檔案能開；間隔不到一分鐘、或單位看不懂的檔案也能開，T 直接數步數。維度可以叫任何名稱，不需要經緯度，變數也可以放在群組裡。 | <span class="since" title="從這一版開始">1.0.9+</span> |
 | `d mass_mixing_ratio_of_rain`<br>`d 2m_temperature` | 變數、`define` 的名稱、系集成員的名稱都不限長度。原版只取前 15 個字母，開頭相同的兩個變數只能讀到第一個。名稱以數字開頭，或含有運算符號（例如 `T-surface`，要寫成 `t_surface`）的變數也能用，原版讀不到。 | <span class="since" title="從這一版開始">1.0.18+</span> |
 | `dtype hdf5_grid` | 也能讀 HDF5 1.10 之後的新格式。 | <span class="since" title="從這一版開始">1.0.4+</span> |
 | `open ~/data/run.ctl` | `~` 代表家目錄。1.0.17 起路徑長度可到 4,095 個字元。 | <span class="since" title="從這一版開始">1.0.12+</span> |

@@ -20,7 +20,7 @@
 | --- | --- |
 | `'temp' not a variable or function name` | 用 `q file` 查名稱。ctl 檔裡 `=>` 左邊是檔案內的名稱，不是在 GrADS 用的 |
 | `Can't open description file` | 檔案不在啟動 GrADS 的資料夾裡，請寫出路徑 |
-| `X counts grid points`、`T counts its steps` | `sdfopen` 在檔案裡找不到看得懂的座標或日期，改用編號。要正確的座標，寫一個 [ctl 檔](data.md)改用 `open` |
+| `X counts grid points`、`T counts its steps` | `sdfopen` 在檔案裡找不到看得懂的座標或日期，改用編號，見[沒有經緯度的檔案](data.md#files-without-coordinates) |
 | `Incompatable grids` | 兩個場的網格不同。先內插：`lterp(a.2,b.1)` |
 | `Attempt to set or modify varying dimension` | X 是範圍時不能寫 `ts(x=3)`。先固定：`set x 3` |
 | `Cannot use an offset value with a varying dimension` | T 是範圍時不能直接寫 `t-1`。外面加 `tloop( )`，或先用 `define` |

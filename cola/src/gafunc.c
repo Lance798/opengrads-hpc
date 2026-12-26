@@ -1007,6 +1007,13 @@ gaint rc;
   return (rc);
 }
 
+/* The outer grid boxes of latitudes end at the poles */
+
+static gadouble onglobe (gaint lat, gadouble v) {
+  if (!lat) return (v);
+  return (v<-90.0 ? -90.0 : (v>90.0 ? 90.0 : v));
+}
+
 /* Performs a bi-linear interpolation between two grids,
    adapted from the external UDF lterp.
 */
@@ -1025,7 +1032,7 @@ gaint ib,ie,jb,je,maxgrid,icnt,indx,flag;
 gadouble *area_box=NULL,*fld_box=NULL,tot_fld,tot_area;
 char *gr1u,*gr2u;
 struct gafile *pfi1,*pfi2;
-gaint ic,jc,k,jcm1,jcp1,jcp2,bessel;
+gaint ic,jc,k,jcm1,jcp1,jcp2,bessel,lat1,lat2;
 gadouble r,s,r1,r2,r3,s1,s2,s3,fijm1,fij,fijp1,fijp2,u,fr[4],del,del2,del3;
 char uijm1,uij,uijp1,uijp2;
 struct dt t1g1;
@@ -1409,6 +1416,8 @@ gadouble tval;
   }
 
   /* calculate the area of each grid box for the input and output grids */
+  lat1 = !gacounted(pgr1->jgrab);
+  lat2 = !gacounted(pgr2->jgrab);
   /* areas are weighted by latitude if using aave, but not if using amean */
   /* don't bother to calculate areas if using bilin */
   if (opt==1 || opt==2) {
@@ -1419,9 +1428,9 @@ gadouble tval;
     for (j=0; j<pgr1->jsiz; j++) {
       alo = *(y1b+j);
       ahi = *(y1b+j+1);
-      if (alo < -90.0) alo = -90.0; if (alo > 90.0) alo = 90.0;
-      if (ahi < -90.0) ahi = -90.0; if (ahi > 90.0) ahi = 90.0;
-      if (opt==1)
+      alo = onglobe(lat1,alo);
+      ahi = onglobe(lat1,ahi);
+      if (opt==1 && lat1)
 	w1 = fabs(sin(ahi*rad)-sin(alo*rad));  /* length is weighted by latitude (aave) */
       else
 	w1 = fabs((ahi-alo)*rad);              /* length is not weighted by latitude (amean) */
@@ -1440,9 +1449,9 @@ gadouble tval;
     for (j=0; j<pgr2->jsiz; j++) {
       alo = *(y2b+j);
       ahi = *(y2b+j+1);
-      if (alo < -90.0) alo = -90.0; if (alo > 90.0) alo = 90.0;
-      if (ahi < -90.0) ahi = -90.0; if (ahi > 90.0) ahi = 90.0;
-      if (opt==1)
+      alo = onglobe(lat2,alo);
+      ahi = onglobe(lat2,ahi);
+      if (opt==1 && lat2)
 	w1 = fabs(sin(ahi*rad)-sin(alo*rad));  /* length is weighted by latitude (aave) */
       else
 	w1 = fabs((ahi-alo)*rad);              /* length is not weighted by latitude (amean) */
@@ -1497,11 +1506,11 @@ gadouble tval;
 	      pygbflg=1;
 	      alo = *(y2b+j);
 	      ahi = *(y1b+jb+1);
-	      if (alo < -90.0) alo = -90.0; if (alo > 90.0) alo = 90.0;
-	      if (ahi < -90.0) ahi = -90.0; if (ahi > 90.0) ahi = 90.0;
+	      alo = onglobe(lat1,alo);
+	      ahi = onglobe(lat1,ahi);
 	      /* don't let alo be less than min lat of source grid */
 	      if (jb==0 && alo<*(y1b)) alo = *(y1b);
-	      if (opt==1)
+	      if (opt==1 && lat1)
 		w1 = fabs(sin(ahi*rad)-sin(alo*rad));
 	      else
 		w1 = fabs((ahi-alo)*rad);
@@ -1512,11 +1521,11 @@ gadouble tval;
 	      pygbflg=1;
 	      alo = *(y1b+je);
 	      ahi = *(y2b+j+1);
-	      if (alo < -90.0) alo = -90.0; if (alo > 90.0) alo = 90.0;
-	      if (ahi < -90.0) ahi = -90.0; if (ahi > 90.0) ahi = 90.0;
+	      alo = onglobe(lat1,alo);
+	      ahi = onglobe(lat1,ahi);
 	      /* don't let ahi be more than max lat of source grid */
 	      if (je==pgr1->jsiz && ahi>*(y1b+je)) ahi=*(y1b+je);
-	      if (opt==1)
+	      if (opt==1 && lat1)
 		w1 = fabs(sin(ahi*rad)-sin(alo*rad));
 	      else
 		w1 = fabs((ahi-alo)*rad);
@@ -1527,9 +1536,9 @@ gadouble tval;
 	      /* get length anyway in case we have a partial overlap in the x dimension */
 	      alo = *(y1b+jj);
 	      ahi = *(y1b+jj+1);
-	      if (alo < -90.0) alo = -90.0; if (alo > 90.0) alo = 90.0;
-	      if (ahi < -90.0) ahi = -90.0; if (ahi > 90.0) ahi = 90.0;
-	      if (opt==1)
+	      alo = onglobe(lat1,alo);
+	      ahi = onglobe(lat1,ahi);
+	      if (opt==1 && lat1)
 		w1 = fabs(sin(ahi*rad)-sin(alo*rad));
 	      else
 		w1 = fabs((ahi-alo)*rad);
@@ -1987,7 +1996,8 @@ gaint i,again;
     last  = pfi->dimoff[i]+pfi->dnum[i];
     lo = gr2ab(pfi->grvals[i],first-edge);
     hi = gr2ab(pfi->grvals[i],last+edge);
-    if (i==0) {
+    if (gacounted(gr2ab)) g->limited += (i==0);              /* no globe to go around, and no poles */
+    else if (i==0) {
       a = gr2ab(pfi->grvals[0],first);                       /* is the first column there again? */
       b = ab2gr(pfi->abvals[0],a+360.0);
       again = fabs(b-floor(b+0.5))<0.01 && b<last+0.01 && b>last-1.01;
@@ -2630,7 +2640,7 @@ gadouble lo=d-0.5,hi=d+0.5;
     if (r->gr2<hi) hi = r->gr2;
     return (hi<lo ? 0.0 : hi-lo);
   }
-  return (box_weight(sel<WEIGHT_ONE ? sel : WEIGHT_ONE,r->dim==1,pfi->gr2ab[r->dim](pfi->grvals[r->dim],lo),
+  return (box_weight(sel<WEIGHT_ONE ? sel : WEIGHT_ONE,r->dim==1 && !gacounted(pfi->gr2ab[1]),pfi->gr2ab[r->dim](pfi->grvals[r->dim],lo),
                      pfi->gr2ab[r->dim](pfi->grvals[r->dim],hi),r->lo,r->hi));
 }
 
@@ -2639,17 +2649,17 @@ gadouble lo=d-0.5,hi=d+0.5;
 static void aave_weights (struct gagrid *pgr, gadouble dmin0, gadouble dmax0,
                           gadouble dmin1, gadouble dmax1, gaint sel,
                           gadouble *xw, gadouble *yw) {
-gaint i,g,rule;
+gaint i,g,rule,lat=!gacounted(pgr->jgrab);
 
   rule = sel==5 ? WEIGHT_AREA : sel;                         /* atot has the area itself */
   for (i=0; i<pgr->isiz; i++) {
     g = i+pgr->dimmin[0];
     xw[i] = box_weight(rule,0,pgr->igrab(pgr->ivals,g-0.5),pgr->igrab(pgr->ivals,g+0.5),dmin0,dmax0);
-    if (sel==5) xw[i] *= M_PI/180.0;
+    if (sel==5 && !gacounted(pgr->igrab)) xw[i] *= M_PI/180.0;
   }
   for (i=0; i<pgr->jsiz; i++) {
     g = i+pgr->dimmin[1];
-    yw[i] = box_weight(rule,1,pgr->jgrab(pgr->jvals,g-0.5),pgr->jgrab(pgr->jvals,g+0.5),dmin1,dmax1);
+    yw[i] = box_weight(rule,lat,pgr->jgrab(pgr->jvals,g-0.5),pgr->jgrab(pgr->jvals,g+0.5),dmin1,dmax1);
   }
 }
 
@@ -4506,7 +4516,7 @@ char *ch,*sumu,*valu;
     abshi = conv(pfi->grvals[dim],d1+0.5);
     wt = abshi - abslo;
     wt = fabs(wt);
-    if (dim==0 || dim==1) wt = wt*6.37E6*d2r;
+    if (dim<2 && !gacounted(conv)) wt = wt*6.37E6*d2r;
   }
   if (bndflg) wt = wt*0.5;
 
@@ -4520,7 +4530,7 @@ char *ch,*sumu,*valu;
 
   if (dim==0) {                        /* Adjust weights if needed  */
     if (pgr1->idim==1) cosadj(pgr1);
-    else wt = wt * cos(pst->dmin[1]*d2r);
+    else if (!gacounted(pfi->gr2ab[1])) wt = wt * cos(pst->dmin[1]*d2r);
   }
 
   siz = pgr1->isiz * pgr1->jsiz;       /* Apply weights to this grid */
@@ -4554,7 +4564,7 @@ char *ch,*sumu,*valu;
       abshi = conv(pfi->grvals[dim],d+0.5);
       wt = abshi - abslo;
       wt = fabs(wt);
-      if (dim==0 || dim==1) wt = wt*6.37E6*d2r;
+      if (dim<2 && !gacounted(conv)) wt = wt*6.37E6*d2r;
     }
     if (d==d2 && bndflg) wt = wt*0.5;
     rc = gaexpr(pfc->argpnt[0],pst);
@@ -4563,7 +4573,7 @@ char *ch,*sumu,*valu;
       pgr = pst->result.pgr;
       if (dim==0) {                   /* Adjust weights if needed  */
         if (pgr->idim==1) cosadj(pgr);
-        else wt = wt * cos(pst->dmin[1]*d2r);
+        else if (!gacounted(pfi->gr2ab[1])) wt = wt * cos(pst->dmin[1]*d2r);
       }
       val  = pgr->grid;
       valu = pgr->umask;
@@ -4609,6 +4619,7 @@ char *gru;
   d2r = M_PI/180;
   ltvals = pgr->ivals;
   ltconv = pgr->igrab;
+  if (gacounted(ltconv)) return;               /* no latitudes */
   gr = pgr->grid;
   gru = pgr->umask;
   for (j=0; j<pgr->jsiz; j++) {
@@ -4625,7 +4636,8 @@ gaint rc,size,i,j;
 struct gagrid *pgr1, *pgr2;
 gadouble *result;
 gadouble *p1, *p2, *p3, *p4, *p;
-gadouble lat2, lat4, lat, lon1, lon3, ri, rj, temp, d2r;
+gadouble lat2, lat4, lat, lon1, lon3, ri, rj, temp, d2r, radius=6.37E6, c, c2, c4;
+gaint flat;
 gadouble *lnvals, *ltvals;
 gadouble (*lnconv) (gadouble *, gadouble);
 gadouble (*ltconv) (gadouble *, gadouble);
@@ -4698,6 +4710,8 @@ size_t sz;
   ltvals = pgr1->jvals;
   lnconv = pgr1->igrab;
   ltconv = pgr1->jgrab;
+  flat = gacounted(ltconv);                    /* the difference per grid point then */
+  if (flat) d2r = radius = 1.0;
 
   /*             p4
                  |
@@ -4722,6 +4736,9 @@ size_t sz;
     lat  = ltconv(ltvals,rj    ) * d2r;
     lat2 = ltconv(ltvals,rj-1.0) * d2r;
     lat4 = ltconv(ltvals,rj+1.0) * d2r;
+    c  = flat ? 1.0 : cos(lat);
+    c2 = flat ? 1.0 : cos(lat2);
+    c4 = flat ? 1.0 : cos(lat4);
     for (i=(pgr1->dimmin[0]+1); i<pgr1->dimmax[0]; i++) {
       if (*p1u!=0 &&
 	  *p2u!=0 &&
@@ -4731,8 +4748,8 @@ size_t sz;
         lon1 = lnconv(lnvals,ri-1.0) * d2r;
         lon3 = lnconv(lnvals,ri+1.0) * d2r;
         *p = (*p3 - *p1)/(lon3-lon1);
-        *p = *p + (*p4*cos(lat4) - *p2*cos(lat2))/(lat4-lat2);
-        temp = 6.37E6 * cos(lat);
+        *p = *p + (*p4*c4 - *p2*c2)/(lat4-lat2);
+        temp = radius * c;
         if (temp>1E-10) {
 	  *p = *p / temp;
 	  *pu = 1;
@@ -4767,7 +4784,8 @@ gaint rc,size,i,j;
 struct gagrid *pgr1, *pgr2;
 gadouble *result=NULL;
 gadouble *p1, *p2, *p3, *p4, *p;
-gadouble lat2, lat4, lat, lon1, lon3, ri, rj, temp, d2r;
+gadouble lat2, lat4, lat, lon1, lon3, ri, rj, temp, d2r, radius=6.37E6, c, c2, c4;
+gaint flat;
 gadouble *lnvals, *ltvals;
 gadouble (*lnconv) (gadouble *, gadouble);
 gadouble (*ltconv) (gadouble *, gadouble);
@@ -4841,6 +4859,8 @@ size_t sz;
   ltvals = pgr1->jvals;
   lnconv = pgr1->igrab;
   ltconv = pgr1->jgrab;
+  flat = gacounted(ltconv);
+  if (flat) d2r = radius = 1.0;
 
   /*             p4
                  |
@@ -4865,6 +4885,9 @@ size_t sz;
     lat  = ltconv(ltvals,rj    ) * d2r;
     lat2 = ltconv(ltvals,rj-1.0) * d2r;
     lat4 = ltconv(ltvals,rj+1.0) * d2r;
+    c  = flat ? 1.0 : cos(lat);
+    c2 = flat ? 1.0 : cos(lat2);
+    c4 = flat ? 1.0 : cos(lat4);
     for (i=(pgr1->dimmin[0]+1); i<pgr1->dimmax[0]; i++) {
       if (*p1u!=0 &&
 	  *p2u!=0 &&
@@ -4874,8 +4897,8 @@ size_t sz;
         lon1 = lnconv(lnvals,ri-1.0) * d2r;
         lon3 = lnconv(lnvals,ri+1.0) * d2r;
         *p = (*p3 - *p1)/(lon3-lon1);
-        *p = *p - (*p4*cos(lat4) - *p2*cos(lat2))/(lat4-lat2);
-        temp = 6.37E6 * cos(lat);
+        *p = *p - (*p4*c4 - *p2*c2)/(lat4-lat2);
+        temp = radius * c;
         if (temp>1E-10) {
 	  *p = *p / temp;
 	  *pu = 1;
@@ -7757,7 +7780,7 @@ char *uval;
 gaint ffgrarea (struct gafunc *pfc, struct gastat *pst) {
   struct gagrid *pgr;
   gadouble *val;
-  gaint rc,i,j;
+  gaint rc,i,j,lat;
   gadouble (*iconv) (gadouble *, gadouble);
   gadouble (*jconv) (gadouble *, gadouble);
   gadouble *ivals, *jvals;
@@ -7786,7 +7809,8 @@ gaint ffgrarea (struct gafunc *pfc, struct gastat *pst) {
   }
 
   rad = acos(0.0)/90.0;
-  scl=1.0/720.0;
+  lat = !gacounted(pgr->jgrab);
+  scl = lat ? 1.0/720.0 : 1.0;             /* each box is 1 where there is no globe */
   jconv = pgr->jgrab;
   ivals = pgr->ivals;
   iconv = pgr->igrab;
@@ -7801,9 +7825,12 @@ gaint ffgrarea (struct gafunc *pfc, struct gastat *pst) {
     if (alo > pst->dmax[1]) alo = pst->dmax[1];
     if (ahi < pst->dmin[1]) ahi = pst->dmin[1];
     if (ahi > pst->dmax[1]) ahi = pst->dmax[1];
-    if (alo < -90.0) alo = -90.0; if (ahi < -90.0) ahi = -90.0;
-    if (alo >  90.0) alo =  90.0; if (ahi >  90.0) ahi =  90.0;
-    w1 = fabs(sin(ahi*rad)-sin(alo*rad));  /* area weighting (aave) */
+    if (lat) {
+      alo = onglobe(1,alo);
+      ahi = onglobe(1,ahi);
+      w1 = fabs(sin(ahi*rad)-sin(alo*rad));  /* area weighting (aave) */
+    }
+    else w1 = fabs(ahi-alo);
 
     for (i=0; i<pgr->isiz; i++) {
       x1 = (gadouble)(i+pgr->dimmin[0]);

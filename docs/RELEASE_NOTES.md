@@ -31,6 +31,8 @@ Only in opengrads-hpc:
   March of a leap year on, the values were those of the day before, in 1.0.9 to 1.0.17.
 - `animate` with several layers in 1.0.17: a level, region, or option that was set
   between two `d` was in effect for the first of them, too, in every frame.
+- `aave`, `ave` over Y, and the like for files without latitudes: the numbers of the
+  grid points were taken for degrees, so that rows counted less and less.
 
 The GrADS baseline remains `2.2.1.oga.1`.
 
@@ -43,16 +45,16 @@ The GrADS baseline remains `2.2.1.oga.1`.
   `ffmpeg`. Without it, the frames are kept as pictures. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-movie).
 - **`animate -gs movie`** writes the animation as a script with a loop, for you to
-  change. See
+  change. In it, **`reset settings`** gives the options and dimensions their defaults
+  for each frame and leaves the page as it is. See
   [PICTURE_COMMANDS.md](PICTURE_COMMANDS.md#as-a-script-with-a-loop).
-- **`reset settings`** gives all options and dimensions their defaults and leaves the
-  page as it is, for scripts that draw one frame after the other.
 - **Names of any length** for variables, for what `define` makes, and for members of
   an ensemble. They were cut after 15 letters, so that `mass_mixing_ratio_of_cloud`
   and `mass_mixing_ratio_of_rain` had the same name. The short names still work.
-- **`sdfopen` and `xdfopen`** open files with times as NOAA writes them
-  (`yyyymmddhhmmss`), with steps of less than a minute, and with units of time that
-  are not known. In the last two cases T counts the steps, and a message says so.
+- **`sdfopen` needs no longitudes and latitudes.** Dimensions can have any name, such as
+  `nx` or `ROW`, and count grid points if the file has no values for them. Variables can
+  be in groups, as in the files of satellites, and times can be dates
+  (`yyyymmddhhmmss`), or have steps of seconds or unknown units, where T counts them.
 - **Many NetCDF files as one with `xdfopen`:** an ensemble in the files has all its
   members, each member can have files of its own, and the first file may be missing.
 
@@ -139,6 +141,23 @@ The GrADS baseline remains `2.2.1.oga.1`.
   is the difference of the first two. Files with steps of less than a minute, such as
   those of large-eddy simulations, with units that are not known, or without units open
   with T counting the steps. Years in seconds or minutes are years.
+- **Dimensions with other names.** `sdfopen` ended with "does not have any non-coordinate
+  variables" unless the dimensions were called `lon`, `x`, and so on, or had a variable of
+  the same name. Now the values are also those of a variable with another name, as in
+  `lon(nlon)`, or of `lon(ny,nx)` on a grid that is not turned, so that WRF output on a
+  Mercator grid has its map. Otherwise the dimensions count, as X, Y, Z, T, or E by their
+  names, or else by their places: the last one is X. Months, days, and hours by the name of
+  the dimension are steps of that length. Files that could be opened keep their axes. A
+  descriptor for `xdfopen` can say which is which with `xdef nx`, also without values. If
+  there is nothing to plot, the message tells what the file has. Variables `lon`, `lat`,
+  and `lev` that are not axes are called `lons`, `lats`, and `levs`.
+- **Axes that count are no degrees.** Where X or Y count grid points, also with `bpopen`,
+  the rows of an average were weighted as if their numbers were latitudes, and those from
+  the 91st on were left out. Now there is no map, the labels are plain numbers, each grid box counts the same in averages
+  and sums, and `hdivg`, `hcurl`, `gint`, and `grarea` are in units of grid boxes.
+- **Groups of NetCDF-4 files.** If there are no variables outside of groups, `sdfopen` and
+  `xdfopen` take those of the first group that has some. `sdfopen file.nc/PRODUCT` opens
+  another. The output of VVMex in HDF5 files can be opened one by one like that.
 - **Ensembles and templates of `xdfopen`.** With `options template`, an ensemble in the
   files had its first member only, and with `edef` and one name its first time only. The
   names in `edef` keep their capitals, which file names with `%e` need. If the first

@@ -3574,6 +3574,15 @@ err:
    from the lines after it, so that these come last. */
 
 static char opnotes[2048];
+static gaint counted[2];
+
+/* The descriptor that is opened next is one that bpopen has written: does it count X
+   and Y, as the dataset has no coordinates for them? */
+
+void gaopcounts (gaint x, gaint y) {
+  counted[0] = x;
+  counted[1] = y;
+}
 
 void gaopnote (const char *text) {
 size_t len=strlen(opnotes);
@@ -3585,8 +3594,10 @@ size_t len=strlen(opnotes);
 void gaopnotes (struct gafile *pfi) {
 char *line,*end;
 gadouble lo,hi,step;
+gaint i;
 
-  if (pfi!=NULL && pfi->type==1 && pfi->dnum[1]>1) {
+  for (i=0; pfi!=NULL && i<2; i++) if (counted[i]) pfi->gr2ab[i] = pfi->ab2gr[i] = countconv;
+  if (pfi!=NULL && pfi->type==1 && pfi->dnum[1]>1 && !gacounted(pfi->gr2ab[1])) {
     lo = pfi->gr2ab[1](pfi->grvals[1],1.0);
     hi = pfi->gr2ab[1](pfi->grvals[1],(gadouble)pfi->dnum[1]);
     step = hi-pfi->gr2ab[1](pfi->grvals[1],pfi->dnum[1]-1.0);

@@ -4,8 +4,8 @@
 
 | 資料 | 開啟方式 |
 | --- | --- |
-| 有經緯度和時間座標的 NetCDF | `sdfopen file.nc` |
-| 其他 NetCDF 或 HDF5 | `open file.ctl`，要自己寫一個 ctl 檔 |
+| NetCDF，[沒有經緯度也可以](#files-without-coordinates) | `sdfopen file.nc` |
+| HDF5，或座標要自己指定的 NetCDF | `open file.ctl`，要自己寫一個 ctl 檔 |
 | 一般二進位檔 | `open file.ctl` |
 | ADIOS2 BP5 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.0+</span> | `bpopen run.bp`，或 `open file.ctl` |
 | GRIB1 | `open file.ctl`，另外要有 `gribmap` 產生的索引檔。每次改了 ctl 檔都要重跑一次 |
@@ -38,7 +38,44 @@ File 1 : Made-up cumulus clouds for the documentation of opengrads-hpc
 
 變數名稱不限長度，也可以用數字開頭，例如 `2m_temperature` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。大小寫都可以。名稱裡有運算符號時會換成底線：`T-surface` 要寫成 `t_surface`。
 
-`sdfopen` 在檔案裡找不到的座標會改用編號，並顯示訊息，例如 `X counts grid points`、`T counts its steps`。這時座標軸是格點編號，不是度數或日期。時間間隔不到一分鐘、或時間單位 GrADS 看不懂時也一樣 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，用 `set t 5` 選時間就好。要有正確的座標，就寫一個 ctl 檔。
+## 沒有經緯度的檔案 {#files-without-coordinates}
+
+`sdfopen` 會盡量從檔案找出座標，找不到就用編號 1、2、3…，並顯示訊息，例如 `X counts grid points`、`T counts its steps`：
+
+| 檔案裡有什麼 | 座標 |
+| --- | --- |
+| 和維度同名的變數，`lon(lon)` | 變數的數值 |
+| 名稱不同的變數，`lon(nlon)`、`time(nt)` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 變數的數值 |
+| 每個格點各有經緯度，`lon(ny,nx)`，網格是正的 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 變數的數值 |
+| 同上，但網格是斜的或彎的，例如藍伯特投影、衛星掃描 | 編號。經緯度可以用 `d lons`、`d lats` 看 |
+| 沒有座標，維度叫 `nx`、`ROW`、`nlev`、`month` 等 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 編號，依名稱決定是 X、Y、Z 還是 T |
+| 沒有座標，名稱也看不出來 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span> | 編號，最後一維是 X，往前依序是 Y、Z、T |
+
+這個檔案只有 `voc(species,ny,nx)`，沒有任何座標：
+
+```grads
+sdfopen emission.nc
+set z 1
+set gxout shaded
+d voc
+cbarn
+```
+
+![沒有經緯度的檔案，座標軸是格點編號](img/data-counted.webp){ width="640" loading=lazy }
+
+X、Y 是編號時，圖上不畫海岸線，`aave`、`ave` 等平均每一格的權重都相同，`hdivg`、`hcurl` 則是每一格的差 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>。
+
+維度判斷得不對，或想給真正的座標，就寫幾行說明，用 `xdfopen run.xdf` 開啟。下面指定哪一維是 Y，並給 X 真正的經度：
+
+```text title="run.xdf"
+dset ^file.nc
+xdef nx 80 linear 119 0.05
+ydef ny
+```
+
+時間間隔不到一分鐘、或時間單位 GrADS 看不懂時，T 也用編號 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，用 `set t 5` 選時間就好。
+
+變數放在群組裡的檔案也可以直接開 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，例如 TROPOMI、IMERG、VVMex 的 `.h5`。有好幾個群組時，把群組寫在檔名後面：`sdfopen file.nc/PRODUCT`。
 
 ## 寫 ctl 檔 {#write-a-descriptor}
 
@@ -135,5 +172,5 @@ edef %nodim% 3 names c00 p01 p02
 | 模式 | 作法 |
 | --- | --- |
 | VVM 等以公尺為座標的模式 | `sdfopen` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.9+</span> 會把公尺換算成度，面積和梯度才會正確。模式範圍的中心在 0 度 |
-| WRF | `sdfopen` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> 可以快速看 `wrfout`，座標軸是格點編號，不含交錯網格上的風。要畫地圖請先轉檔，例如用 ARWpost |
+| WRF | `sdfopen` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.17+</span> 可以快速看 `wrfout`，不含交錯網格上的風。麥卡托與經緯度網格有真正的座標 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18+</span>，其他投影是格點編號，要畫地圖請先轉檔，例如用 ARWpost |
 | BP5 | `bpopen` 會自己找出變數、座標和時間。見 [BP5.md](https://github.com/Lance798/opengrads-hpc/blob/main/docs/BP5.md) |

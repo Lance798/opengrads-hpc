@@ -20,7 +20,7 @@
 | --- | --- |
 | `'temp' not a variable or function name` | Look up the name with `q file`. Names on the left of `=>` in a descriptor are those of the file |
 | `Can't open description file` | The file is not in the folder where GrADS was started. Give its path |
-| `X counts grid points`, `T counts its steps` | `sdfopen` finds no coordinates or dates in the file that it knows, and uses numbers. For the right axes write a [descriptor](data.md) and use `open` |
+| `X counts grid points`, `T counts its steps` | `sdfopen` finds no coordinates or dates in the file that it knows, and uses numbers, see [Files without coordinates](data.md#files-without-coordinates) |
 | `Incompatable grids` | The two fields have different grids. Bring one to the other: `lterp(a.2,b.1)` |
 | `Attempt to set or modify varying dimension` | `ts(x=3)` while X has a range. Fix it first: `set x 3` |
 | `Cannot use an offset value with a varying dimension` | `t-1` while T has a range. Put `tloop( )` around it, or `define` it |

@@ -103,6 +103,10 @@ gadouble step=hypot(pcm->dmax[0]-pcm->dmin[0],pcm->dmax[1]-pcm->dmin[1])/200.0;
 /* ---- lines, areas, and marks ---- */
 
 static gaint drawmap (const struct drawing *what, struct gaargs *a, struct gacmn *pcm) {
+  if (ganotglobe(pcm,0) || ganotglobe(pcm,1)) {
+    gaprnt (0,"DRAW error: X and Y count grid points in this file; there is no map for them\n");
+    return (1);
+  }
   if (pcm->dmax[0]>pcm->dmin[0] && pcm->dmax[1]>pcm->dmin[1]) {
     gamscl (pcm);
     gawmap (pcm,0);

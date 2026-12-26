@@ -1,6 +1,6 @@
 /* Copyright (C) 1988-2018 by George Mason University. See file COPYRIGHT for more information. */
 /* Modified in 2026 to bound the parsing of attributes, to open files without all
-   axes, and to do it in small steps; see COPYING. */
+   axes or with other names for them, and to do it in small steps; see COPYING. */
 
 /*
    Opens files that describe themselves: NetCDF, and HDF4 with scientific data
@@ -28,6 +28,7 @@
 #include <math.h>
 #include <ctype.h>
 #include <limits.h>
+#include <sys/stat.h>
 #include "grads.h"
 #if USENETCDF==1
 #include "netcdf.h"
@@ -54,7 +55,9 @@ struct sdf {
   struct gafile *pfi;
   const struct xdf *xdf;           /* what the descriptor of xdfopen tells */
   struct gavar *coord[5];          /* the variables with the values of X, Y, Z, T, and E, or NULL */
-  gaint dimid[5];                  /* their dimensions, or -1 */
+  gaint dimid[5];                  /* the dimensions of these axes, also of those without values, or -1 */
+  gadouble *vals[2];               /* the values of X and Y where they are not just what the variable has */
+  gadouble *size;                  /* how many numbers each variable has that can be plotted, or 0 */
   gadouble tohpa;                  /* what makes hPa of the levels, or 0 if they are no pressure */
 };
 
@@ -181,7 +184,7 @@ static const size_t attsizes[7] = {0,1,1,sizeof(short),sizeof(long),sizeof(gaflo
 /* Read the attributes of a variable of a NetCDF file, or of the file, for the end
    of the list.  Returns the new end. */
 
-static struct gaattr **ncattributes (struct gafile *pfi, struct gaattr **last, gaint varid, const char *whose, gaint n) {
+static struct gaattr **ncattributes (gaint ncid, struct gaattr **last, gaint varid, const char *whose, gaint n) {
 char name[NC_MAX_NAME+1],**strings;
 void *value;
 size_t len;
@@ -189,8 +192,8 @@ nc_type type;
 gaint i,rc;
 
   for (i=0; i<n; i++) {
-    rc = nc_inq_attname(pfi->ncid,varid,i,name);
-    if (rc==NC_NOERR) rc = nc_inq_att(pfi->ncid,varid,name,&type,&len);
+    rc = nc_inq_attname(ncid,varid,i,name);
+    if (rc==NC_NOERR) rc = nc_inq_att(ncid,varid,name,&type,&len);
     if (rc!=NC_NOERR) {
       gaprntf (2,"SDF: can't read attribute %d of %s: %s\n",i,whose,nc_strerror(rc));
       continue;
@@ -202,7 +205,7 @@ gaint i,rc;
       if (strings==NULL) return (last);
       memset (strings,0,len*sizeof(char *));
       value = NULL;
-      if (nc_get_att_string(pfi->ncid,varid,name,strings)==NC_NOERR) {
+      if (nc_get_att_string(ncid,varid,name,strings)==NC_NOERR) {
         value = galloc((strings[0] ? strlen(strings[0]) : 0)+1,"attvalue");
         if (value) {
           strcpy ((char *)value,strings[0] ? strings[0] : "");
@@ -223,12 +226,12 @@ gaint i,rc;
     value = galloc(len*attsizes[type]+1,"attvalue");
     if (value==NULL) return (last);
     switch (type) {
-      case NC_BYTE:  rc = nc_get_att_schar(pfi->ncid,varid,name,(signed char *)value); break;
-      case NC_CHAR:  rc = nc_get_att_text(pfi->ncid,varid,name,(char *)value); ((char *)value)[len++] = '\0'; break;
-      case NC_SHORT: rc = nc_get_att_short(pfi->ncid,varid,name,(short *)value); break;
-      case NC_INT:   rc = nc_get_att_long(pfi->ncid,varid,name,(long *)value); break;
-      case NC_FLOAT: rc = nc_get_att_float(pfi->ncid,varid,name,(gafloat *)value); break;
-      default:       rc = nc_get_att_double(pfi->ncid,varid,name,(gadouble *)value);
+      case NC_BYTE:  rc = nc_get_att_schar(ncid,varid,name,(signed char *)value); break;
+      case NC_CHAR:  rc = nc_get_att_text(ncid,varid,name,(char *)value); ((char *)value)[len++] = '\0'; break;
+      case NC_SHORT: rc = nc_get_att_short(ncid,varid,name,(short *)value); break;
+      case NC_INT:   rc = nc_get_att_long(ncid,varid,name,(long *)value); break;
+      case NC_FLOAT: rc = nc_get_att_float(ncid,varid,name,(gafloat *)value); break;
+      default:       rc = nc_get_att_double(ncid,varid,name,(gadouble *)value);
     }
     if (rc==NC_NOERR) last = addattr(last,whose,name,type,len,value);
     else {
@@ -239,22 +242,147 @@ gaint i,rc;
   return (last);
 }
 
+#if HAVENETCDF4==1
+
+/* Has a variable the values of its only dimension, by its name? */
+
+static gaint ncisvalues (gaint id, gaint var) {
+char name[NC_MAX_NAME+1],dim[NC_MAX_NAME+1];
+gaint ndims,one;
+  return (nc_inq_varndims(id,var,&ndims)==NC_NOERR && ndims==1 && nc_inq_vardimid(id,var,&one)==NC_NOERR &&
+          nc_inq_varname(id,var,name)==NC_NOERR && nc_inq_dimname(id,one,dim)==NC_NOERR && !strcmp(name,dim));
+}
+
+/* How many numbers are there in the variables of a file or a group, without those that
+   are the values of dimensions? */
+
+static gadouble groupsize (gaint id) {
+gadouble all=0.0,size;
+gaint nvars,ndims,dims[NC_MAX_VAR_DIMS],i,j;
+nc_type type;
+size_t len;
+  if (nc_inq_nvars(id,&nvars)!=NC_NOERR) return (0.0);
+  for (i=0; i<nvars; i++) {
+    if (nc_inq_varndims(id,i,&ndims)!=NC_NOERR || ndims<1 || ndims>48 || nc_inq_vardimid(id,i,dims)!=NC_NOERR ||
+        nc_inq_vartype(id,i,&type)!=NC_NOERR || type==NC_CHAR || type>NC_UINT64 || ncisvalues(id,i)) continue;
+    for (j=0, size=1.0; j<ndims; j++) size = nc_inq_dimlen(id,dims[j],&len)==NC_NOERR ? size*len : 0.0;
+    all = all+size;
+  }
+  return (all);
+}
+
+/* Files of satellites and models have their variables in groups.  If there are none
+   outside of them, take the first group that has some: the one with the most numbers
+   of those that are least deep in the file. */
+
+static gaint findgroup (struct gafile *pfi) {
+gaint *level,*next,n=1,more,i,k,m,best=-1,rc=0;
+gadouble size,most=0.0;
+size_t len;
+
+  if (pfi->group || groupsize(pfi->ncid)>0.0) return (0);
+  level = (gaint *)galloc(sizeof(gaint),"groups");
+  if (level==NULL) return (1);
+  level[0] = pfi->ncid;
+  while (n>0 && most==0.0) {
+    for (i=0, more=0; i<n; i++) if (nc_inq_grps(level[i],&k,NULL)==NC_NOERR) more += k;
+    next = (gaint *)galloc((size_t)(more+1)*sizeof(gaint),"groups");
+    if (next==NULL) { rc = 1; break; }
+    for (i=0, m=0; i<n; i++) if (nc_inq_grps(level[i],&k,next+m)==NC_NOERR) m += k;
+    gree (level,"groups");
+    level = next;
+    n = m;
+    for (i=0; i<n; i++) {
+      size = groupsize(level[i]);
+      if (size>most) {
+        most = size;
+        best = i;
+      }
+    }
+  }
+  if (best>=0 && !rc && nc_inq_grpname_full(level[best],&len,NULL)==NC_NOERR) {
+    pfi->group = (char *)galloc(len+1,"group");
+    if (pfi->group && nc_inq_grpname_full(level[best],&len,pfi->group)==NC_NOERR) {
+      pfi->group[len] = '\0';
+      pfi->ncid = level[best];
+      snprintf (pout,1255,"The variables are those of group %.300s in this file.\n",pfi->group);
+      gaopnote (pout);
+      for (i=0, k=0; i<n; i++) if (i!=best && groupsize(level[i])>0.0) k++;
+      if (k>0) {
+        snprintf (pout,1255,"%d more ha%s variables, too; sdfopen %.300s/GROUP opens another.\n",k,k>1 ? "ve" : "s",pfi->name);
+        gaopnote (pout);
+      }
+    }
+    else rc = 1;
+  }
+  gree (level,"groups");
+  return (rc);
+}
+
+/* sdfopen file.nc/group: split the name if there is a file with the first part of it */
+
+static void splitgroup (struct gafile *pfi) {
+struct stat status;
+char *slash;
+size_t len;
+  if (strstr(pfi->name,"://") || stat(pfi->name,&status)==0) return;
+  for (slash=pfi->name+strlen(pfi->name); slash>pfi->name; slash--) {
+    if (*slash!='/') continue;
+    *slash = '\0';
+    if (stat(pfi->name,&status)==0) {
+      if (S_ISREG(status.st_mode)) {
+        len = strlen(slash+1);
+        pfi->group = (char *)galloc(len+2,"group");
+        if (pfi->group) {
+          pfi->group[0] = '/';
+          strcpy (pfi->group+1,slash+1);
+          return;
+        }
+      }
+      *slash = '/';
+      return;
+    }
+    *slash = '/';
+  }
+}
+#endif
+
 /* Read what a NetCDF file has: its dimensions, its variables, and all attributes */
 
 static gaint ncmetadata (struct gafile *pfi) {
 struct gaattr **last=lastattr(pfi),**first;
 struct gavar *pvar;
 char name[NC_MAX_NAME+1];
-gaint ndims,nvars,natts,i,rc;
+gaint ndims,nvars,natts,i,rc,*ids,all;
 size_t size;
+#if HAVENETCDF4==1
+gaint id,up,n,k;
+#endif
 
   rc = nc_inq(pfi->ncid,&ndims,&nvars,&natts,NULL);
+#if HAVENETCDF4==1
+  if (pfi->group && rc==NC_NOERR) rc = nc_inq_dimids(pfi->ncid,&ndims,NULL,1);
+#endif
+  ids = (gaint *)galloc((size_t)(ndims+1)*sizeof(gaint),"dimids");
+  if (ids==NULL) rc = NC_ENOMEM;
+  for (i=0; rc==NC_NOERR && i<ndims; i++) ids[i] = i;
+#if HAVENETCDF4==1
+  if (pfi->group && rc==NC_NOERR) rc = nc_inq_dimids(pfi->ncid,&ndims,ids,1);    /* also those of the groups around it */
+#endif
   for (i=0; rc==NC_NOERR && i<ndims; i++) {
-    rc = nc_inq_dim(pfi->ncid,i,name,&size);
-    if (rc==NC_NOERR && adddim(pfi,i,(gaint)size,name)) rc = NC_ENOMEM;
+    rc = nc_inq_dim(pfi->ncid,ids[i],name,&size);
+    if (rc==NC_NOERR && adddim(pfi,ids[i],(gaint)size,name)) rc = NC_ENOMEM;
   }
-  if (rc==NC_NOERR && addvariables(pfi,nvars)) rc = NC_ENOMEM;
-  if (rc==NC_NOERR) last = ncattributes(pfi,last,NC_GLOBAL,"global",natts);
+  if (ids) gree (ids,"dimids");
+  all = nvars;
+#if HAVENETCDF4==1
+  for (id=pfi->ncid; pfi->group && nc_inq_grp_parent(id,&up)==NC_NOERR; id=up) {
+    if (nc_inq_nvars(up,&n)!=NC_NOERR) break;
+    for (i=0; i<n; i++) all += ncisvalues(up,i);
+  }
+#endif
+  if (rc==NC_NOERR && addvariables(pfi,all)) rc = NC_ENOMEM;
+  if (rc==NC_NOERR) last = ncattributes(pfi->ncid,last,NC_GLOBAL,"global",natts);
   for (i=0; rc==NC_NOERR && i<nvars; i++) {
     pvar = pfi->pvar1+i;
     /* What has more dimensions than there are units is no grid, and there may be up to 1024 */
@@ -265,9 +393,27 @@ size_t size;
     pvar->ncvid = i;
     pvar->longnm = gakeep(name,strlen(name));
     first = last;
-    last = ncattributes(pfi,last,i,name,natts);
+    last = ncattributes(pfi->ncid,last,i,name,natts);
     pvar->attr = *first;
   }
+#if HAVENETCDF4==1
+  /* The values of dimensions can be in the groups around it.  Those of its own come first. */
+  for (id=pfi->ncid, k=nvars; pfi->group && rc==NC_NOERR && k<all && nc_inq_grp_parent(id,&up)==NC_NOERR; id=up) {
+    if (nc_inq_nvars(up,&n)!=NC_NOERR) break;
+    for (i=0; i<n && k<all && rc==NC_NOERR; i++) {
+      if (!ncisvalues(up,i)) continue;
+      pvar = pfi->pvar1+k++;
+      rc = nc_inq_var(up,i,name,NULL,&(pvar->nvardims),pvar->vardimids,&natts);
+      if (rc!=NC_NOERR) break;
+      pvar->ncvid = i;
+      pvar->ncgrp = up;
+      pvar->longnm = gakeep(name,strlen(name));
+      first = last;
+      last = ncattributes(up,last,i,name,natts);
+      pvar->attr = *first;
+    }
+  }
+#endif
   if (rc!=NC_NOERR) handle_error (rc);
   return (rc!=NC_NOERR);
 }
@@ -456,10 +602,12 @@ gaint i;
   return (NULL);
 }
 
-/* Read n values of a variable, from place first of its first dimension on, and
-   the first ones of the others.  Returns 1, after a message, if that fails. */
+/* Read n values of a variable along dimension number along of its own, from place
+   first on.  In dimension other it is at place at, and at the first one in the rest.
+   Returns 1, after a message, if that fails. */
 
-static gaint readvalues (struct gafile *pfi, const struct gavar *coord, gaint first, gaint n, gadouble *vals) {
+static gaint readalong (struct gafile *pfi, const struct gavar *coord, gaint along, gaint first, gaint n,
+                        gaint other, gaint at, gadouble *vals) {
 #if USENETCDF==1
   if (pfi->ncflg==1) {
     size_t start[48],count[48];
@@ -468,9 +616,10 @@ static gaint readvalues (struct gafile *pfi, const struct gavar *coord, gaint fi
       start[i] = 0;
       count[i] = 1;
     }
-    start[0] = first;
-    count[0] = n;
-    rc = nc_get_vara_double(pfi->ncid,coord->ncvid,start,count,vals);
+    if (other>=0) start[other] = at;
+    start[along] = first;
+    count[along] = n;
+    rc = nc_get_vara_double(coord->ncgrp ? coord->ncgrp : pfi->ncid,coord->ncvid,start,count,vals);
     if (rc!=NC_NOERR) gaprntf (0,"SDF Error: Can't read the values of %s: %s\n",coord->longnm,nc_strerror(rc));
     return (rc!=NC_NOERR);
   }
@@ -485,8 +634,9 @@ static gaint readvalues (struct gafile *pfi, const struct gavar *coord, gaint fi
       start[i] = 0;
       count[i] = 1;
     }
-    start[0] = first;
-    count[0] = n;
+    if (other>=0) start[other] = at;
+    start[along] = first;
+    count[along] = n;
     id = SDselect(pfi->sdid,coord->sdvid);
     ok = (raw && id!=FAIL && SDgetinfo(id,name,&rank,sizes,&type,&natts)!=FAIL && SDreaddata(id,start,NULL,count,(VOIDP)raw)!=FAIL);
     for (i=0; ok && i<n; i++) ok = hdfnumber(type,raw,i,vals+i);
@@ -496,6 +646,12 @@ static gaint readvalues (struct gafile *pfi, const struct gavar *coord, gaint fi
   }
 #endif
   return (1);
+}
+
+/* The same along its first dimension */
+
+static gaint readvalues (struct gafile *pfi, const struct gavar *coord, gaint first, gaint n, gadouble *vals) {
+  return (readalong(pfi,coord,0,first,n,-1,0,vals));
 }
 
 
@@ -647,6 +803,7 @@ gaint i,is;
       if (axis==ZINDEX) isz (pfi,s->coord[axis],&(s->tohpa));     /* a pressure? */
       return (0);
     }
+    if (s->xdf->axis[axis].name && dimnamed(pfi,s->xdf->axis[axis].name)) return (0);     /* it counts */
     gaprntf (0,"gadsdf: Can't find variable %s for %s coordinate.\n",s->xdf->axis[axis].name,said[axis]);
     return (1);
   }
@@ -669,8 +826,8 @@ static gaint finddim (struct sdf *s, gaint axis, const struct sdfdim *bare) {
 static const char *const said[5] = {"Lon","Lat","Lev","Time","Ensemble"};
 const char *name=s->xdf->axis[axis].name;             /* there is none for a file without the dimension T */
 
-  if (!s->xdf->axis[axis].given && s->coord[axis]) name = s->coord[axis]->longnm;
-  if (name) bare = dimnamed(s->pfi,name);
+  if (!s->xdf->axis[axis].given && s->coord[axis]) bare = dimwithid(s->pfi,s->coord[axis]->vardimids[0]);
+  else if (name) bare = dimnamed(s->pfi,name);
   s->dimid[axis] = bare ? bare->id : -1;
   if (bare || !s->xdf->axis[axis].given || name==NULL) return (0);
   gaprntf (0,"gadsdf: %s dimension %s is not an SDF dimension.\n",said[axis],name);
@@ -678,12 +835,12 @@ const char *name=s->xdf->axis[axis].name;             /* there is none for a fil
   return (1);
 }
 
-/* How many values an axis has, by the dimension of its variable.  Returns 1, after
-   a message, if it has none. */
+/* How many values an axis has, by its dimension.  Returns 1, after a message, if it
+   has none. */
 
 static gaint axislength (struct sdf *s, gaint axis) {
 const struct gavar *coord=s->coord[axis];
-const struct sdfdim *dim=(coord->nvardims>0) ? dimwithid(s->pfi,coord->vardimids[0]) : NULL;
+const struct sdfdim *dim=(coord->nvardims>0) ? dimwithid(s->pfi,s->dimid[axis]) : NULL;
   s->pfi->dnum[axis] = dim ? dim->size : 0;
   if (s->pfi->dnum[axis]>0) return (0);
   gaprntf (0,"gadsdf: Variable %s has no values for a coordinate.\n",coord->longnm);
@@ -727,6 +884,12 @@ gadouble *vals=(gadouble *)galloc(((size_t)n+5)*sizeof(gadouble),"levelvals");
   return (0);
 }
 
+/* What X or Y count are no degrees */
+
+static void nodegrees (struct gafile *pfi, gaint axis) {
+  pfi->gr2ab[axis] = pfi->ab2gr[axis] = countconv;
+}
+
 /* An axis that the file gives no values for.  With a dimension it counts the grid
    points, from 1 on; without one it is a single point at 0, as with "xdef 1 linear
    0 1", so that data with no X (a zonal mean, a section) or no Y opens, too. */
@@ -744,7 +907,9 @@ char letter="XYZ"[axis];
     snprintf (pout,1255,"SDF file has no %c coordinate -- %c is a single point, as with %cDEF 1 LINEAR 0 1.\n",letter,letter,letter);
     gaopnote (pout);
   }
-  return (linearaxis(pfi,axis,size,dim ? 1.0 : 0.0,1.0));
+  if (linearaxis(pfi,axis,size,dim ? 1.0 : 0.0,1.0)) return (1);
+  if (dim && axis!=ZINDEX) nodegrees (pfi,axis);
+  return (0);
 }
 
 /* Metres in one unit of a coordinate that is a length, else 0 */
@@ -801,7 +966,8 @@ gadouble *vals,v,scale;
     gaprnt (0,"gadsdf: Memory allocation error\n");
     return (1);
   }
-  if (readvalues(pfi,s->coord[axis],0,n,vals)) {
+  if (axis<ZINDEX && s->vals[axis]) memcpy (vals,s->vals[axis],(size_t)n*sizeof(gadouble));
+  else if (readvalues(pfi,s->coord[axis],0,n,vals)) {
     gree (vals,"axisvals");
     return (1);
   }
@@ -834,6 +1000,7 @@ gadouble *vals,v,scale;
               s->coord[axis]->longnm,"XYZ"[axis],n);
     gaopnote (pout);
     rc = linearaxis(pfi,axis,n,1.0,1.0);
+    if (!rc && axis!=ZINDEX) nodegrees (pfi,axis);
   }
   else rc = linearaxis(pfi,axis,n,vals[0],n==1 ? 1.0 : vals[1]-vals[0]);
   if (rc) gaprnt (0,"gadsdf: Memory allocation error\n");
@@ -842,36 +1009,26 @@ gadouble *vals,v,scale;
   return (rc);
 }
 
-/* X, Y, or Z.  Returns 1, after a message, if something is wrong. */
+/* Set up X, Y, or Z.  Returns 1, after a message, if something is wrong. */
 
 static gaint sdfaxis (struct sdf *s, gaint axis) {
 static const char *const said[3] = {"X","Y","Z"};
-const struct sdfdim *bare=NULL;
 
-  if (!s->xdf->axis[axis].known) {
-    if (findvalues(s,axis)) return (1);
-    if (axis==ZINDEX && s->tohpa!=0.0 && fabs(s->tohpa-1.0)>1.0e-6) s->pfi->pa2mb = 1;
-    if (s->coord[axis]==NULL) {
-      bare = usualdim(s->pfi,axis,&(s->coord[axis]));
-      if (axis==ZINDEX && bare && (bare->id==s->dimid[XINDEX] || bare->id==s->dimid[YINDEX])) {
-        bare = NULL;
-        s->coord[axis] = NULL;
-      }
-    }
-    if (s->coord[axis]==NULL) {
-      if (countaxis(s->pfi,axis,bare)) {
-        gaprntf (0,"gadsdf: Unable to allocate memory for %s coordinate axis values\n",said[axis]);
-        return (1);
-      }
-    }
-    else {
-      if (axislength(s,axis) || axisfromfile(s,axis)) {
-        gaprntf (0,"gadsdf: Failed to define %s coordinate values.\n",said[axis]);
-        return (1);
-      }
+  if (s->xdf->axis[axis].known) return (0);
+  if (axis==ZINDEX && s->tohpa!=0.0 && fabs(s->tohpa-1.0)>1.0e-6) s->pfi->pa2mb = 1;
+  if (s->coord[axis]==NULL) {
+    if (countaxis(s->pfi,axis,dimwithid(s->pfi,s->dimid[axis]))) {
+      gaprntf (0,"gadsdf: Unable to allocate memory for %s coordinate axis values\n",said[axis]);
+      return (1);
     }
   }
-  return (finddim(s,axis,bare));
+  else {
+    if (axislength(s,axis) || axisfromfile(s,axis)) {
+      gaprntf (0,"gadsdf: Failed to define %s coordinate values.\n",said[axis]);
+      return (1);
+    }
+  }
+  return (0);
 }
 
 /* Say so if distances were made degrees */
@@ -1125,10 +1282,33 @@ struct dt date,next,step={0,0,0,0,0};
   return (setincrement((gadouble)timdif(&date,&next,0),tvals));
 }
 
+/* How long are the steps of a dimension with such a name: month, nmonths, or DAY?
+   Returns 0 if it does not tell; months or minutes gets the length. */
+
+static const char *stepbyname (const char *name, gadouble *months, gadouble *minutes) {
+static const struct {const char *word,*said; gadouble months,minutes;} steps[] = {{"month","1-month",1.0,0.0},
+  {"mon","1-month",1.0,0.0},{"year","1-year",12.0,0.0},{"day","1-day",0.0,1440.0},{"hour","1-hour",0.0,60.0}};
+size_t i,n;
+  if ((*name=='n' || *name=='N') && name[1]) {
+    name++;
+    if (*name=='_') name++;
+  }
+  for (i=0; i<sizeof(steps)/sizeof(steps[0]); i++) {
+    n = strlen(steps[i].word);
+    if (strncasecmp(name,steps[i].word,n) || (name[n] && strcasecmp(name+n,"s"))) continue;
+    *months = steps[i].months;
+    *minutes = steps[i].minutes;
+    return (steps[i].said);
+  }
+  return (NULL);
+}
+
 /* Times that GrADS can't take from the file: T counts the steps, with the labels
-   that bpopen gives them.  dim is their dimension; without one there is one time. */
+   that bpopen gives them, or by the name of the dimension.  dim is their dimension;
+   without one there is one time. */
 
 static gaint counttimes (struct gafile *pfi, const struct sdfdim *dim, const char *wrong) {
+const char *step=NULL;
   if (ganotimes(pfi)) {
     gaprnt (0,"gadsdf: memory allocation failed for dummy time coordinate info.\n");
     return (1);
@@ -1139,10 +1319,12 @@ static gaint counttimes (struct gafile *pfi, const struct sdfdim *dim, const cha
   }
   if (dim->size>1) pfi->dnum[TINDEX] = dim->size;
   pfi->grvals[TINDEX][0] = 2000.0;
+  if (!wrong) step = stepbyname(dim->name,pfi->grvals[TINDEX]+5,pfi->grvals[TINDEX]+6);
   if (wrong) snprintf (pout,1255,"Warning: the times in this file %s",wrong);
   else snprintf (pout,1255,"SDF file has no time values for dimension %.60s",dim->name);
   gaopnote (pout);
-  snprintf (pout,1255," -- T counts its steps, 1 to %d, labelled in 1-minute intervals from 00Z01JAN2000.\n",pfi->dnum[TINDEX]);
+  snprintf (pout,1255," -- T counts its steps, 1 to %d, labelled in %s intervals from 00Z01JAN2000.\n",pfi->dnum[TINDEX],
+            step ? step : "1-minute");
   gaopnote (pout);
   return (0);
 }
@@ -1150,7 +1332,7 @@ static gaint counttimes (struct gafile *pfi, const struct sdfdim *dim, const cha
 /* The dimension that counts the times of a file without a variable for them: one
    with such a name, else the one that can grow, or NULL */
 
-static const struct sdfdim *timedim (struct sdf *s) {
+static const struct sdfdim *timedim (const struct sdf *s) {
 const struct sdfdim *dim;
 struct gavar *coord;
 gaint i;
@@ -1165,18 +1347,15 @@ gaint i;
 
 static gaint sdftimes (struct sdf *s) {
 struct gafile *pfi=s->pfi;
-const struct sdfdim *bare=NULL;
 struct gavar *coord;
 const char *units,*wrong;
 gadouble v[2],*tvals;
 gaint rc;
 
   if (!s->xdf->axis[TINDEX].known) {
-    if (findvalues(s,TINDEX)) return (1);
     coord = s->coord[TINDEX];
     if (coord==NULL) {
-      bare = timedim(s);
-      if (counttimes(pfi,bare,NULL)) return (1);
+      if (counttimes(pfi,dimwithid(pfi,s->dimid[TINDEX]),NULL)) return (1);
     }
     else {
       rc = sdfcalendar(pfi,coord);
@@ -1206,7 +1385,7 @@ gaint rc;
       }
     }
   }
-  return (finddim(s,TINDEX,bare));
+  return (0);
 }
 
 
@@ -1229,22 +1408,24 @@ static const char *attnum (const char *pos, gaint *val) {
 
 static gaint sdfmembers (struct sdf *s) {
 struct gafile *pfi=s->pfi;
+const struct sdfdim *dim=dimwithid(pfi,s->dimid[EINDEX]);
 const char *names,*lengths,*first;
 struct gaens *ens;
 gaint i,haslengths,hasfirst;
 size_t len;
 
-  if (s->xdf->axis[EINDEX].known) {
-    if (s->xdf->axis[EINDEX].name) s->coord[EINDEX] = findvar(pfi,s->xdf->axis[EINDEX].name);
-  }
-  else if (findvalues(s,EINDEX)) return (1);
-  if (s->coord[EINDEX] && !s->xdf->axis[EINDEX].known) {
-    if (axislength(s,EINDEX)) return (1);
+  if (dim && !s->xdf->axis[EINDEX].known) {
+    if (s->coord[EINDEX]==NULL) {
+      pfi->dnum[EINDEX] = dim->size;
+      snprintf (pout,1255,"E counts the members of dimension %.60s, 1 to %d.\n",dim->name,dim->size);
+      gaopnote (pout);
+    }
+    else if (axislength(s,EINDEX)) return (1);
     if (pfi->ens1) gree(pfi->ens1,"ens4");             /* that of a template so far */
     pfi->ens1 = NULL;
   }
   if (pfi->ens1==NULL) {
-    if (s->coord[EINDEX]==NULL) pfi->dnum[EINDEX] = 1;
+    if (dim==NULL) pfi->dnum[EINDEX] = 1;
     if (gamembers(pfi)) {
       gaprnt (0,"gadsdf: memory allocation failed for E axis values\n");
       return (1);
@@ -1276,7 +1457,416 @@ size_t len;
     }
     gr2t (pfi->grvals[TINDEX],(gadouble)ens->gt,&(ens->tinit));
   }
-  return (finddim(s,EINDEX,NULL));
+  return (0);
+}
+
+
+/* ---- dimensions with other names ---- */
+
+/* What the name of a dimension tells of its axis: nx, ROW, lat_dim, and nlevs are X,
+   Y, Y, and Z.  Returns -1 if it tells nothing. */
+
+static gaint namedfor (const char *name) {
+static const char *const words[5][24] = {
+  {"x","lon","longitude","long","col","column","i","westeast","eastwest","easting","xc","xt","xh","xrho","xirho","gridxt",
+   "xlon","rlon","im",NULL},
+  {"y","lat","latitude","row","j","southnorth","northsouth","northing","yc","yt","yh","yrho","etarho","gridyt","ylat",
+   "rlat","jm",NULL},
+  {"z","lev","level","lay","layer","k","height","altitude","depth","plev","pressure","isobaric","sigma","bottomtop","srho",
+   "pfull","zc","zt","zh","km",NULL},
+  {"t","time","step","tstep","timestep","month","mon","day","hour","year","minute","date","record","frame",NULL},
+  {"ens","ensemble","member","realization","realisation","number",NULL}};
+char word[64];
+gaint i,j,n=0,axis;
+
+  for (i=0; name[i] && n<62; i++) if (isalpha((unsigned char)name[i])) word[n++] = (char)tolower((unsigned char)name[i]);
+  word[n] = '\0';
+  if (n>3 && !strcmp(word+n-3,"dim")) word[n-=3] = '\0';
+  for (i=0; i<2; i++) {                      /* as it is, and without the n of nx */
+    if (i==1 && word[0]!='n') break;
+    for (axis=0; axis<5; axis++) {
+      for (j=0; words[axis][j]; j++) {
+        n = strlen(words[axis][j]);
+        if (!strncmp(word+i,words[axis][j],n) && (word[i+n]=='\0' || (n>1 && !strcmp(word+i+n,"s")))) return (axis);
+      }
+    }
+  }
+  return (-1);
+}
+
+/* Does a variable have numbers, and not texts or what is made of others? */
+
+static gaint isnumeric (const struct gafile *pfi, const struct gavar *pvar) {
+#if USENETCDF==1
+  if (pfi->ncflg==1) {
+    nc_type type;
+    return (nc_inq_vartype(pvar->ncgrp ? pvar->ncgrp : pfi->ncid,pvar->ncvid,&type)==NC_NOERR && type!=NC_CHAR && type>0 && type<12);
+  }
+#endif
+#if USEHDF==1
+  if (pfi->ncflg==2) {
+    int32 sizes[H4_MAX_VAR_DIMS],id=SDselect(pfi->sdid,pvar->sdvid),rank,type,natts;
+    char name[H4_MAX_NC_NAME+1];
+    return (id!=FAIL && SDgetinfo(id,name,&rank,sizes,&type,&natts)!=FAIL && type!=DFNT_CHAR8 && type!=DFNT_UCHAR8);
+  }
+#endif
+  return (0);
+}
+
+/* Has it a dimension twice, as a table of n by n?  GrADS can't take a point of both. */
+
+static gaint istwice (const struct gavar *pvar) {
+gaint i,j;
+  for (i=1; i<pvar->nvardims; i++) for (j=0; j<i; j++) if (pvar->vardimids[i]==pvar->vardimids[j]) return (1);
+  return (0);
+}
+
+/* Does it have the edges of grid boxes, by the usual names of a dimension for them? */
+
+static gaint isedges (const struct gafile *pfi, const struct gavar *pvar) {
+static const char *const names[] = {"bnds","nbnds","bnd","nbnd","bounds","nbounds","nv","nvertex","nvertices","vertices",
+  "corners","hist_interval",NULL};
+const struct sdfdim *dim;
+gaint i,j;
+  for (i=0; i<pvar->nvardims; i++) {
+    dim = dimwithid(pfi,pvar->vardimids[i]);
+    for (j=0; dim && names[j]; j++) if (!strcasecmp(dim->name,names[j])) return (1);
+  }
+  return (0);
+}
+
+/* How many numbers has each variable that is data?  What has the edges of grid boxes is
+   none, nor are texts and the values of dimensions.  Returns 1 if there is no memory. */
+
+static gaint datasizes (struct sdf *s) {
+struct gafile *pfi=s->pfi;
+const struct sdfdim *dim;
+const struct gaattr *attr;
+struct gavar *pvar;
+gaint i,j;
+  s->size = (gadouble *)galloc((size_t)(pfi->vnum+1)*sizeof(gadouble),"datasizes");
+  if (s->size==NULL) return (1);
+  for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    s->size[i] = (pvar->nvardims<1 || iscoordinate(pfi,pvar) || istwice(pvar) || isedges(pfi,pvar) || !isnumeric(pfi,pvar)) ? 0.0 : 1.0;
+    for (j=0; j<pvar->nvardims && s->size[i]>0.0; j++) {
+      dim = dimwithid(pfi,pvar->vardimids[j]);
+      s->size[i] = dim ? s->size[i]*dim->size : 0.0;
+    }
+  }
+  for (attr=pfi->attr; attr; attr=attr->next) {
+    if (strcasecmp(attr->name,"bounds") && strcasecmp(attr->name,"climatology")) continue;
+    pvar = findvar(pfi,textof(attr));
+    if (pvar) s->size[pvar-pfi->pvar1] = 0.0;
+  }
+  return (0);
+}
+
+/* How many of its dimensions are longer than one */
+
+static gaint rankof (const struct gafile *pfi, const struct gavar *pvar) {
+const struct sdfdim *dim;
+gaint i,rank=0;
+  for (i=0; i<pvar->nvardims; i++) {
+    dim = dimwithid(pfi,pvar->vardimids[i]);
+    if (dim && dim->size>1) rank++;
+  }
+  return (rank);
+}
+
+/* Which axis has a dimension?  Returns -1 for none. */
+
+static gaint axisof (const gaint *dimid, gaint id) {
+gaint i;
+  for (i=0; i<5; i++) if (dimid[i]==id) return (i);
+  return (-1);
+}
+
+/* Have all dimensions of a variable an axis? */
+
+static gaint hasaxes (const gaint *dimid, const struct gavar *pvar) {
+gaint i;
+  for (i=0; i<pvar->nvardims; i++) if (axisof(dimid,pvar->vardimids[i])<0) return (0);
+  return (1);
+}
+
+/* Can an axis have a dimension: is it the one found for it, or are both still without
+   another?  An axis with values, or one of the descriptor, gets nothing here. */
+
+static gaint canhave (const struct sdf *s, gaint axis, gaint id) {
+  if (s->coord[axis] || s->xdf->axis[axis].given || s->xdf->axis[axis].known) return (0);
+  if (s->dimid[axis]>=0) return (s->dimid[axis]==id);
+  return (axisof(s->dimid,id)<0 && dimwithid(s->pfi,id)!=NULL);
+}
+
+/* Is a variable one with longitudes, latitudes, levels, or times, by its attributes
+   (how is 0) or by its name (1)?  Its dimension has another name. */
+
+static gaint hasvaluesof (struct sdf *s, const struct gavar *pvar, gaint axis, gaint how) {
+static const char *const names[4][10] = {{"lon","longitude","lons","longitudes","long","xlong","nav_lon","x",NULL},
+  {"lat","latitude","lats","latitudes","xlat","nav_lat","y",NULL},
+  {"lev","level","levels","plev","height","altitude","depth","pressure","z",NULL},{"time","times","t",NULL}};
+gaint i;
+  if (how==1) {
+    for (i=0; names[axis][i]; i++) if (!strcasecmp(pvar->longnm,names[axis][i])) return (1);
+    return (0);
+  }
+  if (axis<ZINDEX) return (isxy(s->pfi,pvar,axis));
+  if (axis==ZINDEX) return (hasaxis(s->pfi,pvar,'Z') || *atttext(s->pfi,pvar,"positive")!='\0');
+  return (strstr(atttext(s->pfi,pvar,"units")," since ")!=NULL);
+}
+
+/* Do numbers get larger all the way, or smaller?  Longitudes may go on after 360 or
+   after 180, and are made to do so. */
+
+static gaint inorder (gadouble *vals, gaint n, gaint lon) {
+gaint i;
+  for (i=0; i<n; i++) if (!isfinite(vals[i])) return (0);
+  if (lon) for (i=1; i<n; i++) {
+    if (fabs(vals[i-1])<=720.0 && fabs(vals[i])<=720.0) {
+      while (vals[i]<vals[i-1]-180.0) vals[i] += 360.0;
+      while (vals[i]>vals[i-1]+180.0) vals[i] -= 360.0;
+    }
+  }
+  for (i=1; i<n; i++) if (vals[i]==vals[i-1] || (vals[i]>vals[i-1])!=(vals[1]>vals[0])) return (0);
+  return (1);
+}
+
+/* An axis gets the values of a variable: vals, or if that is NULL what it has */
+
+static void takevalues (struct sdf *s, gaint axis, struct gavar *pvar, gaint id, gadouble *vals) {
+  s->coord[axis] = pvar;
+  s->dimid[axis] = id;
+  if (axis<ZINDEX) s->vals[axis] = vals;
+  snprintf (pout,1255,"%c has the values of the variable %.60s, for dimension %.60s.\n","XYZT"[axis],pvar->longnm,
+            dimwithid(s->pfi,id)->name);
+  gaopnote (pout);
+}
+
+/* The variable with the values of an axis can have another name than the dimension:
+   lon(nlon).  Data has to have the dimension.  Longitudes and latitudes for the same
+   dimension are a list of places, and no axes. */
+
+static void valuesbyvariable (struct sdf *s, gaint axis) {
+struct gafile *pfi=s->pfi;
+struct gavar *pvar;
+gadouble *vals;
+gaint how,i,j,k,id,n,used;
+
+  for (how=0; how<2; how++) for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    if (pvar->nvardims!=1 || !canhave(s,axis,pvar->vardimids[0]) || !hasvaluesof(s,pvar,axis,how) || !isnumeric(pfi,pvar)) continue;
+    if (findatt(pfi,pvar->longnm,"scale_factor") || findatt(pfi,pvar->longnm,"add_offset")) continue;
+    id = pvar->vardimids[0];
+    used = 0;
+    for (j=0; j<pfi->vnum && used>=0; j++) {
+      if (j==i) continue;
+      for (k=0; k<pfi->pvar1[j].nvardims && pfi->pvar1[j].vardimids[k]!=id; k++);
+      if (k==pfi->pvar1[j].nvardims) continue;
+      if (axis<ZINDEX && pfi->pvar1[j].nvardims==1 &&
+          (hasvaluesof(s,pfi->pvar1+j,1-axis,0) || hasvaluesof(s,pfi->pvar1+j,1-axis,1))) used = -1;
+      else if (s->size[j]>0.0) used = 1;
+    }
+    if (used<1) continue;
+    n = dimwithid(pfi,id)->size;
+    if (n<1) continue;
+    vals = (gadouble *)galloc((size_t)n*sizeof(gadouble),"dimvals");
+    if (vals==NULL) return;
+    if (readvalues(pfi,pvar,0,n,vals) || !inorder(vals,n,axis==XINDEX)) {
+      gree (vals,"dimvals");
+      continue;
+    }
+    if (axis>=ZINDEX) {
+      gree (vals,"dimvals");
+      vals = NULL;
+      if (axis==ZINDEX) isz (pfi,pvar,&(s->tohpa));
+    }
+    takevalues (s,axis,pvar,id,vals);
+    s->size[i] = 0.0;
+    return;
+  }
+}
+
+/* Longitudes and latitudes for each point of a grid, lon(ny,nx).  If each row has the
+   same longitudes, and each column the same latitudes, they are those of the axes.
+   Else the grid is curved or turned: X and Y count then, but it is known which is which. */
+
+static gaint sameineach (struct gafile *pfi, const struct gavar *pvar, gaint along, gaint across, gaint n, gaint m, gadouble *vals) {
+gadouble *more=(gadouble *)galloc((size_t)n*sizeof(gadouble),"dimvals"),most=0.0,fuzz;
+gaint i,k,rc;
+  if (more==NULL) return (0);
+  rc = readalong(pfi,pvar,along,0,n,across,0,vals);
+  for (i=0; i<n && !rc; i++) if (fabs(vals[i])>most) most = fabs(vals[i]);
+  fuzz = 4.0e-7*most+(n>1 && !rc ? 0.01*fabs(vals[n-1]-vals[0])/(n-1) : 0.0);
+  for (k=1; k<4 && !rc; k++) {               /* the last, the middle, and one more */
+    rc = readalong(pfi,pvar,along,0,n,across,k==1 ? m-1 : (k==2 ? m/2 : m/3),more);
+    for (i=0; i<n && !rc; i++) if (!(fabs(more[i]-vals[i])<=fuzz)) rc = 1;
+  }
+  gree (more,"dimvals");
+  return (!rc);
+}
+
+static void valuesbypoint (struct sdf *s) {
+struct gafile *pfi=s->pfi;
+struct gavar *lon=NULL,*lat=NULL,*pvar;
+gadouble *xv,*yv;
+gaint how,i,k,n,x,y,nx,ny,turned;
+
+  if (s->coord[XINDEX] || s->coord[YINDEX]) return;
+  for (how=0; how<2 && !(lon && lat); how++) {
+    for (i=0, lon=lat=NULL; i<pfi->vnum && !(lon && lat); i++) {
+      pvar = pfi->pvar1+i;
+      if (pvar->nvardims<2 || pvar->nvardims>4 || !isnumeric(pfi,pvar) || isedges(pfi,pvar)) continue;
+      if (lon==NULL && hasvaluesof(s,pvar,XINDEX,how)) lon = pvar;
+      else if (lat==NULL && hasvaluesof(s,pvar,YINDEX,how)) lat = pvar;
+    }
+  }
+  if (lon==NULL || lat==NULL || lon->nvardims!=lat->nvardims) return;
+  n = lon->nvardims;
+  for (i=0; i<n; i++) if (lon->vardimids[i]!=lat->vardimids[i] || dimwithid(pfi,lon->vardimids[i])==NULL) return;
+  if (findatt(pfi,lon->longnm,"scale_factor") || findatt(pfi,lat->longnm,"scale_factor")) return;
+
+  x = n-1;
+  y = n-2;
+  turned = !(canhave(s,XINDEX,lon->vardimids[x]) && canhave(s,YINDEX,lon->vardimids[y]));
+  for (k=turned; k<2; k++) {
+    if (k==1) {                              /* the other way around, lon(nx,ny) */
+      x = n-2;
+      y = n-1;
+    }
+    if (!canhave(s,XINDEX,lon->vardimids[x]) || !canhave(s,YINDEX,lon->vardimids[y])) continue;
+    nx = dimwithid(pfi,lon->vardimids[x])->size;
+    ny = dimwithid(pfi,lon->vardimids[y])->size;
+    if (nx<2 || ny<2) return;
+    xv = (gadouble *)galloc((size_t)nx*sizeof(gadouble),"dimvals");
+    yv = (gadouble *)galloc((size_t)ny*sizeof(gadouble),"dimvals");
+    if (xv && yv && sameineach(pfi,lon,x,y,nx,ny,xv) && sameineach(pfi,lat,y,x,ny,nx,yv) &&
+        inorder(xv,nx,1) && inorder(yv,ny,0)) {
+      takevalues (s,XINDEX,lon,lon->vardimids[x],xv);
+      takevalues (s,YINDEX,lat,lat->vardimids[y],yv);
+      s->size[lon-pfi->pvar1] = s->size[lat-pfi->pvar1] = 0.0;
+      return;
+    }
+    if (xv) gree (xv,"dimvals");
+    if (yv) gree (yv,"dimvals");
+  }
+  if (turned) {
+    x = n-2;
+    y = n-1;
+  } else {
+    x = n-1;
+    y = n-2;
+  }
+  if (!canhave(s,XINDEX,lon->vardimids[x]) || !canhave(s,YINDEX,lon->vardimids[y])) return;
+  s->dimid[XINDEX] = lon->vardimids[x];
+  s->dimid[YINDEX] = lon->vardimids[y];
+  snprintf (pout,1255,"The grid is curved or turned: %.60s and %.60s differ from point to point, and are no axes.\n",
+            lon->longnm,lat->longnm);
+  gaopnote (pout);
+}
+
+/* Give the dimensions of a variable that have no axis one that is free: first by their
+   names, then by their places, of which the last is X and those before it are Y, Z, T,
+   and E.  Returns 1 if that is not possible for all of them. */
+
+static gaint placedims (const struct sdf *s, const struct gavar *pvar, const gaint *closed, gaint *dimid) {
+gaint i,axis;
+  for (i=0; i<pvar->nvardims; i++) {
+    if (axisof(dimid,pvar->vardimids[i])>=0) continue;
+    axis = namedfor(dimwithid(s->pfi,pvar->vardimids[i])->name);
+    if (axis>=0 && dimid[axis]<0 && closed[axis]<2) dimid[axis] = pvar->vardimids[i];
+  }
+  for (i=pvar->nvardims-1; i>=0; i--) {
+    if (axisof(dimid,pvar->vardimids[i])>=0) continue;
+    for (axis=0; axis<5 && (dimid[axis]>=0 || closed[axis]); axis++);
+    if (axis==5) return (1);
+    dimid[axis] = pvar->vardimids[i];
+  }
+  return (0);
+}
+
+/* Where nothing tells the axes of the main variables, their dimensions get those that
+   are left, and count.  The main ones are those with the most numbers.  Files that open
+   anyhow stay as they are: X and Y are only given where no variable has two dimensions
+   yet, and nothing is where the largest variable can be plotted. */
+
+static void dimsbyplace (struct sdf *s) {
+struct gafile *pfi=s->pfi;
+struct gavar *pvar;
+gaint i,j,axis,best=0,openrank=0,trial[5],found[5],closed[5];
+gadouble most=0.0,total,besttotal=0.0;
+
+  for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    if (s->size[i]==0.0 || !hasaxes(s->dimid,pvar)) continue;
+    if (s->size[i]>most) most = s->size[i];
+    if (rankof(pfi,pvar)>openrank) openrank = rankof(pfi,pvar);
+  }
+  for (axis=0; axis<5; axis++) {             /* 1: only by its name, 2: not at all */
+    closed[axis] = 0;
+    if (axis<ZINDEX && openrank>1) closed[axis] = 2;
+    if (axis==EINDEX && most>0.0) closed[axis] = 1;
+    if (s->xdf->axis[axis].given || s->xdf->axis[axis].known || (axis>=TINDEX && pfi->tmplat)) closed[axis] = 2;
+  }
+  for (i=0; i<pfi->vnum; i++) {
+    pvar = pfi->pvar1+i;
+    if (s->size[i]<=most) continue;
+    for (j=0; j<i; j++) {                    /* the same as one before */
+      if (s->size[j]==s->size[i] && pfi->pvar1[j].nvardims==pvar->nvardims &&
+          !memcmp(pfi->pvar1[j].vardimids,pvar->vardimids,pvar->nvardims*sizeof(gaint))) break;
+    }
+    if (j<i) continue;
+    memcpy (trial,s->dimid,sizeof(trial));
+    if (placedims(s,pvar,closed,trial)) continue;
+    for (j=0, total=0.0; j<pfi->vnum; j++) if (s->size[j]>0.0 && hasaxes(trial,pfi->pvar1+j)) total += s->size[j];
+    if (total>besttotal) {
+      besttotal = total;
+      best = 1;
+      memcpy (found,trial,sizeof(found));
+    }
+  }
+  if (best) memcpy (s->dimid,found,sizeof(found));
+}
+
+/* Find the variable with the values of an axis, and its dimension, by what the
+   descriptor and the file say, and by the usual names.  Returns 1, after a message, if
+   the file has not got what the descriptor names. */
+
+static gaint findaxis (struct sdf *s, gaint axis) {
+const struct sdfdim *bare=NULL;
+struct gavar *coord=NULL;
+
+  if (s->xdf->axis[axis].known) {
+    if (axis==EINDEX && s->xdf->axis[axis].name) s->coord[axis] = findvar(s->pfi,s->xdf->axis[axis].name);
+    return (finddim(s,axis,NULL));
+  }
+  if (findvalues(s,axis)) return (1);
+  if (s->xdf->axis[axis].given) return (finddim(s,axis,NULL));
+  if (s->coord[axis]==NULL && axis==TINDEX) bare = timedim(s);
+  if (s->coord[axis]==NULL && axis<TINDEX) {
+    bare = usualdim(s->pfi,axis,&coord);
+    if (axis==ZINDEX && bare && (bare->id==s->dimid[XINDEX] || bare->id==s->dimid[YINDEX])) bare = NULL;
+    if (bare) s->coord[axis] = coord;
+  }
+  return (finddim(s,axis,bare));
+}
+
+/* All axes: what is said, then what variables with other names have, and what is left
+   by the places of the dimensions */
+
+static gaint sdfdims (struct sdf *s) {
+gaint axis,i;
+  for (axis=0; axis<5; axis++) if (findaxis(s,axis)) return (1);
+  for (i=0; i<s->pfi->vnum && (hasaxes(s->dimid,s->pfi->pvar1+i) || iscoordinate(s->pfi,s->pfi->pvar1+i)); i++);
+  if (i==s->pfi->vnum && s->coord[XINDEX] && s->coord[YINDEX]) return (0);        /* there is nothing to look for */
+  if (datasizes(s)) {
+    gaprnt (0,"gadsdf: Memory allocation error\n");
+    return (1);
+  }
+  for (axis=0; axis<4; axis++) valuesbyvariable (s,axis);
+  valuesbypoint (s);
+  dimsbyplace (s);
+  return (0);
 }
 
 
@@ -1332,7 +1922,8 @@ struct gaattr *attr,*other;
 
 static gaint isdata (const struct sdf *s, struct gavar *pvar) {
 gaint i,axis;
-  if (pvar->nvardims<1 || iscoordinate(s->pfi,pvar)) return (0);
+  if (pvar->nvardims<1 || iscoordinate(s->pfi,pvar) || istwice(pvar)) return (0);
+  for (i=0; i<5; i++) if (s->coord[i]==pvar) return (0);
   pvar->levels = 0;
   for (i=0; i<pvar->nvardims; i++) {
     for (axis=0; axis<5 && pvar->vardimids[i]!=s->dimid[axis]; axis++);
@@ -1343,19 +1934,55 @@ gaint i,axis;
   return (1);
 }
 
+/* There is nothing to plot: say what the file has instead */
+
+static void saywhatthereis (struct sdf *s) {
+struct gafile *pfi=s->pfi;
+const struct sdfdim *dim;
+struct gavar *pvar;
+gaint i,j,shown=0;
+size_t len;
+
+  for (i=0; i<pfi->vnum && shown<5; i++) {
+    pvar = pfi->pvar1+i;
+    snprintf (pout,1255,"  %.200s(",pvar->longnm);
+    for (j=0; j<pvar->nvardims && (len=strlen(pout))<1000; j++) {
+      dim = dimwithid(pfi,pvar->vardimids[j]);
+      snprintf (pout+len,1255-len,"%s%.60s=%d",j ? "," : "",dim ? dim->name : "?",dim ? dim->size : 0);
+    }
+    strcat (pout,!isnumeric(pfi,pvar) ? ") is a text\n" : ")\n");
+    if (shown==0) gaprnt (0,"  It has:\n");
+    gaprnt (0,pout);
+    shown++;
+  }
+  if (i<pfi->vnum) gaprntf (0,"  and %d more\n",pfi->vnum-i);
+}
+
 /* Of all variables in the file keep those that are data on the grid: all of them,
    or those that the descriptor lists, with the names that it gives them */
 
 static gaint sdfvariables (struct sdf *s) {
+static const char *const own[3][2] = {{"lon","lons"},{"lat","lats"},{"lev","levs"}};       /* what GrADS calls the axes */
 struct gafile *pfi=s->pfi;
 struct gavar *pvar;
 const char *said;
 gaint i,j,n=0;
 
+  for (i=0; i<pfi->vnum && !isdata(s,pfi->pvar1+i); i++);
+  if (i==pfi->vnum) {
+    gaprnt (0,"gadsdf: SDF file does not have any non-coordinate variables.\n");
+    saywhatthereis (s);
+    return (1);
+  }
   for (i=0; i<pfi->vnum; i++) {
     pvar = pfi->pvar1+i;
     if (!isdata(s,pvar)) continue;
-    if (s->xdf->vars<0) gavarname (pvar,pvar->longnm,strlen(pvar->longnm));
+    if (s->xdf->vars<0) {
+      for (j=0, said=pvar->longnm; j<3; j++) {
+        if (!strcasecmp(pvar->longnm,own[j][0]) && !findvar(pfi,own[j][1])) said = own[j][1];
+      }
+      gavarname (pvar,said,strlen(said));
+    }
     else {
       for (j=0; j<s->xdf->vars && strcmp(pvar->longnm,s->xdf->var[j].longnm); j++);
       if (j==s->xdf->vars) continue;
@@ -1440,16 +2067,22 @@ gaint i,rc;
   s.xdf = xdf;
   for (i=0; i<5; i++) s.dimid[i] = -1;
   if (openfirst(pfi)) return (1);
-  rc = readmetadata(pfi);
+  rc = 0;
+#if (USENETCDF==1 && HAVENETCDF4==1)
+  if (pfi->ncflg==1) rc = findgroup(pfi);
+#endif
+  if (!rc) rc = readmetadata(pfi);
   if (!rc) {
     sdfgeneral (&s);
-    rc = (sdfaxis(&s,XINDEX) || sdfaxis(&s,YINDEX));
+    rc = (sdfdims(&s) || sdfaxis(&s,XINDEX) || sdfaxis(&s,YINDEX));
   }
   if (!rc) {
     saycartesian (&s);
     rc = (sdfaxis(&s,ZINDEX) || sdftimes(&s) || setcalendar(pfi) || sdfmembers(&s) || sdftemplates(&s) ||
           sdfvariables(&s) || sdfbuffers(pfi));
   }
+  for (i=0; i<2; i++) if (s.vals[i]) gree (s.vals[i],"dimvals");
+  if (s.size) gree (s.size,"datasizes");
   if (rc) closesdf (pfi);
   else if (pfi->calendar==1) gaopnote ("The time axis uses the 365-day calendar.\n");
   return (rc);
@@ -1501,6 +2134,9 @@ struct gafile *pfi=newsdf(args,"sdfopen");
 struct xdf nothing;
   if (pfi==NULL) return (1);
   getwrd (pfi->name,args,sizeof(pfi->name)-1);
+#if (USENETCDF==1 && HAVENETCDF4==1)
+  splitgroup (pfi);
+#endif
   pfi->sdfopener = 1;
   gaprntf (2,"Scanning self-describing file:  %s\n",pfi->name);
   gaxdfinit (&nothing);

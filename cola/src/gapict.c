@@ -529,11 +529,11 @@ struct picvar {                  /* a defined variable, instead */
 static char *calcs[2];           /* by the running command: the first and the last */
 static gadouble keptbytes=0.0;
 
-static gadouble (*const convs[]) (gadouble *, gadouble) = {NULL,liconv,gr2lev,lev2gr};
+static gadouble (*const convs[]) (gadouble *, gadouble) = {NULL,liconv,gr2lev,lev2gr,countconv};
 
 static gaint picconv (gadouble (*fn) (gadouble *, gadouble)) {
 gaint i;
-  for (i=0; i<4; i++) if (convs[i]==fn) return (i);
+  for (i=0; i<5; i++) if (convs[i]==fn) return (i);
   return (-1);
 }
 

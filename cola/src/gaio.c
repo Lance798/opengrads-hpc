@@ -6256,6 +6256,21 @@ static void ganccheck (gaint ncid, const char *filename, gaint note) {
 }
 #endif
 
+/* The id of a group in a NetCDF-4 file, in place of that of the file.  Without a name
+   it stays as it is.  Returns 1 if there is no such group. */
+
+gaint ncgroup (const char *group, gaint *ncid) {
+#if (USENETCDF==1 && HAVENETCDF4==1)
+gaint id;
+  if (group==NULL) return (0);
+  if (nc_inq_grp_full_ncid(*ncid,group,&id)!=NC_NOERR) return (1);
+  *ncid = id;
+  return (0);
+#else
+  return (group!=NULL);
+#endif
+}
+
 /* Open a netcdf file */
 gaint gaopnc (struct gafile *pfil, gaint tflag, gaint eflag) {
 #if  USENETCDF == 1
@@ -6277,7 +6292,13 @@ char *filename;
     return (1);
   }
   /* set the ncid in the gafile structure */
-  pfil->ncid = i;     
+  pfil->ncid = pfil->ncroot = i;
+  if (ncgroup(pfil->group,&(pfil->ncid))) {
+    if (eflag) gaprntf (0,"Error: there is no group %.200s in file %.900s\n",pfil->group,filename);
+    nc_close (i);
+    pfil->ncid = pfil->ncroot = -999;
+    return (1);
+  }
   pfil->opens++;
   if (!ga_time_is_worker()) ganccheck(i,filename,!tflag);
 #endif
@@ -6360,13 +6381,13 @@ gaint gaclosenc (struct gafile *pfi) {
   oldncopts = ncopts ;
   ncopts = 0;
   if (pfi->ncid != -999) {
-    rc = nc_close(pfi->ncid);
+    rc = nc_close(pfi->ncroot);
     if (rc != NC_NOERR) {
       gaprnt(0,"Error: nc_close failed\n");
       gaprntf (0,"%s\n",nc_strerror(rc));
       return (1);
     }
-    pfi->ncid = -999;
+    pfi->ncid = pfi->ncroot = -999;
   }
   ncopts = oldncopts ;
 #endif

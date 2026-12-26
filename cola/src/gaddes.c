@@ -2159,7 +2159,8 @@ struct gafile *pfi=(struct gafile *)galloc(sizeof(struct gafile),"pfi");
   memset (pfi,0,sizeof(struct gafile));
   pfi->type = 1;         /* Assume grid unless told otherwise */
   pfi->undef = -9.99e8;
-  pfi->ncid = -999;      /* No netcdf file open */
+  pfi->ncid = pfi->ncroot = -999;      /* No netcdf file open */
+  pfi->group = NULL;
   pfi->sdid = -999;      /* No hdfsds file open */
   pfi->h5id = -999;      /* No hdf5 file open */
   pfi->fseq = -999;      /* No sequence number assigned */
@@ -2199,6 +2200,7 @@ gaint i;
   if (pfi->pvar1)  gree(pfi->pvar1,"f64");
   for (i=0; i<pfi->nsdfdims; i++) gree(pfi->sdfdims[i].name,"sdfdimname");
   if (pfi->sdfdims) gree(pfi->sdfdims,"sdfdims");
+  if (pfi->group) gree(pfi->group,"group");
   if (pfi->ens1)   gree(pfi->ens1,"f65");
   for (i=0; i<9; i++) { if (pfi->ppi[i]) gree(pfi->ppi[i],"f66"); pfi->ppi[i]=NULL; }
   for (i=0; i<9; i++) { if (pfi->ppf[i]) gree(pfi->ppf[i],"f67"); pfi->ppf[i]=NULL; }
