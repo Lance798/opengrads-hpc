@@ -46,9 +46,9 @@ else:
 
 
 def number(version):
-    """1.0.9-term came after 1.0.9."""
-    match = re.match(r'(\d+)\.(\d+)\.(\d+)(-\w+)?$', version)
-    return tuple(map(int, match.groups()[:3]))+(1 if match[4] else 0,)
+    """1.0.9-term came after 1.0.9, and 1.0.18.1 after 1.0.18."""
+    match = re.match(r'(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(-\w+)?$', version)
+    return tuple(int(part or 0) for part in match.groups()[:4])+(1 if match[5] else 0,)
 
 
 class ReleaseNotesTests(unittest.TestCase):

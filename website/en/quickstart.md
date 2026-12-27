@@ -98,7 +98,7 @@ The ending of the name decides the format. `white` gives a white background. Mor
 | --- | --- |
 | `Tab` | Completes commands, settings, variables, and file names <span class="since" title="Only in opengrads-hpc, since this version">1.0.12+</span> |
 | `↑` `↓` | Earlier commands; after typing a few letters, those that begin with them <span class="since" title="Only in opengrads-hpc, since this version">1.0.16+</span> |
-| Paste several lines, then `Enter` | They run one after the other <span class="since" title="Only in opengrads-hpc, since this version">1.0.19+</span> |
+| Paste several lines, then `Enter` | They run one after the other <span class="since" title="Only in opengrads-hpc, since this version">1.0.18.1+</span> |
 | `Ctrl-C` | Stops what GrADS is doing. It never ends GrADS |
 | `c`, `cc` | Clears the picture. `cc` <span class="since" title="Only in opengrads-hpc, since this version">1.0.13+</span> keeps levels and colors for the next one |
 | `reset` | Puts all settings back, keeps the files open |

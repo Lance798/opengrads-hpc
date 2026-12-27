@@ -90,7 +90,7 @@ gxprint map.png x1600 y1200 white
 | --- | --- |
 | `Tab` | 補完指令、設定、變數和檔名 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.12+</span> |
 | `↑` `↓` | 叫出舊指令；先打幾個字母，就只找開頭相同的 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.16+</span> |
-| 貼上多行，再按 `Enter` | 依序執行每一行 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.19+</span> |
+| 貼上多行，再按 `Enter` | 依序執行每一行 <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.18.1+</span> |
 | `Ctrl-C` | 中斷正在做的事，不會離開 GrADS |
 | `c`, `cc` | 清掉畫面。`cc` <span class="since" title="只有 opengrads-hpc 有，從這一版開始">1.0.13+</span> 會保留間隔和顏色給下一張 |
 | `reset` | 所有設定回到預設，檔案不會關 |

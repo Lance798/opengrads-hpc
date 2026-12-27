@@ -34,7 +34,7 @@ def without_code(lines):
 
 
 def extract_release_notes(markdown, version):
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?', version):
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?', version):
         raise ValueError('Invalid release version: '+version)
     lines = markdown.splitlines(keepends=True)
     sections = []

@@ -194,13 +194,17 @@ for _ in $(seq 100); do
 done
 (( $(latest_asked) == 2 )) || fail 'the latest release was not asked for again a day later'
 
-# 3. Versions compare as numbers: 1.0.9 is older than 1.0.11, 1.0.100 newer.
+# 3. Versions compare as numbers: 1.0.9 is older than 1.0.11, 1.0.100 newer,
+#    and so is 1.0.11.1.
 printf '1.0.9\n' > "$cache"
 said="$(bash "$helper" "$inst" --notice 2>&1)"
 [[ -z "$said" ]] || fail '1.0.9 was taken for newer than 1.0.11' "$said"
 printf '1.0.100\n' > "$cache"
 said="$(bash "$helper" "$inst" --notice 2>&1)"
 [[ "$said" == *'1.0.100 is out'* ]] || fail '1.0.100 was not taken for newer than 1.0.11' "$said"
+printf '1.0.11.1\n' > "$cache"
+said="$(bash "$helper" "$inst" --notice 2>&1)"
+[[ "$said" == *'1.0.11.1 is out'* ]] || fail '1.0.11.1 was not taken for newer than 1.0.11' "$said"
 
 # 4. No network, or a slow one, costs nothing at start-up: the asking goes
 #    on in the background, and is noted so as not to be repeated all day.

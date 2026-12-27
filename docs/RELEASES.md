@@ -185,7 +185,8 @@ Archives are named for the distribution, not for GrADS:
 
 - `release/VERSION` holds the **distribution version** (`1.0.0`). It names the
   archives and must match the release tag — the publish job fails if
-  `vX.Y.Z` and `release/VERSION` disagree.
+  `vX.Y.Z` and `release/VERSION` disagree. A release that only corrects something can
+  have a fourth number, `1.0.18.1`.
 - `AC_INIT` in `cola/configure.ac` holds the **GrADS baseline**
   (`2.2.1.oga.1`). It feeds `GRADS_VERSION`, so `grads` keeps reporting the
   GrADS release its behaviour matches. Do not repurpose it as a fork version:
