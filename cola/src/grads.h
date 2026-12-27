@@ -1448,6 +1448,7 @@ gaint getenm (struct gaens *, char *);
 gaint gaensnamed (struct gafile *, const char *);
 gaint dequal(gadouble, gadouble, gadouble);
 gaint nxrdln (char *, gaint, char *);
+void nxrdstop (void);
 
 /* Functions in GASRCP:
     gsfile: run a script file used in gauser.c */

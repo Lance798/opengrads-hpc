@@ -1,3 +1,29 @@
+## opengrads-hpc 1.0.19
+
+Several lines can be pasted at the prompt, and all of them run.
+
+The GrADS baseline remains `2.2.1.oga.1`.
+
+### Corrected
+
+- **Pasting several commands** ran only the first one, without a word on the others,
+  since the line editor in the archives hands over what is pasted as one line. Now each
+  line is a command: press Return after pasting, and they run one after the other. See
+  [PROMPT.md](PROMPT.md#paste-several-lines).
+- `d u;v` drew nothing after `set gxout geotiff`, `kml`, or `shp` if X and Y count grid
+  points in the file. A grid is refused for such a file by where it comes from, `d v.2`
+  too, and no longer by the default file.
+
+<!-- end of the release page -->
+
+### Details
+
+- **Pasted lines.** Each is shown with the prompt above what it prints, and is an entry
+  of its own in the history. Blank lines, blanks in front, and remarks that begin with `*`
+  are left out. A script that asks something with `pull` waits for the keyboard and does
+  not take the next line. After Ctrl-C the lines that are left do not run, and it is said
+  how many there were.
+
 ## opengrads-hpc 1.0.18
 
 Commands, settings, functions, and scripts can be looked up at the prompt, and an

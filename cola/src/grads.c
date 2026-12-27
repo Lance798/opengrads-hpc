@@ -447,6 +447,9 @@ int main (int argc, char *argv[])  {
     
     gcmn.sig = 0;
     rc = gacmd(cmd,&gcmn,0);
+#if READLINE == 1
+    if (gcmn.sig) nxrdstop();
+#endif
     
     if (ipcflg) printf("\n<RC> %d </RC>\n</IPC>\n",rc);
   }

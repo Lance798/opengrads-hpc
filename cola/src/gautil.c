@@ -3631,39 +3631,75 @@ static volatile sig_atomic_t ga_readline_cancelled;
    and a here-document without a quit would keep GrADS running for ever. */
 static int ga_readline_idle (void) { return 0; }
 
+/* A terminal hands over what is pasted as one piece, and Readline gives it back as
+   one line with the ends of the lines in it.  Each of them is a command: they are kept
+   here, and the next calls get one after the other. */
+
+static char *pasted=NULL,*pastednext=NULL;
+
+static char *nextpasted (void) {
+char *line;
+  while (pastednext) {
+    line = pastednext + strspn(pastednext," \t\r\n");
+    pastednext = strchr(line,'\n');
+    if (pastednext) *pastednext++ = '\0';
+    if (*line && *line!='*') return (line);          /* no blank lines, and no remarks */
+  }
+  free (pasted);
+  pasted = NULL;
+  return (NULL);
+}
+
+/* Ctrl-C ended one of them: those behind it are not run */
+
+void nxrdstop (void) {
+gaint n;
+  for (n=0; nextpasted(); n++);
+  if (n>0) printf ("%i more pasted line%s not run\n",n,n>1 ? "s were" : " was");
+}
+
 /* As nxtcmd, with command line editing by readline */
 
 gaint nxrdln (char *cmd, gaint size, char *prompt) {
-char *ch, *ch2;
+char *ch,*typed=NULL;
 
 #ifndef STNDALN
   gaprogreset();
   gxidle();
 #endif
-  ga_readline_cancelled = 0;
-  ga_at_prompt = 1;
-  if (!rl_event_hook && isatty(0)) rl_event_hook=ga_readline_idle;
-  ch=readline(gatxtlp(prompt));
-  if (rl_event_hook==ga_readline_idle) rl_event_hook=NULL;
-  ga_at_prompt = 0;
-  if (ga_readline_cancelled) {
-    /* A Readline callback can finish after SIGINT and change its buffer.
-       A cancelled read must never submit that reconstructed command. */
-    free(ch);
-    *cmd='\0';
-    return 1;
+  *cmd = '\0';
+  ch = nextpasted();
+  if (ch==NULL) {
+    ga_readline_cancelled = 0;
+    ga_at_prompt = 1;
+    if (!rl_event_hook && isatty(0)) rl_event_hook=ga_readline_idle;
+    typed = readline(gatxtlp(prompt));
+    if (rl_event_hook==ga_readline_idle) rl_event_hook=NULL;
+    ga_at_prompt = 0;
+    if (ga_readline_cancelled) {
+      /* A Readline callback can finish after SIGINT and change its buffer.
+         A cancelled read must never submit that reconstructed command. */
+      free (typed);
+      return (1);
+    }
+    if (typed==NULL) return (-1);
+    if (strchr(typed,'\n')) {
+      pasted = pastednext = typed;
+      typed = NULL;
+      ch = nextpasted();
+      if (ch==NULL) return (1);
+    }
   }
-  if ( ch== NULL) {
-    return(-1);
-  } else {
-    ch2 = ch;
-    while (*ch == ' ') ch++;   /* Skip leading blanks */
-    if (*ch) add_history(ch);   /* Skip blank lines */
-    if (strlen(ch)<(size_t)size) strcpy(cmd, ch);
-    else gatoolong (cmd,size);
-    free(ch2);
+  if (typed) for (ch=typed; *ch==' '; ch++);          /* Skip leading blanks */
+  else {                                              /* so that it is seen what the output is of */
+    printf ("%s%s\n",gatxtl(prompt,-1),ch);
+    fflush (stdout);
   }
-  return(strlen(cmd)+1);
+  if (*ch) add_history(ch);                           /* Skip blank lines */
+  if (strlen(ch)<(size_t)size) strcpy(cmd,ch);
+  else gatoolong (cmd,size);
+  free (typed);
+  return (strlen(cmd)+1);
 }
 
 /* Ctrl-C while readline waits for a command: readline has already echoed

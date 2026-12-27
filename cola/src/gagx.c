@@ -206,6 +206,14 @@ static void gadignum (char *lab, gaint dignum, gadouble v, gaint sig) {
   else snprintf(lab,19,"%.*f",dignum,(gafloat)v);
 }
 
+/* Is a grid to be written with its longitudes and latitudes, and has none?  It can be of
+   another file than the default one, and two grids are drawn whatever gxout is for one. */
+
+static gaint noplace (const struct gacmn *pcm, const struct gagrid *pgr) {
+  return (pcm->numgrd==1 && pgr->idim==0 && pgr->jdim==1 && (gacounted(pgr->igrab) || gacounted(pgr->jgrab)) &&
+          (pcm->gout2a==12 || pcm->gout2a==13 || pcm->gout2a==15));
+}
+
 /* Figure out which graphics routine to call.  Use the first
    grid hung off gacmn to determine whether we are doing
    a 0-D, 1-D, or 2-D output.    */
@@ -216,7 +224,7 @@ struct gastn *stn;
 gaint proj,counts=(ganotglobe(pcm,0) || ganotglobe(pcm,1));
 
   pcm->relnum = pcm->numgrd;
-  if (counts && pcm->gout0==0 && pcm->type[0]==1 && (pcm->gout2a==12 || pcm->gout2a==13 || pcm->gout2a==15)) {
+  if (pcm->gout0==0 && pcm->type[0]==1 && noplace(pcm,pcm->result[0].pgr)) {
     gaprntf (0,"Error: X or Y counts grid points in this file, which has no longitudes and latitudes for a %s\n",
              pcm->gout2a==12 ? "GeoTIFF" : (pcm->gout2a==13 ? "KML file" : "shapefile"));
     return;

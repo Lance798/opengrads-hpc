@@ -1,8 +1,9 @@
 # The prompt
 
 At the `ga->` prompt, arrows can recall history matching the input prefix,
-Tab completes what can come next, `help` tells how something is used, a
-command that fails says so by itself, and file names may start with `~`.
+several lines can be pasted, Tab completes what can come next, `help` tells
+how something is used, a command that fails says so by itself, and file names
+may start with `~`.
 
 ## Default color and history
 
@@ -67,6 +68,30 @@ $endif
 
 History persistence and `OPENGRADS_HISTORY` retain their existing behavior.
 Builds without Readline, `-E`, IPC and piped input do not use arrow search.
+
+## Paste several lines
+
+Copy commands from a script, a web page, or a mail, paste them, and press Return:
+
+```text
+bpopen .
+set t last
+d qc
+```
+
+They run one after the other. Each is shown again with the prompt above what it
+prints, and is an entry of its own in the history. Blank lines and remarks that
+begin with `*` are left out. Until you press Return, what was pasted can still be
+changed, and Ctrl-C drops it. While they run, Ctrl-C ends the present one, and those
+behind it do not run.
+
+To have pasted lines run at once, without Return, put this into `~/.inputrc`:
+
+```text
+$if opengrads
+set enable-bracketed-paste off
+$endif
+```
 
 ## Tab completion
 

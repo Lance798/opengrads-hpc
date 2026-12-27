@@ -475,6 +475,9 @@ void CB_CmdLine(Widget w, void *data)
     }
     gcmn.sig = 0;
     rc = gacmd(cmd,&gcmn,0);
+#if READLINE == 1
+    if (gcmn.sig) nxrdstop();
+#endif
     /*    if(rc<0)
        if(GetYesNo("About to exit GrADS. Really?") == FALSE ) rc=0;
        */   /* Command liners know what they are doing ... */

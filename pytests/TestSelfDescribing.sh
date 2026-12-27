@@ -175,6 +175,12 @@ for commands in ('sdfopen plain.nc','set mproj scaled'),('sdfopen swath.nc',),('
 # they get no place on the globe in a file, and stay what they are in one that sdfwrite makes
 out=run('sdfopen plain.nc','set gxout kml','set kml out','d total','set x 2 4','define part=total','set sdfwrite part.nc','sdfwrite part')
 assert 'has no longitudes and latitudes for a KML file' in out[3] and not list(root.glob('out*')),out
+# that is for the grid that is written: not for two of them, and by its own file
+out=run('sdfopen plain.nc','set gxout kml','set kml -ln two','d total;total','q gxinfo'); assert 'Error' not in out[3] and 'Last Graphic = Vector' in out[4],out
+netcdf('degrees.nc',dict(lat=3,lon=4),{'lat':(['lat'],north,[1,2,3]),'lon':(['lon'],east,[1,2,3,4]),'total':(['lat','lon'],{},grid(3,4))})
+for name,first,second,right in ('numbers','degrees.nc','plain.nc',False),('degrees','plain.nc','degrees.nc',True):
+    out=run('sdfopen '+first,'sdfopen '+second,'set gxout kml','set kml -ln '+name,'d total.2(z=1)')
+    assert ('has no longitudes and latitudes for a KML file' in out[4])!=right and (root/(name+'.kml')).exists()==right,(name,out)
 said,size,got,_=opened('sdfopen part.nc',('d part','x 1','y 3'),('d part','lon 4','lat 1')); assert size==(3,3,1,1,1) and got==[32,14],(said,size,got)
 assert 'there is no map' in run('sdfopen part.nc','draw map')[1]
 netcdf('pixels.nc',dict(scan=3,pixel=4),{'scan':(['scan'],{'units':'1','axis':'Y'},[0,1,2]),'pixel':(['pixel'],{'units':'1','axis':'X'},[0,1,2,3]),'v':(['scan','pixel'],{},grid(3,4))})
