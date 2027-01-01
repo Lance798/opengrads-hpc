@@ -102,6 +102,10 @@ libraries are available.
   progress bar. The launcher picks it automatically, on Linux and on a Mac.
   See [terminal display](docs/TERMINAL.md).
 
+- **Jupyter notebooks.** Cells that begin with `%%grads` run in GrADS, with the picture
+  below them, and fields go to Python and back as xarray. A Python package of its own;
+  see [GrADS in notebooks](python/README.md).
+
 - **Undo for the plot.** Step the picture back one command at a time, on
   from start-up with ten steps kept: `undo` rewinds one, `undo <n>` several,
   `set undo <steps>` keeps another number and `set undo off` turns it off,

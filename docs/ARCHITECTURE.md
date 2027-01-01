@@ -53,6 +53,7 @@ This is a mature, global-state-heavy C codebase. Prefer small, well-tested seams
 | `lib/scripts/` | GrADS scripts and GUIs | Plot helpers, color bars, interpolation, meteorological products, and example GUIs. These are runtime assets, not core C tests. |
 | `data/` | Extension/sample support data | Shapefiles and satellite TLE data. Core fonts/maps are under `cola/data`. |
 | `pytests/` | Integration tests and fixtures | `Test*.sh` are the suites that the release scripts run; `pytests/original/` holds the answers of the original program. Includes GRIB, GRIB2, NetCDF, HDF, PDEF, and raw test data. The test runner and bundled `pytests/lib/grads` client use Python 2 syntax and do not run under Python 3 unchanged. |
+| `python/` | Python 3 package for Jupyter notebooks | Drives an installed `grads -u` through pipes; no part of the C build or of the archives. Relies on the `<IPC>`/`<RC>` lines, `gxprint`, and `sdfwrite`. Tests: `pytests/TestNotebook.py`, not run by CI. |
 | `bundle/` | Relocatable bundle builder | Builds into `opengrads/Contents`, gathers libraries/assets, and generates Perl wrappers that set `GADDIR`, `GASCRP`, `GAUDPT`, and related variables. |
 | `doc/` and `doc/opengrads/` | Bundled/OpenGrADS web documentation | Mostly generated or mirrored HTML/PHP assets. Core command/function documentation is easier to locate in `cola/doc`. |
 | `win32/` | Historical Windows/Cygwin packaging | Contains installer definitions, Xming runtime assets, fonts, and binary payloads. It is large and usually unrelated to Linux core work. |

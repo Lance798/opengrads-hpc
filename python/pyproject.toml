@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opengrads-hpc"
+version = "0.1.0"
+description = "GrADS in Jupyter notebooks: %%grads cells, pictures below them, and fields as xarray"
+readme = "README.md"
+license = "GPL-2.0-only"
+requires-python = ">=3.9"
+dependencies = ["ipython", "xarray", "netCDF4"]
+
+[project.urls]
+Homepage = "https://github.com/Lance798/opengrads-hpc"
+
+[tool.setuptools]
+packages = ["opengrads_hpc"]
