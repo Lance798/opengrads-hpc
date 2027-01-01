@@ -138,6 +138,17 @@ class Session(InFolder):
         self.ga('set t 1 4')
         self.same(self.ga.get('anom'), series)
 
+    def test_put_around_the_globe(self):
+        field = self.field[0].rename(lon='i')
+        field['i'].attrs['units'] = 'degreeE'
+        self.ga.put('v', field)
+        for lon in '0 360', '-180 180', '300 400', '-20 40':
+            with self.subTest(lon=lon):
+                self.ga(f'set lon {lon}')
+                # the numbers of `gxout stat` count the longitude 360, which get leaves out
+                self.assertRegex(self.ga('set gxout stat\nd v-t2m'), r'Undef count = 0  Valid count = \d+')
+                self.same(self.ga.get('v'), self.ga.get('t2m'))
+
     def test_put_again_closes_the_old_file(self):
         for n in range(5):
             self.ga.put('v', self.field[0]+n)

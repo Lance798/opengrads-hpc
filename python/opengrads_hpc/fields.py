@@ -13,6 +13,7 @@ NAMES = {
 }
 UNITS = {"lon": "degrees_east", "lat": "degrees_north"}
 AXES = {"lon": "X", "lat": "Y", "lev": "Z", "time": "T"}
+SPELLED = {"lon": r"degrees?_?e(ast)?", "lat": r"degrees?_?n(orth)?"}     # as CF allows
 ORDER = ("time", "lev", "lat", "lon")
 
 
@@ -63,11 +64,15 @@ def _dates(data):
     return xarray.decode_cf(data)
 
 
+def _degrees(kind, units):
+    return kind in SPELLED and re.fullmatch(SPELLED[kind], str(units), re.I) is not None
+
+
 def _kind(field, dim):
     """Which of lon, lat, lev, time a dimension is."""
     about = field[dim].attrs if dim in field.coords else {}
     for kind, axis in AXES.items():
-        if about.get("axis") == axis or about.get("units") == UNITS.get(kind, 0):
+        if about.get("axis") == axis or _degrees(kind, about.get("units")):
             return kind
     if dim in field.coords and field[dim].dtype.kind == "M":
         return "time"
@@ -76,6 +81,11 @@ def _kind(field, dim):
             return kind
     raise ValueError(f"Is {dim!r} a longitude, latitude, level, or time? "
                      f"Say so with field.rename({dim}='lev'), or whichever it is.")
+
+
+def _global(lon):
+    step = float(lon[-1]-lon[0])/max(lon.size-1, 1)
+    return lon.attrs["units"] == UNITS["lon"] and abs(step*lon.size-360) < step/100
 
 
 def _even(times):
@@ -105,6 +115,7 @@ def _prepare(name, field):
     for dim, kind in kinds.items():
         values = field[dim].values      # 0, 1, 2, ... if it has none
         units = field[dim].attrs.get("units", UNITS.get(kind))
+        units = UNITS[kind] if _degrees(kind, units) else units
         about = {"axis": AXES[kind], **({"units": units} if units and kind != "time" else {})}
         coords[kind] = (kind, values, about)
     values = field.values.astype("f4" if field.dtype == numpy.float32 else "f8")
@@ -141,8 +152,13 @@ def put(ga, name, field):
     try:
         ga(f"set dfile {number}")
         for axis, kind in (("x", "lon"), ("y", "lat"), ("z", "lev"), ("t", "time")):
-            last = size.get(kind, 1)
-            ga(f"set {axis} 1 {last}" if last > 1 else f"set {axis} 1")
+            first, last = 1, size.get(kind, 1)
+            if kind == "lon" and _global(field.lon):
+                # A file goes on around the globe, a defined variable ends where it was
+                # defined: half a globe more on both sides, for -180 to 180 and 0 to 360
+                half = (last+1)//2
+                first, last = first-half, last+half+1
+            ga(f"set {axis} {first} {last}" if last > first else f"set {axis} {first}")
         ga(f"define {name}={name}.{number}")
     finally:
         if default is None:
