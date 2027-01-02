@@ -31,6 +31,7 @@
 #include <string.h>
 #include "gatypes.h"
 #include "gx.h"
+#include "gaomp.h"
 
 #if USESHP==1
 #include "shapefil.h"
@@ -325,6 +326,14 @@ gaint i,j;
   npo = 0;
 }
 
+/* These scans look for sparse edges. Compare a small group at a time
+   without unaligned loads or reads beyond the end of a row. */
+enum { EDGE_RUN=16 };
+static inline int no_edges(const char *flags) {
+  static const char zero[EDGE_RUN]={0};
+  return !memcmp(flags,zero,sizeof(zero));
+}
+
 /* Pre-determine flags for the entire grid
             s2       
          v2 --- v3
@@ -354,33 +363,41 @@ void s2flags (gadouble *r, char *u, gaint is, gaint js, gadouble c1, gadouble c2
 gaint ig,jg,ijg,flag,jj;
 gadouble v1,v2,v3,v4;
 
-  for (jg=0; jg<js && !gaqsig(); jg++) {
+  gaint missing=0;
+#if USEOPENMP==1
+  gaint workers=ga_omp_parallelize(is*js) ? ga_omp_get_threads() : 1;
+  /* Avoid launching more workers per colour than the rows can use. */
+  if (workers>js) workers=js;
+  if (workers>32) workers=32;
+#pragma omp parallel for schedule(static) private(ig,ijg) reduction(|:missing) if(workers>1) num_threads(workers)
+#endif
+  for (jg=0; jg<js; jg++) {
+    if (gahurry()) continue;
     ijg=jg*is;
-    for (ig=0; ig<is; ig++) {
-      *(pflg+ijg) = 0;
-      if ( *(u+ijg)) {
-        if (*(r+ijg)>c1 && *(r+ijg)<=c2) *(pflg+ijg) = 1;   /* pflg true if within shade range */
-      }
-      ijg++;
+    for (ig=0; ig<is; ig++,ijg++) {
+      missing |= !u[ijg];
+      pflg[ijg] = u[ijg] && r[ijg]>c1 && r[ijg]<=c2;
     }
   }
-  for (jg=0; jg<js-1 && !gaqsig(); jg++) {
+#if USEOPENMP==1
+#pragma omp parallel for schedule(static) private(ig,ijg,v1,v2,v3,v4) if(workers>1) num_threads(workers)
+#endif
+  for (jg=0; jg<js-1; jg++) {
+    if (gahurry()) continue;
     ijg=jg*is;
-    for (ig=0; ig<is-1; ig++) {
-
-      *(s1flg+ijg) = 0;
-      *(s2flg+ijg) = 0;
-      *(s3flg+ijg) = 0;
-      *(s4flg+ijg) = 0;
-
-      if ( *(u+ijg)==0 || *(u+ijg+1)==0 || *(u+ijg+is)==0 || *(u+ijg+is+1)==0) {
-        ijg++;
-        continue; 
-      }
-      v1 = *(r+ijg);
-      v2 = *(r+ijg+is);
-      v3 = *(r+ijg+is+1);
-      v4 = *(r+ijg+1);
+    memset(s1flg+ijg,0,is);
+    memset(s2flg+ijg,0,is);
+    memset(s3flg+ijg,0,is);
+    memset(s4flg+ijg,0,is);
+    for (ig=0; ig<is-1; ig++,ijg++) {
+      if (missing && (!u[ijg] || !u[ijg+1] || !u[ijg+is] || !u[ijg+is+1])) continue;
+      v1 = r[ijg];
+      v2 = r[ijg+is];
+      v3 = r[ijg+is+1];
+      v4 = r[ijg+1];
+      /* A box wholly below or above the interval has no shaded edge. */
+      if ((v1<=c1 && v2<=c1 && v3<=c1 && v4<=c1) ||
+          (v1>c2 && v2>c2 && v3>c2 && v4>c2)) continue;
 
       /* side1 */
       if ( v1<=c1 && v2>c1 ) *(s1flg+ijg) = 1;
@@ -422,54 +439,17 @@ gadouble v1,v2,v3,v4;
         if (*(s4flg+ijg)) *(s4flg+ijg) = 5; else *(s4flg+ijg)=3;
       }
 
-      /* set side flag to 10 if side is completely in the range and  
-         the side is a boundary  */
-
-      if ( *(pflg+ijg) && *(pflg+ijg+is) ) { 
-        if (ig==0) *(s1flg+ijg) = 10;
-        else if (*(u+ijg-1)==0 || *(u+ijg+is-1)==0) *(s1flg+ijg) = 10;
-      }
-      if ( *(pflg+ijg+is) && *(pflg+ijg+is+1) ) { 
-        if (jg==js-2) *(s2flg+ijg) = 10;
-        else if (*(u+ijg+is*2)==0 || *(u+ijg+is*2+1)==0) *(s2flg+ijg) = 10;
-      }
-      if ( *(pflg+ijg+is+1) && *(pflg+ijg+1) ) { 
-        if (ig==is-2) *(s3flg+ijg) = 10;
-        else if (*(u+ijg+2)==0 || *(u+ijg+is+2)==0) *(s3flg+ijg) = 10;
-      }
-      if ( *(pflg+ijg+1) && *(pflg+ijg) ) {
-        if (jg==0) *(s4flg+ijg) = 10;
-        else if (*(u+ijg-is)==0 || *(u+ijg+1-is)==0) *(s4flg+ijg) = 10;
-      }
-
-      ijg++;
-    }
-  }
-
-  /* If a side flag indicates an intersect (value of 1 to 6), but the 
-     side flag "next" to it does not, then the intersect is also a 
-     boundary.  Indicate this with a +10.  */
-
-  for (jg=0; jg<js-1 && !gaqsig(); jg++) { 
-    ijg=jg*is;      
-    for (ig=0; ig<is-1; ig++) {
-      if ( *(s1flg+ijg)>0 && *(s1flg+ijg)<7 ) { 
-        if (ig==0) *(s1flg+ijg) += 10;
-        else if (*(s3flg+ijg-1)==0) *(s1flg+ijg) += 10;
-      }
-      if ( *(s2flg+ijg)>0 && *(s2flg+ijg)<7 ) { 
-        if (jg==js-2) *(s2flg+ijg) += 10;
-        else if (*(s4flg+ijg+is)==0) *(s2flg+ijg) += 10;
-      }
-      if ( *(s3flg+ijg)>0 && *(s3flg+ijg)<7 ) { 
-        if (ig==is-2) *(s3flg+ijg) += 10;
-        else if (*(s1flg+ijg+1)==0) *(s3flg+ijg) += 10;
-      }
-      if ( *(s4flg+ijg)>0 && *(s4flg+ijg)<7 ) { 
-        if (jg==0) *(s4flg+ijg) += 10;
-        else if (*(s2flg+ijg-is)==0) *(s4flg+ijg) += 10;
-      }
-      ijg++;
+      /* Both valid boxes sharing an edge have the same crossing.
+         Its opposite is absent exactly at the perimeter or a missing
+         neighbour. Mark it here so each worker only writes its own row. */
+      if ((s1flg[ijg] || (pflg[ijg] && pflg[ijg+is])) &&
+          (ig==0 || !u[ijg-1] || !u[ijg+is-1])) s1flg[ijg]+=10;
+      if ((s2flg[ijg] || (pflg[ijg+is] && pflg[ijg+is+1])) &&
+          (jg==js-2 || !u[ijg+is*2] || !u[ijg+is*2+1])) s2flg[ijg]+=10;
+      if ((s3flg[ijg] || (pflg[ijg+is+1] && pflg[ijg+1])) &&
+          (ig==is-2 || !u[ijg+2] || !u[ijg+is+2])) s3flg[ijg]+=10;
+      if ((s4flg[ijg] || (pflg[ijg+1] && pflg[ijg])) &&
+          (jg==0 || !u[ijg-is] || !u[ijg+1-is])) s4flg[ijg]+=10;
     }
   }
 
@@ -479,7 +459,12 @@ gadouble v1,v2,v3,v4;
   for (jg=0; jg<js-1 && !gaqsig(); jg++) { 
     flag = 0;
     ijg=jg*is+1;      
-    for (ig=1; ig<is-1; ig++) {
+    for (ig=1; ig<is-1; ) {
+      if (ig<=is-1-EDGE_RUN && no_edges(s1flg+ijg)) {
+        flag=0;
+        ig+=EDGE_RUN; ijg+=EDGE_RUN;
+        continue;
+      }
       if ( ! *(pflg+ijg) && *(s1flg+ijg)>0 && *(s1flg+ijg)<7 ) {
         if ( *(s4flg+ijg-1)>0 && *(s4flg+ijg-1)<7 ) flag = 1;
         if ( flag && *(s4flg+ijg)>0 && *(s4flg+ijg)<7 ) {
@@ -489,22 +474,27 @@ gadouble v1,v2,v3,v4;
             *(s1flg+jj*is+ig) += 10;
             *(s3flg+jj*is+ig-1) += 10; 
             jj++;
-            if (! *(pflg+jj*is+ig) ) break;
+            if (jj==js-1 || !pflg[jj*is+ig]) break;
             if (*(s1flg+jj*is+ig)>9) break;
             if (*(s3flg+jj*is+ig-1)>9) break; 
           }
           flag = 0;
         }
       } else flag=0;
-      ijg++;
+      ig++; ijg++;
     }
   }
 
+  if (!missing) return;
   /* Handle any holes resulting from missing data */
 
   for (jg=1; jg<js-1 && !gaqsig(); jg++) { 
     ijg=jg*is+1;      
-    for (ig=1; ig<is-1; ig++) {
+    for (ig=1; ig<is-1; ) {
+      if (ig<=is-1-EDGE_RUN && no_edges(s4flg+ijg-1)) {
+        ig+=EDGE_RUN; ijg+=EDGE_RUN;
+        continue;
+      }
       if ( ( *(pflg+ijg) && *(s4flg+ijg-1)>9 && *(s4flg+ijg)<10
                        && *(s3flg+ijg-1)<10 && *(s1flg+ijg)<10 ) || 
            ( ! *(pflg+ijg) && *(s4flg+ijg-1)>9 && *(s4flg+ijg)<10
@@ -515,18 +505,21 @@ gadouble v1,v2,v3,v4;
           *(s1flg+jj*is+ig) += 10;
           *(s3flg+jj*is+ig-1) += 10; 
           jj++;
-          if (! *(pflg+jj*is+ig) ) break;
+          if (jj==js-1 || !pflg[jj*is+ig]) break;
           if (*(s1flg+jj*is+ig)>9) break;
           if (*(s3flg+jj*is+ig-1)>9) break; 
         }
       }
-      ijg++;
+      ig++; ijg++;
     }
   }
 
   /* Above logic may put a flag in a box with an undefined corner.
      Remove any such flags */
 
+#if USEOPENMP==1
+#pragma omp parallel for schedule(static) private(ig,ijg) if(workers>1) num_threads(workers)
+#endif
   for (jg=0; jg<js-1; jg++) {
     ijg=jg*is;
     for (ig=0; ig<is-1; ig++) {
@@ -548,14 +541,19 @@ gaint ig,jg,ijg,rc;
 
   for (jg=0; jg<js-1 && !gaqsig(); jg++) {
     ijg=jg*is;
-    for (ig=0; ig<is-1; ig++) {
+    for (ig=0; ig<is-1; ) {
+      if (ig<=is-1-EDGE_RUN && no_edges(s1flg+ijg) && no_edges(s2flg+ijg) &&
+          no_edges(s3flg+ijg) && no_edges(s4flg+ijg)) {
+        ig+=EDGE_RUN; ijg+=EDGE_RUN;
+        continue;
+      }
       rc = 0;
       if (*(s1flg+ijg)) rc=s2follow(r,is,js,c1,c2,1,ig,jg);
       if (*(s2flg+ijg)) rc=s2follow(r,is,js,c1,c2,2,ig,jg);
       if (*(s3flg+ijg)) rc=s2follow(r,is,js,c1,c2,3,ig,jg);
       if (*(s4flg+ijg)) rc=s2follow(r,is,js,c1,c2,4,ig,jg);
       if (rc) return;
-      ijg++;
+      ig++; ijg++;
     }
   }
 }

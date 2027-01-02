@@ -5,6 +5,7 @@
 #include "grads.h"
 #if USEHDF5==1 || USEADIOS2==1
 #include "gatime.h"
+#include "gaomp.h"
 #include <ctype.h>
 #include <limits.h>
 #include <math.h>
@@ -36,47 +37,66 @@ static gaint map_offsets(struct gafile *file, gaint *offset, const double *lon, 
   const double x0=remainder(liconv(file->grvals[0],1),360)*rad, y0=liconv(file->grvals[1],1)*rad;
   const double radius=2.5/n, limit=cos(radius);
   double *best=galloc((size_t)nx*ny*sizeof(double),"csdistance");
-  gaint k,i,j,first,last,lo,hi,p,rc=1,turn;
-  double sl,cl,a,b,phi,span,d,center,angle;
+  gaint bands=1,failed=0;
   if (!best) return 1;
-  for (p=0;p<nx*ny;p++) best[p]=-2;
-  for (k=0;k<6*n*n;k++) {
-    if (!isfinite(lon[k]) || !isfinite(lat[k]) || fabs(lon[k])>2*PI_CS+1e-6 ||
-        fabs(lat[k])>PI_CS/2+1e-6) goto done;
-    if (k%4096==0 && gaqsig()) goto done;
-    sl=sin(lat[k]); cl=cos(lat[k]);
-    center=fmod(lon[k]-x0,2*PI_CS);
-    if (center<0) center+=2*PI_CS;
-    first=fmin(ny,fmax(0,ceil((lat[k]-y0-radius)/dy)));
-    last=fmax(-1,fmin(ny-1,floor((lat[k]-y0+radius)/dy)));
-    for (j=first;j<=last;j++) {
-      phi=y0+j*dy;
-      a=sl*sin(phi);
-      b=fabs(cos(phi))<1e-14 ? 0 : cl*cos(phi);
-      /* cos(distance) = a + b*cos(longitude difference). */
-      if (a+b<limit) continue;
-      span=(b<=0 || a-b>=limit) ? PI_CS : acos(fmin(1,(limit-a)/b));
-      /* Clip all overlapping copies of the cap to the requested longitude
-         interval. A regional XDEF may straddle any meridian. */
-      for (turn=-1;turn<=1;turn++) {
-        angle=center+turn*2*PI_CS;
-        if (angle+span<0 || angle-span>(nx-1)*dx) continue;
-        lo=fmax(0,ceil((angle-span)/dx));
-        hi=fmin(nx-1,floor((angle+span)/dx));
-        for (i=lo;i<=hi;i++) {
-          p=j*nx+i;
-          d=a+b*cos(i*dx-angle);
-          if (d>best[p]) { best[p]=d; offset[p]=k; }
+#if USEOPENMP==1
+  if (ga_omp_parallelize(6*n*n)) {
+    bands=ga_omp_get_threads();
+    /* More bands also repeat the cheap latitude scan over all sources. */
+    if (bands>16) bands=16;
+    if (bands>ny) bands=ny;
+  }
+#endif
+  /* Each thread owns consecutive target rows. Overlapping source caps
+     visit each target in the original order, even for ties at a pole. */
+#if USEOPENMP==1
+#pragma omp parallel for schedule(static) reduction(|:failed) if(bands>1) num_threads(bands)
+#endif
+  for (gaint band=0;band<bands;band++) {
+    const gaint begin=(long long)ny*band/bands, end=(long long)ny*(band+1)/bands;
+    const double south=y0+(begin-1)*dy-radius, north=y0+end*dy+radius;
+    gaint k,i,j,first,last,lo,hi,p,turn;
+    double sl,cl,a,b,phi,span,d,center,angle;
+    for (p=begin*nx;p<end*nx;p++) best[p]=-2;
+    for (k=0;k<6*n*n;k++) {
+      if (k%4096==0 && gahurry()) break;
+      if (!isfinite(lon[k]) || !isfinite(lat[k]) || fabs(lon[k])>2*PI_CS+1e-6 ||
+          fabs(lat[k])>PI_CS/2+1e-6) { failed=1; break; }
+      if (lat[k]<south || lat[k]>north) continue;
+      first=fmin(end,fmax(begin,ceil((lat[k]-y0-radius)/dy)));
+      last=fmax(begin-1,fmin(end-1,floor((lat[k]-y0+radius)/dy)));
+      if (first>last) continue;
+      sl=sin(lat[k]); cl=cos(lat[k]);
+      center=fmod(lon[k]-x0,2*PI_CS);
+      if (center<0) center+=2*PI_CS;
+      for (j=first;j<=last;j++) {
+        phi=y0+j*dy;
+        a=sl*sin(phi);
+        b=fabs(cos(phi))<1e-14 ? 0 : cl*cos(phi);
+        /* cos(distance) = a + b*cos(longitude difference). */
+        if (a+b<limit) continue;
+        span=(b<=0 || a-b>=limit) ? PI_CS : acos(fmin(1,(limit-a)/b));
+        /* Clip all overlapping copies of the cap to the requested longitude
+           interval. A regional XDEF may straddle any meridian. */
+        for (turn=-1;turn<=1;turn++) {
+          angle=center+turn*2*PI_CS;
+          if (angle+span<0 || angle-span>(nx-1)*dx) continue;
+          lo=fmax(0,ceil((angle-span)/dx));
+          hi=fmin(nx-1,floor((angle+span)/dx));
+          for (i=lo;i<=hi;i++) {
+            p=j*nx+i;
+            d=a+b*cos(i*dx-angle);
+            if (d>best[p]) { best[p]=d; offset[p]=k; }
+          }
         }
       }
     }
+    for (p=begin*nx;p<end*nx;p++) if (best[p]<-1) { failed=1; break; }
   }
-  for (p=0;p<nx*ny;p++) if (best[p]<-1) goto done;
-  rc=0;
-done:
   gree(best,"csdistance");
-  if (rc && !gaqsig()) gaprnt(0,"Cubed sphere error: invalid coordinates or incomplete coverage.\n");
-  return rc;
+  if (gaqsig()) return 1;
+  if (failed) gaprnt(0,"Cubed sphere error: invalid coordinates or incomplete coverage.\n");
+  return failed;
 }
 
 /* Helpers shared by the HDF5 and BP5 metadata readers. */
@@ -520,6 +540,46 @@ static gaint read_plane(struct gagrid *grid, gaint z, gaint t, struct cube_plane
 #endif
 }
 
+/* Convert one native value after the output-to-face lookup. */
+static inline void sample(struct gagrid *grid, const struct cube_plane *plane,
+                          gaint n, gaint k, gaint p) {
+  const struct gafile *file=grid->pfile;
+  if (k<0) return;
+  if (file->yrflg) k+=(n-1-2*(k/n%n))*n;
+  double v=plane->values[k];
+  if (!isfinite(v) || v==plane->missing || v==plane->fill || (v>=file->ulow && v<=file->uhi)) return;
+  v=v*plane->scale+plane->add;
+  if (!isfinite(v)) return;
+  grid->grid[p]=v;
+  grid->umask[p]=1;
+}
+
+/* X/Y displays read exactly one slab. All library calls finish before
+   workers gather independent rows, including the repeated seam column. */
+static void horizontal(struct gagrid *grid, const struct cube_plane *plane) {
+  const struct gafile *file=grid->pfile;
+  const gaint nx=file->dnum[0],ny=file->dnum[1],n=file->ppisiz;
+  gaint start=grid->dimmin[0];
+  if (file->wrap) {
+    start%=nx;
+    if (start<=0) start+=nx;
+  }
+#if USEOPENMP==1
+#pragma omp parallel for schedule(static) if(ga_omp_parallelize(grid->isiz*grid->jsiz))
+#endif
+  for (gaint j=0;j<grid->jsiz;j++) {
+    gaint x=start,y=grid->dimmin[1]+j,p=j*grid->isiz;
+    const gaint *row=y>=1 && y<=ny ? file->ppi[0]+(y-1)*nx : NULL;
+    for (gaint i=0;i<grid->isiz;i++,p++) {
+      grid->umask[p]=0;
+      grid->grid[p]=file->undef;
+      if (row && x>=1 && x<=nx) sample(grid,plane,n,row[x-1],p);
+      if (file->wrap && x==nx) x=1;
+      else if (i+1<grid->isiz) x++;
+    }
+  }
+}
+
 gaint gacube_read(struct gagrid *grid) {
   struct gafile *file=grid->pfile;
   struct gavar *var=grid->pvar;
@@ -527,7 +587,6 @@ gaint gacube_read(struct gagrid *grid) {
   gaint nx=file->dnum[0],ny=file->dnum[1],n=file->ppisiz;
   gaint i,j,p,x,y,k,z,t,e,tt,ee,opened,rc=1,coord[5];
   gaint last_t=0,last_e=0,last_z=0,missing=0;
-  double v;
   grid->undef=file->undef;
   plane.values=galloc((size_t)n*n*6*sizeof(double),"csslab");
   if (!plane.values) return 1;
@@ -563,18 +622,16 @@ gaint gacube_read(struct gagrid *grid) {
       if (missing) continue;
       if (last_z!=z) {
         if (read_plane(grid,z,t,&plane)) goto done;
+        if (grid->idim==0 && grid->jdim==1) {
+          horizontal(grid,&plane);
+          rc=gaqsig();
+          goto done;
+        }
         last_z=z;
       }
       y=coord[1]-1;
       k=file->ppi[0][y*nx+x-1];
-      if (k<0) continue;
-      if (file->yrflg) k+=(n-1-2*(k/n%n))*n;
-      v=plane.values[k];
-      if (!isfinite(v) || v==plane.missing || v==plane.fill || (v>=file->ulow && v<=file->uhi)) continue;
-      v=v*plane.scale+plane.add;
-      if (!isfinite(v)) continue;
-      grid->grid[p]=v;
-      grid->umask[p]=1;
+      sample(grid,&plane,n,k,p);
     }
   }
   rc=0;

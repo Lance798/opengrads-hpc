@@ -23,6 +23,9 @@ fi
 ./writer cube_000000.h5 0
 ./writer cube_000001.h5 200
 ./writer cube_000002.h5 400
+# C81 exceeds the OpenMP threshold for the source and both target grids.
+"${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -DN=81 "${cflags[@]}" "$repo/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o large
+./large large.h5 0
 OPENGRADS_COLOR=0 python3 - "${OPENGRADS_LAUNCHER:-$repo/opengrads}" "$repo" <<'PY'
 import math
 from pathlib import Path
@@ -250,6 +253,19 @@ if Path('cube.bp').is_dir():
     print('BP5 cube checks passed for automatic and CTL opens, views, steps and interface heights')
 else:
     print('SKIP: BP5 cube checks need ADIOS2 and a BP5-enabled GrADS')
+
+# The nearest neighbour, pole tie order, missing panels and shaded paths
+# must be independent of the number of workers.
+if re.search(r'^Config: .*\bopenmp\b',run('q config')[0],re.M):
+    for threads in (1,4):
+        run(f'set threads {threads}','sdfopen large.h5','set gxout fwrite',
+            f'set fwrite map{threads}.bin','d theta','disable fwrite',
+            'set mproj robinson','set gxout shaded','d theta',f'printim globe{threads}.png',
+            'clear','set csview faces','set gxout shaded','d packed',f'printim faces{threads}.png')
+    for prefix,ext in [('map','bin'),('globe','png'),('faces','png')]:
+        data=Path(f'{prefix}1.{ext}').read_bytes()
+        assert len(data)>1000 and data==Path(f'{prefix}4.{ext}').read_bytes(),prefix
+    print('Cubed-sphere serial and parallel grid and image bytes agree')
 
 # A single file needs no OPTIONS template. Reject a descriptor with a
 # different native shape before selecting a hyperslab. Recover on reopen.

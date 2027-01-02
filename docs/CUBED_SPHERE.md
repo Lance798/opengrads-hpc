@@ -278,6 +278,21 @@ antimeridian, panel boundaries and poles. Missing cells stay missing.
 This sampling is intended for visualization. It does not conserve area
 integrals. Each read uses one native horizontal slab at a time.
 
+### Drawing repeated maps
+
+The lookup stores the index of the nearest native cell for each map point.
+Keep the file open and change `set t`, `set z` or the variable to reuse
+it. A switch to `faces` and back also reuses it. Opening a different
+snapshot with `sdfopen` creates a separate lookup. For a fixed mesh, use a
+template CTL or a single BP5 dataset to share the lookup across times.
+
+On an OpenMP build, try `set threads 16` before opening the file. Large
+maps divide the latitude rows among workers. Workers also gather the
+selected data and prepare the edges for `set gxout shaded`. Polygon drawing
+remains ordered. `q performance` after `d theta` reports evaluation time
+and display time separately. A lookup built during `sdfopen` is included
+in the open time, outside that report.
+
 ## Input and vertical coordinates
 
 - Supply datasets at the HDF5 root or under `Step0`. The latter takes

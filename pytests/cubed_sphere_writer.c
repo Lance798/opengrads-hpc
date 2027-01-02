@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifndef N
 #define N 5
+#endif
 #define CELLS (6*N*N)
 #define CHECK(call) do { if ((call)<0) exit(1); } while (0)
 
@@ -103,7 +105,7 @@ int main(int argc,char **argv) {
   hid_t file=H5Fcreate(argc>1 ? argv[1] : "Cube.h5",H5F_ACC_TRUNC,H5P_DEFAULT,H5P_DEFAULT);
   hid_t group=H5Gcreate2(file,"Step0",H5P_DEFAULT,H5P_DEFAULT,H5P_DEFAULT),ds;
   for (f=0;f<6;f++) for (j=0;j<N;j++) for (i=0;i<N;i++,k++) {
-    double a=tan((i-2)*pi/(2*N)),b=tan((j-2)*pi/(2*N));
+    double a=tan((i-(N-1)*0.5)*pi/(2*N)),b=tan((j-(N-1)*0.5)*pi/(2*N));
     double x[]={1,-1,-a,a,-b,b},y[]={a,-a,1,-1,a,a},t[]={b,b,b,b,1,-1};
     lon[k]=atan2(y[f],x[f])*180/pi;
     lat[k]=atan2(t[f],hypot(x[f],y[f]))*180/pi;
