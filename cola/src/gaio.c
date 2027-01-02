@@ -495,7 +495,7 @@ gaint gaggrd (struct gagrid *pgrid) {
 #if GRIB2
   if (pfi->idxflg==2) g2indx = pfi->g2indx;
 #endif
-  if (pfi->ppflag && msgflg) {
+  if (pfi->ppflag && pfi->ppflag!=GA_CUBED_SPHERE && msgflg) {
     gaprnt (2,"Notice:  Automatic Grid Interpolation Taking Place\n");
     msgflg = 0;
   }
@@ -572,6 +572,12 @@ gaint gaggrd (struct gagrid *pgrid) {
     }
   }
 
+#if USEHDF5==1
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    ga_perf_path("HDF5 cubed sphere");
+    return gacube_read(pgr);
+  }
+#endif
   /* Break out point for reading 2D netcdf grids (for special cases) */
 #if USEADIOS2==1
   /* Read an in-bounds X/Y BP5 request with one ADIOS2 selection. */

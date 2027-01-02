@@ -1307,14 +1307,14 @@ struct dt dtim1,dtim2;
     if (dtim1.mo != dtim2.mo) rc=1;
     if (dtim1.dy != dtim2.dy) rc=1;
     if (dtim1.hr != dtim2.hr) rc=1;
-    if (dtim1.mn != dtim2.mn) rc=1;
+    if (dtim1.mn != dtim2.mn || dtim1.ns != dtim2.ns) rc=1;
     gr2t (vals1, gmax1, &dtim1);
     gr2t (vals2, gmax2, &dtim2);
     if (dtim1.yr != dtim2.yr) rc=1;
     if (dtim1.mo != dtim2.mo) rc=1;
     if (dtim1.dy != dtim2.dy) rc=1;
     if (dtim1.hr != dtim2.hr) rc=1;
-    if (dtim1.mn != dtim2.mn) rc=1;
+    if (dtim1.mn != dtim2.mn || dtim1.ns != dtim2.ns) rc=1;
     if (rc) {
       gaprnt(0,"Error in gagchk: time axis endpoint values are not equivalent\n");
       return (1);

@@ -59,7 +59,10 @@ struct dt {
   gaint dy;
   gaint hr;
   gaint mn;
+  long long ns;  /* nanoseconds within the minute, 0 to GA_MIN_NS-1 */
 };
+#define GA_MIN_NS 60000000000LL
+#define GA_TIME_LEN 40
 
 /* Collection structure */
 struct gaclct {
@@ -354,6 +357,9 @@ struct sdfdim {
   gaint id,size;
   char *name;
 };
+
+#define GA_CUBED_SPHERE 10       /* ppflag for PDEF cubed_sphere and csopen */
+#define GA_FACE_DIM (-105)       /* face axis following X,Y,Z,T,E in VARS */
 
 /* Description of a data file.                                        */
   struct gafile {
@@ -988,6 +994,11 @@ gaint sdfwdim (struct gafile *, struct gacmn *, gaint, gaint);
 gaint sdfdefdim (gaint, char *, gaint, gaint *, gaint *, gaint, gaint);
 
 gaint gaddes (char *, struct gafile *, gaint);
+gaint gaddes_stream (char *, struct gafile *, gaint, FILE *);
+#if USEHDF5==1
+gaint gacube_open (char *, struct gacmn *, gaint, gaint, gaint, gaint);
+gaint gacube_read (struct gagrid *);
+#endif
 gaint gamapfits (struct gafile *);
 gaint gadxdf (char *, struct gafile *, struct xdf *);
 void gaxdfinit (struct xdf *);
@@ -995,6 +1006,7 @@ void gaxdffree (struct xdf *);
 gaint gamembers (struct gafile *);
 gaint ganotimes (struct gafile *);
 gaint gatemplates (struct gafile *);
+gaint gacubeview (struct gafile *, gaint);
 gaint deflin (char *, struct gafile *, gaint, gaint);
 gaint deflev (char *, struct garec *, struct gafile *, gaint);
 gaint garecnext (struct garec *, FILE *);
@@ -1345,6 +1357,7 @@ void timadd (struct dt *, struct dt *);
 void timsub (struct dt *, struct dt *);
 gadouble t2gr (gadouble *, struct dt *);
 void gr2t (gadouble *, gadouble, struct dt *);
+gadouble ga_minutes (struct dt *, struct dt *);
 gaint timdif (struct dt *, struct dt *, gaint);
 gaint qleap (gaint);
 char *adtprs (char *, struct dt *, struct dt *);
@@ -1406,7 +1419,7 @@ gadouble *gagst62(gaint,gaint);
 gadouble *gags20(gaint,gaint);
 gadouble *gags15(gaint,gaint);
 gadouble *gamo32(gaint,gaint);
-gaint gat2ch (struct dt *, gaint, char *, gaint);
+gaint gat2ch (const struct dt *, gaint, char *, gaint);
 gaint cmpch (char *, char *, gaint);
 void gafree (struct gastat *);
 struct gagrid *gagnew (void);

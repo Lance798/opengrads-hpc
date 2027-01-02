@@ -155,7 +155,7 @@ libgradspy_la_DEPENDENCIES = $(am__DEPENDENCIES_3) \
 am__libgradspy_la_SOURCES_DIST = grads.c gxsubs.c gxmeta.c gxchpl.c \
 	gxcntr.c gxstrm.c gxdb.c gxwmap.c gxshad.c gxshad2.c gaexpr.c \
 	gafunc.c gautil.c gagx.c gscrpt.c gamach.c gatxt.c galloc.c \
-	gaomp.c gatime.c gaddes.c gacfg.c gaio.c gahelp.c gapict.c \
+	gaomp.c gatime.c gaddes.c gacfg.c gaio.c gacube.c gahelp.c gapict.c \
 	gauser.c gaset.c gaquery.c gadraw.c gasdf.c bufrstn.c gabufr.c gabufrtbl.c gagui.c \
 	gsgui.c dodstn.c gaudx.c gaadios.c
 @USEGUI_TRUE@am__objects_1 = libgradspy_la-gagui.lo \
@@ -174,7 +174,7 @@ am_libgradspy_la_OBJECTS = libgradspy_la-grads.lo \
 	libgradspy_la-gamach.lo libgradspy_la-gatxt.lo \
 	libgradspy_la-galloc.lo libgradspy_la-gaomp.lo \
 	libgradspy_la-gatime.lo libgradspy_la-gaddes.lo \
-	libgradspy_la-gacfg.lo libgradspy_la-gaio.lo \
+	libgradspy_la-gacfg.lo libgradspy_la-gaio.lo libgradspy_la-gacube.lo \
 	libgradspy_la-gahelp.lo libgradspy_la-gapict.lo \
 	libgradspy_la-gauser.lo libgradspy_la-gaset.lo \
 	libgradspy_la-gaquery.lo \
@@ -255,7 +255,7 @@ bufrscan_DEPENDENCIES = $(am__DEPENDENCIES_1) $(am__DEPENDENCIES_1)
 am__grads_SOURCES_DIST = grads.c gxsubs.c gxmeta.c gxchpl.c gxcntr.c \
 	gxstrm.c gxdb.c gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c \
 	gautil.c gagx.c gscrpt.c gamach.c gatxt.c galloc.c gaomp.c \
-	gatime.c gaddes.c gacfg.c gaio.c gahelp.c gapict.c gauser.c \
+	gatime.c gaddes.c gacfg.c gaio.c gacube.c gahelp.c gapict.c gauser.c \
 	gaset.c gaquery.c gadraw.c \
 	gasdf.c bufrstn.c gabufr.c gabufrtbl.c gagui.c gsgui.c \
 	dodstn.c gaudx.c gaadios.c
@@ -270,7 +270,7 @@ am_grads_OBJECTS = grads.$(OBJEXT) gxsubs.$(OBJEXT) gxmeta.$(OBJEXT) \
 	gautil.$(OBJEXT) gagx.$(OBJEXT) gscrpt.$(OBJEXT) \
 	gamach.$(OBJEXT) gatxt.$(OBJEXT) galloc.$(OBJEXT) \
 	gaomp.$(OBJEXT) gatime.$(OBJEXT) gaddes.$(OBJEXT) \
-	gacfg.$(OBJEXT) gaio.$(OBJEXT) gahelp.$(OBJEXT) \
+	gacfg.$(OBJEXT) gaio.$(OBJEXT) gacube.$(OBJEXT) gahelp.$(OBJEXT) \
 	gapict.$(OBJEXT) gauser.$(OBJEXT) gaset.$(OBJEXT) \
 	gaquery.$(OBJEXT) \
 	gadraw.$(OBJEXT) \
@@ -581,7 +581,7 @@ libgxdummy_la_SOURCES = gxdummy.c
 libgxdX11_la_SOURCES = gxX11.c gxdxwd.c
 grads_SOURCES = grads.c  gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
-		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
+		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c gacube.c \
                 gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
@@ -638,7 +638,7 @@ libgxdummy_la_CPPFLAGS = -I. $(host_cppflags)
 libgxdummy_la_LDFLAGS = $(plugin_ldflags)
 libgradspy_la_SOURCES = grads.c gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
-		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
+		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c gacube.c \
                 gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
@@ -927,6 +927,9 @@ libgradspy_la-gacfg.lo: gacfg.c
 
 libgradspy_la-gaio.lo: gaio.c
 	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gaio.lo `test -f 'gaio.c' || echo '$(srcdir)/'`gaio.c
+
+libgradspy_la-gacube.lo: gacube.c
+	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gacube.lo `test -f 'gacube.c' || echo '$(srcdir)/'`gacube.c
 
 libgradspy_la-gahelp.lo: gahelp.c
 	$(AM_V_CC)$(LIBTOOL) $(AM_V_lt) --tag=CC $(AM_LIBTOOLFLAGS) $(LIBTOOLFLAGS) --mode=compile $(CC) $(DEFS) $(DEFAULT_INCLUDES) $(INCLUDES) $(libgradspy_la_CPPFLAGS) $(CPPFLAGS) $(libgradspy_la_CFLAGS) $(CFLAGS) -c -o libgradspy_la-gahelp.lo `test -f 'gahelp.c' || echo '$(srcdir)/'`gahelp.c
@@ -1232,6 +1235,10 @@ gradspy: libgradspy.la
 
 libgradspy_la-grads.o: $(srcdir)/grads.c
 	$(COMPILE) -DSHRDOBJ -o libgradspy_la-grads.lo -c $(srcdir)/grads.c
+
+# Keep shared structure layouts in sync with --disable-dependency-tracking.
+$(grads_OBJECTS) $(libgradspy_la_OBJECTS) $(gribmap_OBJECTS) $(stnmap_OBJECTS) \
+$(gribscan_OBJECTS) $(grib2scan_OBJECTS) gaddes.sa.o gautil.sa.o: $(srcdir)/grads.h
 
 gaddes.sa.o: $(srcdir)/gaddes.c
 	$(COMPILE) -DSTNDALN -o gaddes.sa.o -c $(srcdir)/gaddes.c

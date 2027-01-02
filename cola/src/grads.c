@@ -1291,7 +1291,7 @@ char w1[32],w2[32];
   return (char *)" \t\n";
 }
 
-static const char *filecmds[] = {"open","sdfopen","xdfopen","bpopen","exec","gxprint","printim",
+static const char *filecmds[] = {"open","sdfopen","xdfopen","bpopen","csopen","exec","gxprint","printim",
                                  "print","outxwd","wi",NULL};
 
 static char **ga_attempted_completion(const char *text, int start, int end) {

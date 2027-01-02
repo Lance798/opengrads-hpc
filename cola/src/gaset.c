@@ -1435,6 +1435,32 @@ struct gafile *pfi=pcm->pfi1;
   return (pfi);
 }
 
+static gaint setcsview (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
+struct gafile *pfi=pcm->pfid;
+gaint map,i;
+  if (!pfi) return NOFILE;
+  if (!argnext(a) || !argoneof(a,opt->words,&map) || argnext(a)) return WRONG;
+  if (pfi->ppflag!=GA_CUBED_SPHERE) {
+    gaprnt(0,"SET CSVIEW error: the default file is not a cubed sphere.\n");
+    return 1;
+  }
+  if (gacubeview(pfi,map)) return 1;
+  /* A selection in face indices has no longitude/latitude equivalent.
+     Reset only X/Y. Center global maps for Robinson and Mollweide. */
+  for (i=0;i<2;i++) {
+    pcm->vdim[i]=1;
+    pcm->dmin[i]=pfi->gr2ab[i](pfi->grvals[i],1);
+    pcm->dmax[i]=pfi->gr2ab[i](pfi->grvals[i],pfi->dnum[i]);
+  }
+  if (pfi->wrap) {
+    pcm->dmin[0]=-180;
+    pcm->dmax[0]=180;
+  }
+  pcm->xexflg=pcm->yexflg=0;
+  gaprntf(2,"Cubed sphere view: %s (%d x %d)\n",map ? "map" : "faces",pfi->dnum[0],pfi->dnum[1]);
+  return 0;
+}
+
 static gaint setdfile (const struct setopt *opt, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 gaint number;
@@ -1617,6 +1643,13 @@ static gaint range (struct gaargs *a, struct gacmn *pcm, gaint dim, gaint world,
 
 static void saytimes (const struct gacmn *pcm) {
 const struct dt *t1=&(pcm->tmin),*t2=&(pcm->tmax);
+  if (t1->ns || t2->ns || (pcm->pfid && pcm->pfid->ppflag==GA_CUBED_SPHERE)) {
+    char start[GA_TIME_LEN],end[GA_TIME_LEN];
+    gat2ch(&pcm->tmin,6,start,sizeof(start));
+    gat2ch(&pcm->tmax,6,end,sizeof(end));
+    gaprntf(2,"Time values set: %s %s \n",start,end);
+    return;
+  }
   gaprntf (2,"Time values set: %i:%i:%i:%i %i:%i:%i:%i \n",t1->yr,t1->mo,t1->dy,t1->hr,t2->yr,t2->mo,t2->dy,t2->hr);
 }
 
@@ -1780,6 +1813,7 @@ static const struct setopt options[] = {
   {"coslat",     setword,        INT(coslat),       "off on"},
   {"csmooth",    setword,        INT(csmth),        "off on linear"},
   {"cstyle",     setcstyle,      0,                 NULL},
+  {"csview",     setcsview,      0,                 "faces map"},
   {"cterp",      setword,        INT(cterp),        "off on"},
   {"cthick",     setint,         INT(cthick),       "cthick"},
   {"datawarn",   setword,        INT(dwrnflg),      "off on"},

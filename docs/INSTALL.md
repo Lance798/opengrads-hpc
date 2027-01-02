@@ -206,8 +206,12 @@ unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH
 ./release/build-dependencies.sh "$OPENGRADS_WORK"
 ```
 
-**Missing `GLIBCXX` or `CXXABI` versions.** A legacy OpenGrADS graphics bundle
-may carry an old `libstdc++.so.6`. Override the runtime only if needed:
+**Missing `GLIBCXX` or `CXXABI` versions.** A compiler module or a legacy
+graphics bundle can supply an older `libstdc++.so.6`. For Linux source
+builds, `./opengrads` checks for a version conflict when `LD_LIBRARY_PATH`
+is set. On a mismatch it tries the C++ runtime resolved with that path
+unset. Your shell retains its original environment. To select a runtime
+explicitly, use
 
 ```bash
 OPENGRADS_CXX_RUNTIME=/absolute/path/to/libstdc++.so.6 ./opengrads

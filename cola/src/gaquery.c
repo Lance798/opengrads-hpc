@@ -96,7 +96,7 @@ gaint i;
 /* A time without its minutes if there are none */
 
 static void timetext (struct dt *dtim, char *ch) {
-  gat2ch (dtim,dtim->mn==0 ? 4 : 5,ch,20);
+  gat2ch (dtim,dtim->mn==0 && !dtim->ns ? 4 : 5,ch,GA_TIME_LEN);
 }
 
 
@@ -333,18 +333,18 @@ gaint i;
 
 static void sayworld (struct gacmn *pcm, gadouble x, gadouble y) {
 struct dt dtim;
-char time[20];
+char time[GA_TIME_LEN];
   gaprntf (2,"%s = ",dimnames[pcm->xdim+1]);
   if (pcm->xdim==3) {
     gr2t (pcm->xgrval,x,&dtim);
-    gat2ch (&dtim,5,time,20);
+    gat2ch (&dtim,5,time,GA_TIME_LEN);
     gaprnt (2,time);
   }
   else gaprntf (2,"%g",x);
   gaprntf (2,"  %s = ",dimnames[pcm->ydim+1]);
   if (pcm->ydim==3 && pcm->xdim!=3) {
     gr2t (pcm->ygrval,y,&dtim);
-    gat2ch (&dtim,5,time,20);
+    gat2ch (&dtim,5,time,GA_TIME_LEN);
     gaprntf (2,"%s\n",time);
   }
   else gaprntf (2,"%g\n",y);
@@ -666,7 +666,7 @@ static gaint qdims (const struct question *q, struct gaargs *a, struct gacmn *pc
 static const char *axes="XYZ";
 struct gafile *pfi=pcm->pfid;
 gadouble lo,hi,v1,v2;
-char from[20],to[20];
+char from[GA_TIME_LEN],to[GA_TIME_LEN];
 gaint i;
   if (pcm->pfi1==NULL) {
     gaprnt (0,"No files open\n");
@@ -687,8 +687,8 @@ gaint i;
   v2 = t2gr(pfi->abvals[3],&(pcm->tmax));
   timetext (&(pcm->tmin),from);
   timetext (&(pcm->tmax),to);
-  if (v1==v2) gaprntf (2,"T is fixed     Time = %s  T = %g\n",from,v1);
-  else gaprntf (2,"T is varying   Time = %s to %s  T = %g to %g\n",from,to,v1,v2);
+  if (v1==v2) gaprntf (2,"T is fixed     Time = %s  T = %.10g\n",from,v1);
+  else gaprntf (2,"T is varying   Time = %s to %s  T = %.10g to %.10g\n",from,to,v1,v2);
   v1 = pcm->dmin[4];
   v2 = pcm->dmax[4];
   if (v1==v2) gaprntf (2,"E is fixed     Ens = %s  E = %g\n",e2ens(pfi,v1),v1);
@@ -698,7 +698,7 @@ gaint i;
 
 static gaint qtime (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 static const char *days[8] = {"Sun","Mon","Tue","Wed","Thu","Fri","Sat","???"};
-char from[20],to[20];
+char from[GA_TIME_LEN],to[GA_TIME_LEN];
   if (pcm->pfi1==NULL) {
     gaprnt (0,"No Files Open\n");
     return (1);
@@ -725,13 +725,13 @@ gaint number;
 static gaint qens (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 struct gaens *ens;
-char time[20];
+char time[GA_TIME_LEN];
 gaint number,i;
   pfi = whichfile(q,a,pcm,&number);
   if (pfi==NULL) return (1);
   for (i=0; i<pfi->dnum[4]; i++) {
     ens = pfi->ens1+i;
-    gat2ch (&(ens->tinit),4,time,20);
+    gat2ch (&(ens->tinit),ens->tinit.ns ? 5 : 4,time,GA_TIME_LEN);
     gaprntf (2,"Ensemble %d named %s has %d timesteps and begins at %s (t=%d) ",i+1,ens->name,ens->length,time,ens->gt);
     if (ens->grbcode[0]>-900) gaprntf (2,"grbcode=%d",ens->grbcode[0]);
     if (ens->grbcode[0]>-900 && ens->grbcode[1]>-900) gaprntf (2,",%d",ens->grbcode[1]);
@@ -811,7 +811,8 @@ gaint i,j;
     units = pvar->ngiven ? pvar->given : pvar->units;
     for (j=0; j<5; j++) {
       if (units[j]==-999) continue;
-      if (units[j]<=-100 && units[j]>=-104 && units[j]==floor(units[j])) gaprntf (2,"%c",dims[(gaint)(-100-units[j])]);
+      if (pfi->ppflag==GA_CUBED_SPHERE && units[j]==GA_FACE_DIM) gaprnt(2,"f");
+      else if (units[j]<=-100 && units[j]>=-104 && units[j]==floor(units[j])) gaprntf (2,"%c",dims[(gaint)(-100-units[j])]);
       else gaprntf (2,"%g",units[j]);
       if (units[j+1]!=-999) gaprnt (2,",");
     }
@@ -849,12 +850,32 @@ gaint i,cnt;
 static void saytimes (struct gafile *pfi, const char *def, gadouble first) {
 gadouble *months=pfi->grvals[3]+5,*minutes=pfi->grvals[3]+6;
 struct dt dtim;
-char time[20];
+char time[GA_TIME_LEN];
   gr2t (pfi->grvals[3],first,&dtim);
   timetext (&dtim,time);
   gaprntf (2,"%s %i linear %s ",def,pfi->dnum[3],time);
   if (*months!=0) gaprntf (2,"%gmo\n",*months);
+  else if (*minutes!=floor(*minutes)) {
+    char sec[48];
+    int n=snprintf(sec,sizeof(sec),"%.9f",*minutes*60);
+    while (n>0 && sec[n-1]=='0') sec[--n]=0;
+    if (n>0 && sec[n-1]=='.') sec[--n]=0;
+    gaprntf(2,"%ssec\n",sec);
+  }
   else gaprntf (2,"%gmn\n",*minutes);
+}
+
+static gaint qcsview (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
+gaint number;
+struct gafile *pfi=whichfile(q,a,pcm,&number);
+  if (!pfi) return 1;
+  if (pfi->ppflag!=GA_CUBED_SPHERE) {
+    gaprntf(0,"QUERY CSVIEW error: file %d is not a cubed sphere.\n",number);
+    return 1;
+  }
+  gaprntf(2,"File %d C%d cubed sphere view: %s (%d x %d)\n",number,pfi->ppisiz,
+          pfi->ppvals[0] ? "map" : "faces",pfi->dnum[0],pfi->dnum[1]);
+  return 0;
 }
 
 /* A descriptor for the file */
@@ -862,7 +883,7 @@ char time[20];
 static gaint qctlinfo (const struct question *q, struct gaargs *a, struct gacmn *pcm) {
 struct gafile *pfi;
 struct gaens *ens;
-char time[20];
+char time[GA_TIME_LEN];
 gaint number,i;
   pfi = whichfile(q,a,pcm,&number);
   if (pfi==NULL) return (1);
@@ -871,6 +892,11 @@ gaint number,i;
   gaprntf (2,"undef %g\n",pfi->undef);
   if (pfi->ncflg==1) gaprnt (2,"dtype netcdf\n");
   if (pfi->ncflg==2) gaprnt (2,"dtype hdfsds\n");
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    gaprnt(2,"dtype hdf5_grid\n");
+    if (pfi->tmplat) gaprnt(2,"options template\n");
+    gaprntf(2,"pdef %d %d cubed_sphere %s\n",pfi->ppisiz,pfi->ppisiz,pfi->ppvals[0] ? "map" : "faces");
+  }
   if (pfi->adios2flg) gaprnt (2,"dtype bp5\n");
   if (pfi->type==2) {
     gaprnt (2,"dtype station\n");
@@ -885,7 +911,7 @@ gaint number,i;
     gaprntf (2,"edef %i \n",pfi->dnum[4]);
     for (i=0; i<pfi->dnum[4]; i++) {
       ens = pfi->ens1+i;
-      gat2ch (&(ens->tinit),4,time,20);
+      gat2ch (&(ens->tinit),ens->tinit.ns ? 5 : 4,time,GA_TIME_LEN);
       gaprntf (2,"%s %d %s\n",ens->name,ens->length,time);
     }
     gaprnt (2,"endedef\n");
@@ -1112,6 +1138,7 @@ static const struct question questions[] = {
   {"cachesf",    qcachesf,    "Returns global cache scale factor"},
   {"commands",   qcommands,   "Returns the fewest commands that draw the picture on the screen"},
   {"config",     qconfig,     "Returns GrADS configuration information"},
+  {"csview",     qcsview,     "Shows the active cubed-sphere view and grid size"},
   {"ctlinfo",    qctlinfo,    "Returns contents of data descriptor file"},
   {"contours",   qcontours,   "Returns colors and levels of line contours"},
   {"dbf",        qdbf,        "Lists contents of a shapefile attribute database"},

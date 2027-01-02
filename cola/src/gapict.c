@@ -592,7 +592,7 @@ gaint i,n;
   for (i=0; i<5; i++) if (i!=3) picsay(t,",%.17g,%.17g",pst->dmin[i],pst->dmax[i]);
   for (i=0; i<2; i++) {
     when = i ? &(pst->tmax) : &(pst->tmin);
-    picsay(t,",%d-%d-%d-%d-%d",(int)when->yr,(int)when->mo,(int)when->dy,(int)when->hr,(int)when->mn);
+    picsay(t,",%d-%d-%d-%d-%d-%lld",(int)when->yr,(int)when->mo,(int)when->dy,(int)when->hr,(int)when->mn,when->ns);
   }
   if (range) for (i=0; i<6; i++) picsay(t,",%d",(int)range[i]);
   picsay(t," %d %.17g",(int)mfcmn.cal365,undef);
@@ -1432,7 +1432,7 @@ gadouble words;
     opens.n = defs.n = colls.n = 0;
     stale = 2;
   }
-  else if (picisin(w1,"open sdfopen xdfopen bpopen")) {
+  else if (picisin(w1,"open sdfopen xdfopen bpopen csopen")) {
     gapicflag(PIC_SHOWS);
     if (rc==0) {
       e = picnew(PIC_OPEN);
@@ -1715,7 +1715,7 @@ gaint k,d,dims[2];
     if (!picamong(d,dims)) return (1);
     if (d==3) {
       a = rec->tmin; b = rec->tmax;
-      if (timdif(&(pst->tmin),&a,0)!=0 || timdif(&(pst->tmax),&b,0)!=0) return (1);
+      if (ga_minutes(&(pst->tmin),&a)!=0 || ga_minutes(&(pst->tmax),&b)!=0) return (1);
     }
     else if (fabs(rec->dmin[d]-pst->dmin[d])+fabs(rec->dmax[d]-pst->dmax[d])>
              0.02*fabs(rec->dmax[d]-rec->dmin[d])) return (1);
@@ -1982,7 +1982,7 @@ char w[2][24];
 gaint i;
   for (i=0; i<2; i++) picword(cmd,i,w[i],sizeof(w[i]));
   if (!strcmp(w[0],"set") ? !picisin(w[1],"rgb lwid tile font hershey background display") :
-      picisin(w[0],"d display draw define q query open sdfopen xdfopen bpopen close undefine modify coll collect "
+      picisin(w[0],"d display draw define q query open sdfopen xdfopen bpopen csopen close undefine modify coll collect "
                    "c clear cc x swap reset")) return;
   if (!aheadblind && !gxhdouble() && gxhwalk(piccompare,&c)==2) aheadblind = 1;
 }
@@ -2239,7 +2239,7 @@ gaint i,j,n,m;
 
   for (i=m=0; i<t->n; i++) {                       /* the files first, then the set dfile */
     picword(t->line[i].cmd,0,w[0],sizeof(w[0]));
-    if (t->line[i].keep && picisin(w[0],"open sdfopen xdfopen bpopen")) group[m++] = i;
+    if (t->line[i].keep && picisin(w[0],"open sdfopen xdfopen bpopen csopen")) group[m++] = i;
   }
   for (i=0, n=m; i<t->n; i++) {
     for (j=0; j<2; j++) picword(t->line[i].cmd,j,w[j],sizeof(w[j]));

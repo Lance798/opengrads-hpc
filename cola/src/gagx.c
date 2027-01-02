@@ -652,7 +652,7 @@ gadouble cint,cmin,cmax,rmin,rmax;
 gadouble sum,sumsqr,dum,gcntm1;        
 gaint i,ucnt,gcnt,gcnto,siz;
 char *grumask;
-char lab[20];
+char lab[GA_TIME_LEN];
 
   /* Grid Data */
   if (pcm->type[0] == 1) {          
@@ -666,10 +666,10 @@ char lab[20];
         gaprnt(2," Linear");
         if (pgr->idim==3) {
           gr2t (pgr->ivals,pgr->dimmin[3],&dtim);
-          if (dtim.mn==0) 
+          if (dtim.mn==0 && !dtim.ns)
 	    gat2ch (&dtim,4,lab,20);
           else 
-	    gat2ch (&dtim,5,lab,20);
+	    gat2ch (&dtim,5,lab,sizeof(lab));
           if (*(pgr->ivals+5)!=0) {
             snprintf(pout,1255," %s %gmo\n",lab,*(pgr->ivals+5));
           } else {
@@ -700,10 +700,10 @@ char lab[20];
         gaprnt(2," Linear");
         if (pgr->jdim==3) {
           gr2t (pgr->jvals,pgr->dimmin[3],&dtim);
-          if (dtim.mn==0) 
+          if (dtim.mn==0 && !dtim.ns)
 	    gat2ch (&dtim,4,lab,20);
           else 
-	    gat2ch (&dtim,5,lab,20);
+	    gat2ch (&dtim,5,lab,sizeof(lab));
           if (*(pgr->jvals+5)!=0) {
             snprintf(pout,1255," %s %gmo\n",lab,*(pgr->jvals+5));
           } else {
@@ -5826,7 +5826,7 @@ gadouble m,b,cs,xx,cwid,pos;
 gaint ii,len,tinc=0,colr,thck,flg,i,cnt,prec=6,sexp=0,shown=0;
 gaint logs=0,tens=0,degrees=0;
 gadouble big,scale=1.0;
-char lab[30],olab[30],*chlb=NULL;
+char lab[GA_TIME_LEN],olab[GA_TIME_LEN]={0},*chlb=NULL;
  
   if (axis && pcm->xlab==0) return;
   if (!axis && pcm->ylab==0) return;
@@ -5835,6 +5835,7 @@ char lab[30],olab[30],*chlb=NULL;
   addmo.dy = 0L;
   addmo.hr = 0L;
   addmo.mn = 0L;
+  addmo.ns = 0;
   if (axis==1) {
     cs   = pcm->xlsiz; 
     colr = pcm->xlcol;
@@ -6151,8 +6152,8 @@ char lab[30],olab[30],*chlb=NULL;
     /*  Do Date/Time labeling  */
 
     strcpy (olab,"mmmmmmmmmmmmmmmm");
-    while (timdif(&tstrt,&(pcm->tmax),0)>-1L) {
-      len = gat2ch(&tstrt,tinc,lab,30);
+    while (ga_minutes(&tstrt,&pcm->tmax)>=0.0) {
+      len = gat2ch(&tstrt,tinc,lab,sizeof(lab));
       v = t2gr(tvals,&tstrt);
       if (axis) {
         x = (v*m)+b;
@@ -6175,9 +6176,15 @@ char lab[30],olab[30],*chlb=NULL;
         else y = pos - (cs*1.7);
         ii = 0;
         if (tinc>3) {
+          if (tinc==6) {
+            len = strcspn(lab,"Z")+1;
+            /* Compare the date suffix even when the fraction changes width. */
+            char *z = strchr(olab,'Z');
+            if (z) memmove(olab+len,z+1,strlen(z+1)+1);
+          }
           if (tinc==5) len = 6;
           if (tinc==4) len = 3;
-          if (cmpch(&(lab[ii]),&(olab[ii]),len)) {
+          if (tinc==6 || cmpch(&(lab[ii]),&(olab[ii]),len)) {
             cwid = len*cs;
             gxchln(&lab[ii],len,cs,&cwid);
             xx = x - cwid*0.4;
@@ -6752,6 +6759,7 @@ struct dt twrk,temp;
   tincr->dy = 0L;
   tincr->hr = 0L;
   tincr->mn = 0L;
+  tincr->ns = twrk.ns = 0;
   twrk.yr = 0L;
   twrk.mo = 0L;
   twrk.dy = 0L;
@@ -6773,6 +6781,20 @@ struct dt twrk,temp;
   /* Get time difference in minutes */
 
   tdif = timdif (&(pcm->tmin),&(pcm->tmax),0);
+  if (tdif<5 && (pcm->tmin.ns || pcm->tmax.ns ||
+      (pcm->pfid && pcm->pfid->grvals[3] && fmod(pcm->pfid->grvals[3][6],1.0)))) {
+    /* Choose a 1, 2 or 5 multiple of a decimal second for short time axes. */
+    gadouble span = ga_minutes(&pcm->tmin,&pcm->tmax)*GA_MIN_NS;
+    if (span>0) {
+      gadouble base = pow(10.0,floor(log10(span/5)));
+      gadouble unit = span/(5*base);
+      long long step = llround(fmax(1.0,base*(unit<=1 ? 1 : unit<=2 ? 2 : unit<=5 ? 5 : 10)));
+      tincr->ns = step%GA_MIN_NS;
+      tincr->mn = step/GA_MIN_NS;
+      *tstrt = pcm->tmin;
+      return 6;
+    }
+  }
 
   /* Set time increment based on different time differences.
      The test is entirely arbitrary. */
@@ -6801,6 +6823,14 @@ struct dt twrk,temp;
 
 cont:
   *tstrt = pcm->tmin;
+  if (tstrt->ns) {
+    /* Round up before aligning longer axes to whole minutes. */
+    tstrt->ns = 0;
+    temp = twrk;
+    temp.mn = 1;
+    timadd(tstrt,&temp);
+    *tstrt = temp;
+  }
 
   if (tincr->mn>0L) {
     tdif =  tincr->mn*(tstrt->mn/tincr->mn);
@@ -7496,7 +7526,7 @@ void gaaxpl (struct gacmn *pcm, gaint idim, gaint jdim) {
 
 void gaselc (struct gacmn *pcm, gadouble rmin, gadouble rmax) {
   gadouble rdif,w1,norml,cint,cmin,cmax,ndif,absmax;
-  gadouble t1,t2,fact,rr,rrb,smin,ci,ccnt;
+  gadouble t1,t2,fact,rr,rrb,smin,ci,ccnt,first,last;
   gaint i,ii,irb,lcnt;
 
   /* determine if field is a constant */
@@ -7546,8 +7576,10 @@ void gaselc (struct gacmn *pcm, gadouble rmin, gadouble rmax) {
     } 
     else cint = pcm->cint;
 
-    cmin = cint * ceil(rmin/cint);
-    cmax = cint * floor(rmax/cint);
+    first = ceil(rmin/cint);
+    last = floor(rmax/cint);
+    cmin = cint * first;
+    cmax = cint * last;
 
     /* Check for interval being below machine epsilon for these values,
        relative to their size, as gacsel does */
@@ -7568,10 +7600,11 @@ void gaselc (struct gacmn *pcm, gadouble rmin, gadouble rmax) {
     }
     lcnt=0;
     smin = pcm->rainmn - cint;
-    for (rr=cmin-cint;rr<=cmax+(cint/2.0);rr+=cint) {
-      if (rr<0.0) i = (gaint)((rr/cint)-0.1);
-      else i = (gaint)((rr/cint)+0.1);
-      rr = (gadouble)i * cint;
+    /* A nearly uniform field can have only ten shades but a level
+       number of 3e13 (300 K at 1e-11 K intervals). Count from the
+       first level so an integer conversion cannot stall the loop. */
+    for (i=-1; i<=last-first && lcnt<256 && !gaqsig(); i++) {
+      rr = (first+i)*cint;
       pcm->shdlvs[lcnt] = rr;
       pcm->shdcls[lcnt] = 1;
       if (rr<pcm->cmin) pcm->shdcls[lcnt] = -1;
@@ -7698,17 +7731,28 @@ void sys_time() {
 
 void gatmlb (struct gacmn *pcm) {
   gaint i,vcnt;
-  char dtgstr[32] ;
+  char dtgstr[2*GA_TIME_LEN+4];
+  gadouble width=1.7;
 
   vcnt = 0;
   for (i=0; i<5; i++) if (pcm->vdim[i]) vcnt++;
   /* -- only plot if 2-D or less, i.e., turn off on looping */
   if (vcnt<=2) {
-    sys_time();
-    snprintf(dtgstr,31,"%04ld-%02ld-%02ld-%02ld:%02ld",
-	  timeobj.year, timeobj.month, timeobj.date, timeobj.hour, timeobj.minute) ;
+    if (pcm->pfid && pcm->pfid->ppflag==GA_CUBED_SPHERE) {
+      /* Keep the selected model timestamp on both views of a snapshot. */
+      gaint len=gat2ch(&pcm->tmin,5,dtgstr,GA_TIME_LEN);
+      if (pcm->vdim[3]) {
+        strcpy(dtgstr+len," - ");
+        gat2ch(&pcm->tmax,5,dtgstr+len+3,GA_TIME_LEN);
+      }
+      width=0.1*strlen(dtgstr);
+    } else {
+      sys_time();
+      snprintf(dtgstr,sizeof(dtgstr),"%04ld-%02ld-%02ld-%02ld:%02ld",
+               timeobj.year, timeobj.month, timeobj.date, timeobj.hour, timeobj.minute);
+    }
     gxsignal(GX_LABEL_BEGIN);
-    gxchpl(dtgstr,strlen(dtgstr),pcm->pxsize-1.7,0.05,0.1,0.09,0.0);
+    gxchpl(dtgstr,strlen(dtgstr),pcm->pxsize-width,0.05,0.1,0.09,0.0);
     gxsignal(GX_LABEL_END);
   }
 }

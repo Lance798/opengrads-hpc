@@ -1292,7 +1292,7 @@ gadouble tval;
     if (pst->idim==3) {
       /* the i dimension is T-varying */
       /* determine scaling factor */
-      if (pgr1->ivals[6]>0.8)
+      if (pgr1->ivals[6]>0)
 	tscl = pgr2->ivals[6] / pgr1->ivals[6] ;
       else
 	tscl = pgr2->ivals[5] / pgr1->ivals[5] ;
@@ -1302,7 +1302,7 @@ gadouble tval;
     else {
       /* the j dimension is T-varying */
       /* determine scaling factor */
-      if (pgr1->jvals[6]>0.8)
+      if (pgr1->jvals[6]>0)
 	tscl = pgr2->jvals[6] / pgr1->jvals[6] ;
       else
 	tscl = pgr2->jvals[5] / pgr1->jvals[5] ;
@@ -3720,7 +3720,8 @@ gaint lv, rc;
 static gaint ave_args (struct gafunc *pfc, struct gastat *pst, const char *fnam, struct range *r) {
 struct dt tinc;
 gadouble *val;
-gaint i,mos,mns;
+gaint i,mos;
+gadouble mns;
 char *ch,*arg;
 
   if (station_default(pst,fnam)) return (1);
@@ -3756,15 +3757,16 @@ char *ch,*arg;
     if (*ch!='\0') {
       if (rdtprs(arg,&tinc)==NULL) goto err;
       mos = tinc.yr*12 + tinc.mo;
-      mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
+      mns = tinc.dy*1440.0 + tinc.hr*60.0 + tinc.mn + tinc.ns/(gadouble)GA_MIN_NS;
       val = r->pfi->grvals[3];
       if (mos>0 && *(val+5)>0) {
         r->incr = mos / (*(val+5));
         if (mos!=r->incr*(*(val+5))) goto err;
       }
       else if (mns>0 && *(val+6)>0) {
-        r->incr = mns / (*(val+6));
-        if (mns!=r->incr*(*(val+6))) goto err;
+        gadouble stride = mns / val[6];
+        if (stride>INT_MAX || fabs(stride-round(stride))>1.e-7) goto err;
+        r->incr = (gaint)round(stride);
       }
       else goto err;
     }
@@ -6469,7 +6471,7 @@ size_t sz;
     *(stn->tvals+1) = pst->tmin.mo;
     *(stn->tvals+2) = pst->tmin.dy;
     *(stn->tvals+3) = pst->tmin.hr;
-    *(stn->tvals+4) = pst->tmin.mn;
+    *(stn->tvals+4) = pst->tmin.mn + pst->tmin.ns/(gadouble)GA_MIN_NS;
     *(stn->tvals+5) = 0.0;
     *(stn->tvals+6) = 1.0;
     *(stn->tvals+7) = -999.9;
@@ -6482,7 +6484,7 @@ size_t sz;
     *(stn->tvals+1) = pst->tmin.mo;
     *(stn->tvals+2) = pst->tmin.dy;
     *(stn->tvals+3) = pst->tmin.hr;
-    *(stn->tvals+4) = pst->tmin.mn;
+    *(stn->tvals+4) = pst->tmin.mn + pst->tmin.ns/(gadouble)GA_MIN_NS;
     *(stn->tvals+5) = 0.0;
     *(stn->tvals+6) = 1.0;
     *(stn->tvals+7) = -999.9;
@@ -7478,8 +7480,9 @@ struct garpt *rpt,*rpt2;
 struct dt tinc,tloc,twrk,tstrt,tend;
 gadouble gr1,gr2,*val,sum,cnt,ttt;
 gaint dim,dim2,rc,d1,d2,d,fflg,i,mcnt,wflag=0;
-gaint mos=0,mns=0,incr;
-char *ch,chs[20],che[20];
+gaint mos=0,incr;
+gadouble mns=0;
+char *ch,chs[GA_TIME_LEN],che[GA_TIME_LEN];
 size_t sz;
 
   /* Check for X, Y varying environment */
@@ -7542,7 +7545,7 @@ size_t sz;
         ch = rdtprs(pfc->argpnt[3],&tinc);
         if (ch==NULL) goto err3;
         mos = tinc.yr*12 + tinc.mo;
-        mns = tinc.dy*1440 + tinc.hr*60 + tinc.mn;
+        mns = tinc.dy*1440.0 + tinc.hr*60.0 + tinc.mn + tinc.ns/(gadouble)GA_MIN_NS;
         if (mos>0 && *(val+5)>0) {
           incr = mos / (*(val+5));
           if (mos!=incr*(*(val+5))) goto err3;
@@ -7551,8 +7554,9 @@ size_t sz;
           incr = mos;  /* not really used */
         }
         else if (mns>0 && *(val+6)>0) {
-          incr = mns / (*(val+6));
-          if (mns!=incr*(*(val+6))) goto err3;
+          gadouble stride = mns / val[6];
+          if (stride>INT_MAX || round(stride)<1 || fabs(stride-round(stride))>1.e-7) goto err3;
+          incr = (gaint)round(stride);
         }
         else goto err3;
       }
@@ -7563,7 +7567,8 @@ size_t sz;
     if (i) return (1);
   }
 
-  tinc.yr = 0; tinc.mo = mos; tinc.dy = 0; tinc.hr = 0; tinc.mn = mns;
+  tinc.yr = 0; tinc.mo = mos; tinc.dy = 0; tinc.hr = 0; tinc.mn = (gaint)mns;
+  tinc.ns = llround((mns-tinc.mn)*GA_MIN_NS);
 
   d1 = ceil(gr1-0.001);          /* Ave limits are integers    */
   d2 = floor(gr2+0.001);
@@ -7581,9 +7586,9 @@ size_t sz;
   /* Loop over time */
   gr2t (pfi->grvals[3],d1,&tstrt);
   gr2t (pfi->grvals[3],d2,&tend);
-  gat2ch (&tstrt,5,chs,20);
-  gat2ch (&tend,5,che,20);
-  gaprntf (2,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %i\n",
+  gat2ch (&tstrt,5,chs,sizeof(chs));
+  gat2ch (&tend,5,che,sizeof(che));
+  gaprntf (2,"Stn Averaging.  Dim = %i, Start = %s, End = %s Incr(mos,mns) = %i %g\n",
 	   dim, chs, che, mos, mns);
 
   rc = 0;

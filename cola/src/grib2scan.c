@@ -30,6 +30,7 @@ struct dt {                          /* Date/time structure */
   gaint dy;
   gaint hr;
   gaint mn;
+  long long ns;
 };
 
 struct gag2 {
@@ -391,7 +392,7 @@ gaint sect3 (unsigned char *s3, struct gag2 *pg2) {
 
 /* Look at contents of Section 4 */
 gaint sect4 (unsigned char *s4, struct gag2 *pg2) {
-  struct dt reft,fcst,endt,versiont;
+  struct dt reft={0},fcst={0},endt={0},versiont={0};
   gaint enstotal,sp,sp2,gotfcst;
   gaint ptyp,llsf,llval,ulsf,ulval,i,pctle;
   gadouble ll=0,ul=0;

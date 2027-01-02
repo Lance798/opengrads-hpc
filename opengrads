@@ -186,8 +186,9 @@ else
   if [[ -n "${OPENGRADS_EXTRA_LIBRARY_PATH:-}" ]]; then
     library_path="$library_path:$OPENGRADS_EXTRA_LIBRARY_PATH"
   fi
-  if [[ -n "${LD_LIBRARY_PATH:-}" ]]; then
-    library_path="$library_path:$LD_LIBRARY_PATH"
+  inherited_library_path="${LD_LIBRARY_PATH:-}"
+  if [[ -n "$inherited_library_path" ]]; then
+    library_path="$library_path:$inherited_library_path"
   fi
   # Probe the host glibc now, while the environment is still clean. Once
   # LD_LIBRARY_PATH points at the bundled glibc, every helper command run
@@ -234,6 +235,7 @@ else
     export LD_LIBRARY_PATH="$library_path"
   fi
 
+  cxx_runtime=""
   if [[ "$runtime_kind" == bundle ]]; then
     # The legacy bundle carries an old libstdc++. Preload ADIOS2's runtime so
     # the graphics directory cannot override the C++ ABI required by ADIOS2.
@@ -266,26 +268,38 @@ else
     if [[ -z "$cxx_runtime" ]] && command -v c++ >/dev/null 2>&1; then
       cxx_runtime="$(c++ -print-file-name=libstdc++.so.6 2>/dev/null || true)"
     fi
-    if [[ -n "$cxx_runtime" && -f "$cxx_runtime" ]]; then
-      export LD_PRELOAD="$cxx_runtime${LD_PRELOAD:+:$LD_PRELOAD}"
+  elif [[ ! -r "$repo_root/glibc-required.txt" ]]; then
+    # A compiler module can put an older libstdc++ ahead of the one used
+    # by system libraries such as ICU. Only override it on an ABI error.
+    cxx_runtime="${OPENGRADS_CXX_RUNTIME:-}"
+    if [[ -z "$cxx_runtime" && -n "$inherited_library_path" ]] &&
+       command -v ldd >/dev/null 2>&1; then
+      abi_error='libstdc[+][+][.]so[.]6: version .(GLIBCXX|CXXABI)_[0-9.]+. not found'
+      if [[ "$(LC_ALL=C ldd "$grads_binary" 2>&1 || true)" =~ $abi_error ]]; then
+        cxx_runtime="$(env -u LD_LIBRARY_PATH LC_ALL=C ldd "$grads_binary" 2>/dev/null |
+          awk '$1=="libstdc++.so.6" && substr($3,1,1)=="/" {print $3}' || true)"
+      fi
     fi
+  fi
+  if [[ -n "$cxx_runtime" && -f "$cxx_runtime" ]]; then
+    export LD_PRELOAD="$cxx_runtime${LD_PRELOAD:+:$LD_PRELOAD}"
   fi
 fi
 
-# Does the terminal show pictures? By what it says of itself: iTerm2 sets
-# LC_TERMINAL, which ssh forwards with the other LC_* variables, so this also
-# holds on a remote host and inside tmux there; WezTerm, kitty, Ghostty,
-# mintty, foot and mlterm set TERM_PROGRAM, TERM or KITTY_WINDOW_ID. The
-# terminal display then asks the terminal which pictures it shows, and when
-# it shows none (GA_TERM_AUTO), writes them to files. It draws in a tmux pane
-# beside the prompt, so only inside tmux. OPENGRADS_TERM=1 or 0 overrides the
-# guess.
-terminal_shows_images()
+# Prefer an X display when available. With no arguments, automatically
+# open a tmux pane only for terminals known to support images.
+use_terminal_display()
 {
   case "${OPENGRADS_TERM:-}" in
     1) return 0 ;;
     0) return 1 ;;
   esac
+  [[ -z "${DISPLAY:-}" ]] || return 1
+  # With -l and no X server, let Term probe the actual terminal. It can
+  # also write pictures to files when no image protocol is available.
+  if [[ "$#" -eq 1 && "$1" == -l && ( -t 1 || -n "${GA_TERM_MODE:-}" ) ]]; then
+    return 0
+  fi
   [[ -t 1 && -n "${TMUX:-}" ]] || return 1
   [[ -n "${KITTY_WINDOW_ID:-}" ]] && return 0
   case "${LC_TERMINAL:-}:${TERM_PROGRAM:-}" in
@@ -297,18 +311,10 @@ terminal_shows_images()
   return 1
 }
 
-use_terminal_display=0
-if [[ -r "$plugin_dir/libgxdTerm.so" ]]; then
-  # An X server wins unless the terminal display was asked for by name.
-  if [[ "${OPENGRADS_TERM:-}" == 1 ]] ||
-     { [[ -z "${DISPLAY:-}" ]] && terminal_shows_images; }; then
-    use_terminal_display=1
-  fi
-fi
-
-if [[ "$#" -eq 0 ]]; then
+# A lone -l selects landscape orientation and leaves the device unspecified.
+if [[ "$#" -eq 0 || ( "$#" -eq 1 && "$1" == -l ) ]]; then
   if [[ "$runtime_kind" == local ]]; then
-    if (( use_terminal_display )); then
+    if [[ -r "$plugin_dir/libgxdTerm.so" ]] && use_terminal_display "$@"; then
       # The terminal shows the picture itself; no X server is needed.
       [[ "${OPENGRADS_TERM:-}" == 1 ]] || export GA_TERM_AUTO=1
       set -- -l -d Term
