@@ -378,6 +378,9 @@ printf 'The Term display drew from the macOS bundle.\n'
 checked bp5-compression 300 -- env OPENGRADS_ADIOS2_ROOT="$adios2_root" \
   OPENGRADS_DEPS_ROOT="$deps_root" OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
   "$repo_root/pytests/TestBP5Compression.sh"
+checked cubed-sphere 300 -- env OPENGRADS_BUILD_ROOT="$build_root" \
+  OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestCubedSphere.sh" --package "$bundle_root"
 
 # Where XQuartz is installed, draw in a window on its virtual X server and
 # print from that session.

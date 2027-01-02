@@ -445,6 +445,9 @@ env -i HOME="${HOME:-/tmp}" PATH=/usr/bin:/bin \
   OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
   "$repo_root/pytests/TestBP5Compression.sh" --read-fixtures "$compression_root"
 
+OPENGRADS_BUILD_ROOT="$build_root" OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestCubedSphere.sh" --package "$bundle_root"
+
 # Exercise actual packaged time workers through the bundled loader, including
 # the old-host startup branch that development binaries do not normally use.
 GA_TEST_HDF5_CFLAGS="$(sed -n 's/^HDF5_CFLAGS *= *//p' "$build_root/src/Makefile")" \

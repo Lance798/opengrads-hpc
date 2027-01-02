@@ -1,32 +1,69 @@
 #!/usr/bin/env bash
 # Native panels, spherical projection, vertical axes and lifecycle. GPL-2.0-only.
 set -euo pipefail
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-if ! pkg-config --exists hdf5; then echo 'SKIP: no HDF5 development files'; exit 0; fi
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+launcher="${OPENGRADS_LAUNCHER:-$repo_root/opengrads}"
+docs="$repo_root/docs"
+runner=(env)
+if [[ "${1:-}" == --package ]]; then
+    launcher="$2/opengrads"
+    docs="$2/docs"
+    # Only the fixture writers may use the build tree's library paths.
+    runner+=(-i PATH=/usr/bin:/bin)
+elif [[ -z "${GA_TEST_HDF5_LIBS:-}" ]] && ! pkg-config --exists hdf5 &&
+     ! grep -q '^#define USEHDF5 1$' "${OPENGRADS_BUILD_ROOT:-$repo_root/build}/src/config.h" 2>/dev/null; then
+    echo 'SKIP: no HDF5 development files'
+    exit 0
+fi
+# EL8 has no hdf5.pc. Reuse the flags from configure in that case.
+GA_TEST_TIME_FORMAT=h5 source "$repo_root/pytests/time_worker_format.sh"
 work="$(mktemp -d /tmp/opengrads-cube.XXXXXX)"
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
-read -r -a cflags <<<"$(pkg-config --cflags hdf5)"
-read -r -a libs <<<"$(pkg-config --libs hdf5)"
+cflags=(-std=gnu99 -Wall -Wextra -Werror ${hflags[@]+"${hflags[@]}"})
+libs=("${hlibs[@]}")
 adios_config="$(command -v adios2-config || true)"
 if [[ -n "${OPENGRADS_ADIOS2_ROOT:-}" ]]; then
     adios_config="$OPENGRADS_ADIOS2_ROOT/bin/adios2-config"
 fi
-if [[ -x "$adios_config" ]] && "${OPENGRADS_LAUNCHER:-$repo/opengrads}" -bl </dev/null 2>&1 | grep 'adios2-bp5' >/dev/null; then
+if [[ -x "$adios_config" ]] && "${runner[@]}" "$launcher" -bl </dev/null 2>&1 | grep 'adios2-bp5' >/dev/null; then
     read -r -a flags <<<"$("$adios_config" --serial --c-flags)"
     cflags+=(-DCUBE_BP5 "${flags[@]}")
     read -r -a flags <<<"$("$adios_config" --serial --c-libs)"
     libs+=("${flags[@]}")
+elif [[ "${1:-}" == --package ]]; then
+    echo 'Packaged cubed-sphere checks require ADIOS2 and a BP5-enabled GrADS' >&2
+    exit 1
 fi
-"${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror "${cflags[@]}" "$repo/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o writer
+"${CC:-cc}" "${cflags[@]}" "$repo_root/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o writer
 ./writer
 ./writer cube_000000.h5 0
 ./writer cube_000001.h5 200
 ./writer cube_000002.h5 400
 # C81 exceeds the OpenMP threshold for the source and both target grids.
-"${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -DN=81 "${cflags[@]}" "$repo/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o large
+"${CC:-cc}" -DN=81 "${cflags[@]}" "$repo_root/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o large
 ./large large.h5 0
-OPENGRADS_COLOR=0 python3 - "${OPENGRADS_LAUNCHER:-$repo/opengrads}" "$repo" <<'PY'
+if [[ "${1:-}" == --package ]]; then
+    mkdir term
+    "${runner[@]}" HOME="$work" GA_TERM_MODE=file GA_TERM_DIR="$work/term" GA_TERM_SYNC=1 \
+        "$launcher" -lu -d Term >term.log 2>&1 <<'GRADS'
+sdfopen Cube.h5 faces
+set gxout shaded
+d theta
+reinit
+bpopen cube.bp
+set mproj robinson
+set gxout shaded
+d theta
+quit
+GRADS
+    if [[ ! -s term/plot.png ]] || grep -Eq '<RC> [1-9]|GX Package Error' term.log; then
+        cat term.log >&2
+        exit 1
+    fi
+    echo 'Packaged Term display drew cubed-sphere data'
+fi
+"${runner[@]}" HOME="$work" OPENGRADS_COLOR=0 "$(command -v python3)" - "$launcher" "$repo_root" "$docs" <<'PY'
 import math
 from pathlib import Path
 import re
@@ -93,7 +130,7 @@ out,_ = run('csopen bad.h5 faces','csopen Cube.h5 map 20 1','csopen Cube.h5 face
             'd theta','printim world.png','close 1',errors=3)
 for name in ('net.png','world.png'):
     assert Path(name).read_bytes().startswith(b'\x89PNG'), out
-out,_ = run('run '+sys.argv[2]+'/docs/cubed_sphere.gs Cube.h5 theta 1 K')
+out,_ = run('run '+sys.argv[3]+'/cubed_sphere.gs Cube.h5 theta 1 K')
 for name in ('faces.png','map.png'):
     assert Path(name).read_bytes().startswith(b'\x89PNG'), out
 # Both CTL projections use the same snapshot data as csopen. A gap at
