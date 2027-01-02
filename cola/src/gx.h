@@ -431,6 +431,7 @@ void gxintr (void);
 void gxpartial (void);
 void gxfrmdrop (void);
 void gxfrmkeep (void);
+gaint gahurry (void);                /* read-only interrupt check for workers */
 gaint gaqsig (void);                 /* in grads.c: Ctrl-C was pressed, so stop */
 gaint gaprogbeg (const char *, gaint); /* in gautil.c: how far drawing is, for the progress line */
 void gaprogtotal (gaint);

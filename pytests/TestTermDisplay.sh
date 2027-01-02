@@ -659,8 +659,7 @@ env = dict(os.environ, TERM='xterm-256color', OPENGRADS_COLOR='0', LANG=utf8, GA
 for k in ('TMUX', 'TMUX_PANE', 'LC_TERMINAL', 'TERM_PROGRAM', 'KITTY_WINDOW_ID', 'GA_TERM_AUTO',
           'GA_TERM_PROTOCOL', 'GA_TERM_MODE', 'GA_TERM_TMUX_STEP', 'LC_ALL', 'LC_CTYPE'):
     env.pop(k, None)
-if where == 'direct':                       # outside tmux, pictures below the commands
-    env['GA_TERM_MODE'] = 'inline'
+# Exercise the default inline display on a tty outside tmux.
 env.update(settings)
 if os.sep in tmux:
     env['PATH'] = os.path.dirname(os.path.abspath(tmux)) + os.pathsep + env['PATH']

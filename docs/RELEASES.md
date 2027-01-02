@@ -10,11 +10,15 @@ zlib, and Zstd codecs, then build serial ADIOS2 with Blosc2 enabled. Each archiv
 includes `libblosc2` and the codec licenses. It does not require the VVMex
 writer's dependency directory. Packaging verifies actual compressed BP5 reads
 with all five codecs, both descriptors, and `bpopen` in a clean environment
-before creating the archive.
+before creating the archive. The Linux and macOS packagers also open
+cubed-sphere HDF5 and BP5 fixtures with the packaged launcher in a clean
+environment. They check model time, both views, the bundled example
+script and the Term display.
 
 When UDUNITS is supplied by a cluster module, set `UDUNITS2_XML_PATH` to
-that installation's `udunits2.xml` when packaging. The packager copies its
-database directory into the archive, and the launcher selects that copy.
+that installation's `udunits2.xml` when packaging. Linux and macOS packages require a copy
+of the UDUNITS XML database and select it by default. Linux packages also
+ship the ncurses terminfo database for the interactive prompt.
 Non-glibc library resolution is checked for every executable, graphics
 plug-in, and bundled shared library; a path outside the archive fails the
 package build.

@@ -495,7 +495,7 @@ gaint gaggrd (struct gagrid *pgrid) {
 #if GRIB2
   if (pfi->idxflg==2) g2indx = pfi->g2indx;
 #endif
-  if (pfi->ppflag && msgflg) {
+  if (pfi->ppflag && pfi->ppflag!=GA_CUBED_SPHERE && msgflg) {
     gaprnt (2,"Notice:  Automatic Grid Interpolation Taking Place\n");
     msgflg = 0;
   }
@@ -572,6 +572,12 @@ gaint gaggrd (struct gagrid *pgrid) {
     }
   }
 
+#if USEHDF5==1 || USEADIOS2==1
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    ga_perf_path(pfi->adios2flg ? "BP5 cubed sphere" : "HDF5 cubed sphere");
+    return gacube_read(pgr);
+  }
+#endif
   /* Break out point for reading 2D netcdf grids (for special cases) */
 #if USEADIOS2==1
   /* Read an in-bounds X/Y BP5 request with one ADIOS2 selection. */
@@ -852,7 +858,7 @@ gaint gagrdsteps(struct gagrid *grid, gaint t0, gaint n, gaint incr,
   gaint k,rc,tt,ee,oflg,row;
   size_t size=(size_t)grid->isiz*grid->jsiz,pos;
 #if USEADIOS2==1
-  if (file && var && file->adios2flg && var->levels>-900) {
+  if (file && var && file->adios2flg && !file->ppflag && var->levels>-900) {
     rc=gaadios_read_steps(file,var,grid,t0,n,incr,values,mask);
     if (!rc) { ga_perf_source(file);ga_perf_path("BP5 native time-step batching"); }
     return rc;

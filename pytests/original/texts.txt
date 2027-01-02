@@ -4622,6 +4622,7 @@
 +q cachesf Returns global cache scale factor
 +q commands Returns the fewest commands that draw the picture on the screen
 +q config Returns GrADS configuration information
++q csview Shows the active cubed-sphere view and grid size
 +q ctlinfo Returns contents of data descriptor file
 +q contours Returns colors and levels of line contours
 +q dbf Lists contents of a shapefile attribute database

@@ -81,7 +81,7 @@ struct dt epict2dt(gadouble);
 struct dt epict2dt(gadouble val) {
   gadouble tim;
   long ltim;
-  struct dt dtbase,dtval;
+  struct dt dtbase={0},dtval={0};
   
   dtbase.yr = 1970;
   dtbase.mo = 1;
@@ -112,7 +112,7 @@ struct dt epict2dt(gadouble val) {
 gadouble epict2gr(gadouble val, struct gafile *pfi) {
   gadouble tim;
   long ltim;
-  struct dt dtbase, dtval;
+  struct dt dtbase={0},dtval={0};
   
   dtbase.yr = 1970;
   dtbase.mo = 1;
@@ -347,7 +347,7 @@ gaint dappfi (char *url, struct gafile *pfi) {
     dt1.mo = 1;
     dt1.dy = 1;
     dt1.hr = 0;
-    dt1.mn = 0;
+    dt1.mn = 0; dt1.ns = 0;
     v1 = 0;
     v2 = 1440;
   }

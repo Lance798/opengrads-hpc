@@ -97,6 +97,18 @@ display temperature
 
 If `/path/to/run` contains exactly one BP5 child such as `output.bp`, `bpopen /path/to/run` resolves it. If it contains more than one BP5 child, specify the dataset explicitly.
 
+### Cubed-sphere datasets
+
+When `lon` and `lat` both have shape `[6,N,N]`, `bpopen cube.bp`
+opens a global map. Use `set csview faces` to see the native panels.
+The reader selects `[level,6,N,N]` and `[6,N,N]` fields. To select
+the interface heights instead, use `bpopen cube.bp interface`.
+The gVVMex coordinate `model_time_s` supplies elapsed seconds from
+`00Z01JAN2000`, including fractional seconds and restart offsets.
+See [cubed-sphere data](CUBED_SPHERE.md) for examples and limits.
+
+### Other grids
+
 Discovery selects the largest numeric rank-3 global array as the reference grid, or the largest rank-2 array when no rank-3 field exists. Matching fields are interpreted as `z,y,x` or `y,x`.
 
 1-D data is exposed too:
@@ -271,11 +283,11 @@ headlessly with `./opengrads -bl -d gxdummy -h gxdummy`.
 
 - Serial random access only; no MPI collective reader or streaming engine.
 - Global arrays, and global values read as time series; no ADIOS2 local arrays or complex values.
-- Descriptor-free inference covers matching rank-2/rank-3 fields, rank-1 profiles whose length fits one axis, and per-step global values. Other shapes, such as a 2-D x-z section, need a descriptor.
-- Descriptor-free time axes need a CF time coordinate with a standard calendar and whole-minute steps; anything else counts steps.
-- No templates or PDEF in the BP5 backend.
+- For ordinary grids, descriptor-free inference covers matching rank-2/rank-3 fields, rank-1 profiles whose length fits one axis, and per-step global values. Other shapes, such as a 2-D x-z section, need a descriptor.
+- Outside cubed-sphere model time, automatic time axes need a CF coordinate with a standard calendar and whole-minute steps. Other datasets count steps.
+- BP5 supports `PDEF cubed_sphere`. Templates and other PDEF projections are unsupported.
 - Bulk reads cover in-bounds requests varying in any two of X, Y, and Z; requests varying in T or E, crossing a wrapped longitude, or outside the grid fall back to row reads.
 - GrADS retains global request state and is not generally thread-safe.
-- Native cubed-sphere/curvilinear topology is not implemented.
+- Cubed-sphere maps sample the closest source cell. General curvilinear grids and cross-face derivatives are unsupported.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the architecture and remaining roadmap.

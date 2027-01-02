@@ -625,7 +625,7 @@ struct gaundostep *step=NULL;
    do, and in run only the script's own name, not its arguments. */
 
 static char *gacmdhome (char *com) {
-static const char *cmds[] = {"open","sdfopen","xdfopen","bpopen","exec","gxprint",
+static const char *cmds[] = {"open","sdfopen","xdfopen","bpopen","csopen","exec","gxprint",
                              "printim","print","enable","outxwd","wi",NULL};
 static const char *sets[] = {"sdfwrite","fwrite","geotiff","kml","shp","imprun",NULL};
 static const char *qrys[] = {"dbf","shp",NULL};
@@ -832,31 +832,109 @@ gaint rc;
   return (rc);
 }
 
+static gaint cmdcsopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
+#if USEHDF5==1
+  char *name,*end;
+  gaint map,nx=0,ny=0,interfaces=0,rc;
+  if (!argnext(a)) goto usage;
+  name=argword(a);
+  if (!name) return 1;
+  if (!argnext(a) || !argoneof(a,"faces map",&map)) goto invalid;
+  if (argnext(a)) {
+    if (map && !argis(a,"interface")) {
+      if (!(end=intprs(a->at,&nx)) || (*end && !strchr(ARGEND,*end)) || nx<4 ||
+          !argnext(a) || !(end=intprs(a->at,&ny)) || (*end && !strchr(ARGEND,*end)) || ny<3) goto invalid;
+      if (!argnext(a)) goto open;
+    }
+    if (!argis(a,"interface") || argnext(a)) goto invalid;
+    interfaces=1;
+  }
+open:
+  gacalfree(pcm);
+  rc=gacube_open(name,pcm,map,nx,ny,interfaces);
+  gree(name,"argtext");
+  return rc;
+invalid:
+  gree(name,"argtext");
+usage:
+  gaprnt(0,"Usage: csopen path.h5 faces|map [nx ny] [interface]\n");
+#else
+  gaprnt(0,"CSOPEN error: HDF5 support is required in this build.\n");
+#endif
+  return 1;
+}
+
 static gaint cmdopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
   return (opened(a,pcm,gaopen,"OPEN error:  missing data description file name\n"));
 }
 
+/* Only cubed-sphere files have a second vertical grid. Ordinary files
+   still go through their existing discovery and coordinate handling. */
+static gaint selfopen(struct gaargs *a, struct gacmn *pcm, gaint bp) {
+  char *name;
+  gaint map=1,interfaces=0,rc=1;
+  if (!argnext(a)) {
+    gaprnt(0,bp ? "BPOPEN error: missing BP5 dataset pathname\n" :
+                  "SDFOPEN error:  missing self-describing file pathname\n");
+    return 1;
+  }
+  name=argword(a);
+  if (!name) return 1;
+  if (argnext(a)) {
+    if (argoneof(a,"faces map",&map) && !argnext(a)) goto ready;
+    if (!argis(a,"interface") || argnext(a)) {
+      gaprntf(0,"Usage: %s path [faces|map] [interface]\n",bp ? "bpopen" : "sdfopen");
+      goto done;
+    }
+    interfaces=1;
+  }
+ready:
+  gacalfree(pcm);
+  if (bp) {
+#if USEADIOS2==1
+    rc=gaadios_bpopen_view(name,pcm,map,interfaces);
+#endif
+  } else {
+#if USEHDF5==1
+    if (gacube_probe(name)) {
+      rc=gacube_open(name,pcm,map,0,0,interfaces);
+      goto done;
+    }
+#endif
+    if (interfaces || !map) {
+      gaprnt(0,"SDFOPEN error: expected a cubed-sphere snapshot.\n");
+      goto done;
+    }
+#if USENETCDF==1 || USEHDF==1
+    rc=gasdfopen(name,pcm);
+#else
+    gaprnt(0,"SDFOPEN error: this build has no NetCDF or HDF4 support.\n");
+#endif
+  }
+done:
+  gree(name,"argtext");
+  return rc;
+}
+
 #if USEADIOS2 == 1
 static gaint cmdbpopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  return (opened(a,pcm,gaadios_bpopen,"BPOPEN error: missing BP5 dataset pathname\n"));
+  return selfopen(a,pcm,1);
 }
 #endif
 
-#if (USENETCDF==1 || USEHDF==1)
 static gaint cmdsdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  return (opened(a,pcm,gasdfopen,"SDFOPEN error:  missing self-describing file pathname\n"));
+  return selfopen(a,pcm,0);
 }
 
+#if USENETCDF==1 || USEHDF==1
 static gaint cmdxdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
   return (opened(a,pcm,gaxdfopen,"XDFOPEN error:  missing data descriptor file name\n"));
 }
 #else
-static gaint cmdsdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  gaprntf (0,"%s error: this GrADS build has no NetCDF or HDF4 support.\n",argis(a,"sdfopen") ? "SDFOPEN" : "XDFOPEN");
-  gaprnt (0,"Reconfigure with NetCDF and UDUNITS development libraries installed.\n");
-  return (1);
+static gaint cmdxdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
+  gaprnt(0,"XDFOPEN error: this build has no NetCDF or HDF4 support.\n");
+  return 1;
 }
-#define cmdxdfopen cmdsdfopen
 #endif
 
 /* Close all that is open of a file, and give its memory back */
@@ -954,6 +1032,10 @@ gaint i,n,rem,ok;
   if (pfi->ppflag==0) {
     gaprnt (0,"PDEFWRITE error: default file does not use PDEF\n");
     return (1);
+  }
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    gaprnt(0,"PDEFWRITE error: a cubed sphere cannot be written as PDEF BILIN\n");
+    return 1;
   }
   if (pfi->ppflag==7 || pfi->ppflag==8) {
     gaprnt (0,"PDEFWRITE error: default file already has an external PDEF file\n");
@@ -1540,6 +1622,7 @@ static const struct command commands[] = {
   {"close",     cmdclose,     0,                    NULL},
   {"coll",      cmdcollect,   NEEDSFILE|SLOW,       "collect"},
   {"collect",   cmdcollect,   NEEDSFILE|SLOW,       NULL},
+  {"csopen",    cmdcsopen,    0,                    NULL},
   {"d",         cmddisplay,   NEEDSFILE|TIMED|SLOW, "display"},
   {"define",    cmddefine,    NEEDSFILE|TIMED|SLOW, NULL},
   {"disable",   cmddisable,   0,                    NULL},
@@ -2343,7 +2426,7 @@ gaint i,flg;
        increment, and convert back to grid */
     t1 = (gadouble)(pfi->dimoff[3]+1);
     gr2t (pfi->grvals[3], t1, &dtim);
-    otim.yr=0; otim.mo=0; otim.dy=0; otim.hr=0; otim.mn=0;
+    otim.yr=0; otim.mo=0; otim.dy=0; otim.hr=0; otim.mn=0; otim.ns=0;
     if (cmpwrd("seasonal",cmd)) {
       otim.yr = 1;
       flg = 1;
@@ -3481,7 +3564,9 @@ gaint rc;
   /* If first file open, set up some default dimension ranges for the user */
   if (pcm->fnum==1) gafirstdims (pfi,pcm,1);
 
-  if (pfi->ppflag) {
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    gaprntf(2,"C%d cubed sphere (%s)\n",pfi->ppisiz,pfi->ppvals[0] ? "map" : "faces");
+  } else if (pfi->ppflag) {
     gaprntf (1,"Notice: Implied interpolation for file %s\n",name);
     gaprnt (1," Interpolation will be performed on any data ");
     gaprnt (1,"displayed from this file\n");
@@ -3964,7 +4049,7 @@ size_t start, count;
    gr2t (pfi->grvals[dim],1.0+pfi->dimoff[dim],&tinit);
    for (i=1; i<=pfi->dnum[dim]; i++) {
      gr2t (pfi->grvals[dim],(gadouble)(i+pfi->dimoff[dim]),&time);
-     *(axis+i-1) = timdif(&tinit,&time,flag);   
+     *(axis+i-1) = flag ? timdif(&tinit,&time,flag) : ga_minutes(&tinit,&time);
    }
  }
  else {
@@ -4187,7 +4272,10 @@ char *filename={"grads.sdfwrite.nc"};
     /* write out the time axis units and calendar attributes after the 
        user-defined attributes. This guarantees that they will be correct */
     gr2t (pfi->grvals[3],1.0+pfi->dimoff[3],&tinit);
-    if ((*(pfi->grvals[3]+6) != 0))
+    if (tinit.ns && pfi->grvals[3][6])
+      snprintf(tunit,255,"minutes since %04d-%02d-%02d %02d:%02d:%02lld.%09lld",
+               tinit.yr,tinit.mo,tinit.dy,tinit.hr,tinit.mn,tinit.ns/1000000000LL,tinit.ns%1000000000LL);
+    else if ((*(pfi->grvals[3]+6) != 0))
       snprintf(tunit,255,"minutes since %04d-%02d-%02d %02d:%02d",
 	    tinit.yr,tinit.mo,tinit.dy,tinit.hr,tinit.mn);
     else

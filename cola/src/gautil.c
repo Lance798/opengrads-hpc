@@ -166,7 +166,9 @@ gaint cont;
   /* Add minutes, hours, and days directly.  Then normalize
      to days, then normalize extra days to months/years.             */
 
+  dto->ns += dtim->ns;
   dto->mn += dtim->mn;
+  if (dto->ns>=GA_MIN_NS) { dto->ns-=GA_MIN_NS; dto->mn++; }
   dto->hr += dtim->hr;
   dto->dy += dtim->dy;
 
@@ -206,7 +208,9 @@ gaint s1,s2;
   /* Subtract minutes, hour, and days directly.  Then normalize
      to days, then normalize deficient days from months/years.       */
 
+  dto->ns = dtim->ns - dto->ns;
   dto->mn = dtim->mn - dto->mn;
+  if (dto->ns<0) { dto->ns+=GA_MIN_NS; dto->mn--; }
   dto->hr = dtim->hr - dto->hr;
   dto->dy = dtim->dy - dto->dy;
   s1 = dto->mo; s2 = dto->yr;
@@ -237,22 +241,33 @@ gaint s1,s2;
   }
 }
 
+/* Keep calendar arithmetic in whole minutes and the remainder in integer
+   nanoseconds. The eight-number axis descriptor still uses minutes. */
+gadouble ga_minutes (struct dt *a, struct dt *b) {
+  return timdif(a,b,0) + (b->ns-a->ns)/(gadouble)GA_MIN_NS;
+}
+
+static void time_origin (gadouble *vals, struct dt *start) {
+  start->yr = (gaint)(vals[0]+0.1);
+  start->mo = (gaint)(vals[1]+0.1);
+  start->dy = (gaint)(vals[2]+0.1);
+  start->hr = (gaint)(vals[3]+0.1);
+  start->mn = (gaint)vals[4];
+  start->ns = llround((vals[4]-start->mn)*GA_MIN_NS);
+}
+
 /* Convert from Absolute time (year/month/day/etc.) to grid
    coordinate.                                                       */
 
 gadouble t2gr (gadouble *vals, struct dt *dtim) {
 struct dt stim;
-gaint eyear,mins,mons;
+gaint eyear;
+gadouble mins;
 gadouble val,*moincr,*mnincr,rdiff;
 
   /* Get constants associated with this conversion                   */
 
-  stim.yr = (gaint)(*vals+0.1);
-  stim.mo = (gaint)(*(vals+1)+0.1);
-  stim.dy = (gaint)(*(vals+2)+0.1);
-  stim.hr = (gaint)(*(vals+3)+0.1);
-  stim.mn = (gaint)(*(vals+4)+0.1);
-
+  time_origin(vals,&stim);
   moincr = vals+5;
   mnincr = vals+6;
 
@@ -261,21 +276,17 @@ gadouble val,*moincr,*mnincr,rdiff;
      months or years, we do our calculations in months.              */
 
 
-  if (*mnincr>0.1) {
-    mins = timdif(&stim,dtim,0);
-    rdiff = (gadouble)mins;
-    val = rdiff/(*mnincr);
-    val += 1.0;
-    return (val);
+  if (*mnincr>0) {
+    long double ticks = (long double)timdif(&stim,dtim,0)*GA_MIN_NS + (dtim->ns-stim.ns);
+    return 1.0 + (gadouble)(ticks / roundl((long double)*mnincr*GA_MIN_NS));
   } else {
-    mons = timdif(&stim,dtim,1);
     eyear = stim.yr;
     if (stim.yr > dtim->yr) eyear = dtim->yr;
     rdiff = (((dtim->yr - eyear)*12) + dtim->mo) -
             (((stim.yr - eyear)*12) + stim.mo);
     stim.yr = dtim->yr;
     stim.mo = dtim->mo;
-    mins = timdif(&stim,dtim,0);
+    mins = ga_minutes(&stim,dtim);
     if (mins>0) {
       if (dtim->mo==2 && qleap(dtim->yr) ) {
         rdiff = rdiff + (((gadouble)mins)/41760.0);
@@ -300,11 +311,7 @@ gadouble *moincr,*mnincr;
 gadouble v;
 
   /* Get constants associated with this conversion                   */
-  stim.yr = (gaint)(*vals+0.1);
-  stim.mo = (gaint)(*(vals+1)+0.1);
-  stim.dy = (gaint)(*(vals+2)+0.1);
-  stim.hr = (gaint)(*(vals+3)+0.1);
-  stim.mn = (gaint)(*(vals+4)+0.1);
+  time_origin(vals,&stim);
   moincr = vals+5;
   mnincr = vals+6;
 
@@ -316,11 +323,20 @@ gadouble v;
   dtim->mn = 0;
 
   /* Do conversion if increment is in minutes.                       */
-  if (*mnincr>0.1) {
+  dtim->ns = 0;
+  if (*mnincr>0) {
     v = fmax(fmin(*mnincr * (gr-1.0),FARTHEST),-FARTHEST);
-    if (v>0.0) v = v + 0.5;   /* round */
-    else v = v - 0.5;
-    dtim->mn = (gaint)v;
+    if (*mnincr!=floor(*mnincr) || stim.ns) {
+      /* Multiply the rounded step, never the floating-point calendar date. */
+      long double ticks = roundl(fabsl((long double)gr-1)*roundl((long double)*mnincr*GA_MIN_NS));
+      ticks = fminl(ticks,(long double)FARTHEST*GA_MIN_NS);
+      dtim->mn = (gaint)(ticks/GA_MIN_NS);
+      dtim->ns = (long long)fmodl(ticks,GA_MIN_NS);
+      if (v<0) timsub(&stim,dtim);
+      else timadd(&stim,dtim);
+      return;
+    }
+    dtim->mn = (gaint)round(v);
     if (dtim->mn<0) {
       dtim->mn = -1 * dtim->mn;
       timsub (&stim,dtim);
@@ -354,6 +370,7 @@ gadouble v;
     dtim->mo = 0;
     dtim->dy = 0;
     dtim->hr = 0;
+    dtim->ns = 0;
     dtim->mn = (gaint)(v+0.5);
     timadd (&stim,dtim);
     return;
@@ -466,9 +483,23 @@ char *end=intprs(ch,val);
   return (end);
 }
 
+/* Optional decimal part of a seconds field. */
+static char *subsecond (char *p, long long *ns) {
+  long long place=100000000;
+  if (*p!='.') return p;
+  p++;
+  if (!isdigit((unsigned char)*p)) return NULL;
+  while (isdigit((unsigned char)*p)) {
+    if (!place) return NULL;
+    *ns += (*p++-'0')*place;
+    place/=10;
+  }
+  return p;
+}
+
 /* Parse an absolute date/time value.  Format is:
 
-   12:00z 1jan 1989 (jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec)
+   12:00:00.025z1jan1989 (jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec)
 
    Must have Z or Month abbrev, or value is invalid.  'def' contains
    higher order missing values (usually from tmin in pst).  Lower order
@@ -481,6 +512,7 @@ char monam[5];
 
   pos = ch;
 
+  dtim->ns = 0;
   dtim->mn = 0;
   dtim->hr = 0;
   dtim->dy = 1;
@@ -504,12 +536,19 @@ char monam[5];
             gaprntf (0,"  Minute = %i -- greater than 59\n",val);
             return (NULL);
           }
+          dtim->mn = val;
+          if (*ch==':') {
+            ch++;
+            if (!isdigit((unsigned char)*ch) || !(ch=dtnum(ch,&val,"seconds")) || val>=60)
+              return NULL;
+            dtim->ns = val*1000000000LL;
+            if (!(ch=subsecond(ch,&dtim->ns))) return NULL;
+          }
           if (tolower(*ch)!='z') {
             gaprnt (0,"Syntax Error:  Invalid Date/Time value.\n");
             gaprnt (0,"  'z' delimiter is missing \n");
             return (NULL);
           }
-          dtim->mn = val;
           ch++;
           if (*ch<'0' || *ch>'9') val = def->dy;
           else if ((ch=dtnum(ch,&val,"value"))==NULL) return (NULL);
@@ -580,11 +619,11 @@ char monam[5];
 
 /* Parse a relative date/time (offset).  Format is:
 
-   nn (yr/mo/dy/hr/mn)
+   nn (yr/mo/dy/hr/mn) with optional final seconds (sec or s)
 
    Examples:  5mo
               1dy12hr
-              etc.
+              0.025sec
 
    Missing values are filled in with 0s.                             */
 
@@ -601,11 +640,21 @@ char id[3];
   dtim->hr = 0;
   dtim->mn = 0;
 
+  dtim->ns = 0;
   flag = 1;
 
   while (*ch>='0' && *ch<='9') {
     flag = 0;
     if ((ch=dtnum(ch,&val,"offset"))==NULL) return (NULL);
+    if (*ch=='.' || (*ch=='s' && (!isalpha((unsigned char)ch[1]) || !strncmp(ch,"sec",3)))) {
+      long long ns=(val%60)*1000000000LL;
+      if (!(ch=subsecond(ch,&ns)) || *ch!='s') return NULL;
+      ch+=!strncmp(ch,"sec",3) ? 3 : 1;
+      if (isalnum((unsigned char)*ch) || *ch=='.') return NULL;
+      dtim->mn+=val/60;
+      dtim->ns=ns;
+      return ch;
+    }
     id[0] = *ch; id[1] = *(ch+1); id[2] = '\0';
     if (cmpwrd("yr",id)) dtim->yr = val;
     else if (cmpwrd("mo",id)) dtim->mo = val;
@@ -1809,7 +1858,7 @@ size_t sz;
 char *monc[12] = {"JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG",
                   "SEP","OCT","NOV","DEC"};
 
-gaint gat2ch (struct dt *dtim, gaint tinc, char *ch, gaint chlen) {
+gaint gat2ch (const struct dt *dtim, gaint tinc, char *ch, gaint chlen) {
 gaint mn1,mn2,hr1,hr2,dy1,dy2,len,mnth;
 
   mnth = dtim->mo - 1L;
@@ -1834,6 +1883,13 @@ gaint mn1,mn2,hr1,hr2,dy1,dy2,len,mnth;
   }
   else if (tinc==4) {
     snprintf(ch,chlen-1,"%i%iZ%i%i%s%04i",hr1,hr2,dy1,dy2,monc[mnth],dtim->yr);
+  }
+  else if (tinc==6 || (tinc==5 && dtim->ns)) {
+    char sec[32];
+    int n=snprintf(sec,sizeof(sec),"%02lld.%09lld",dtim->ns/1000000000LL,dtim->ns%1000000000LL);
+    while (n>0 && sec[n-1]=='0') sec[--n]=0;
+    if (n>0 && sec[n-1]=='.') sec[--n]=0;
+    snprintf(ch,chlen,"%02d:%02d:%sZ%02d%s%04d",dtim->hr,dtim->mn,sec,dtim->dy,monc[mnth],dtim->yr);
   }
   else if (tinc==5) {
     snprintf(ch,chlen-1,"%i%i:%i%iZ%i%i%s%04i",hr1,hr2,mn1,mn2,dy1,dy2,monc[mnth],dtim->yr);
@@ -2145,7 +2201,12 @@ size_t sz;
   /* Now begin again with new chsubbed dset entry and do all the time template substitutions */
   in = newfn;
   olen = 0;
-  while (*(newfn+olen)) olen++;
+  /* A six-digit template is a minimum width. Runs with small time steps
+     can exceed a million snapshots. Reserve space for a full index. */
+  for (in2=newfn; *in2; in2++) {
+    olen++;
+    if (in2[0]=='%' && in2[1]=='t') olen+=8;
+  }
   olen+=5;
   sz = olen;
   fnout = (char *)galloc(sz+1,"fnout");
@@ -2337,7 +2398,7 @@ size_t sz;
     } else if (*in=='%' && *(in+1)=='t' && *(in+2)=='6') {
       tused=1;
       snprintf(out,sz,"%06i",t);
-      out+=6;  in+=3;
+      out+=strlen(out);  in+=3;
     } 
     /* time index t, starting with 0 */
     else if (*in=='%' && *(in+1)=='t' && *(in+2)=='m' && *(in+3)=='1') {   
@@ -2364,7 +2425,7 @@ size_t sz;
     } else if (*in=='%' && *(in+1)=='t' && *(in+2)=='m' && *(in+3)=='6') {
       tused=1;
       snprintf(out,sz,"%06i",t-1);
-      out+=6;  in+=4;
+      out+=strlen(out);  in+=4;
     }
     /* forecast hour */
     else if (*in=='%' && *(in+1)=='f' && *(in+2)=='2') {

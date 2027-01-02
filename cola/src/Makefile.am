@@ -61,7 +61,7 @@ libgxdX11_la_SOURCES   = gxX11.c gxdxwd.c
 ## GrADS source files to be compiled
 grads_SOURCES =	grads.c  gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
-		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
+		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c gacube.c \
                 gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
@@ -159,7 +159,7 @@ libgxdummy_la_LDFLAGS = $(plugin_ldflags)
 
 libgradspy_la_SOURCES  = grads.c gxsubs.c gxmeta.c  gxchpl.c gxcntr.c gxstrm.c gxdb.c \
 		gxwmap.c gxshad.c gxshad2.c gaexpr.c gafunc.c gautil.c gagx.c \
-		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c \
+		gscrpt.c gamach.c gatxt.c   galloc.c gaomp.c gatime.c gaddes.c gacfg.c  gaio.c gacube.c \
                 gahelp.c gapict.c gauser.c gaset.c gaquery.c gadraw.c gasdf.c  bufrstn.c gabufr.c gabufrtbl.c \
                 $(src_gui) $(src_gadap) $(src_udx) $(src_adios2)
 
@@ -199,6 +199,10 @@ COMPILE_DAP = $(COMPILE)
 
 
 ## Object files that need to be recompiled for standalone utilities
+# Keep shared structure layouts in sync with --disable-dependency-tracking.
+$(grads_OBJECTS) $(libgradspy_la_OBJECTS) $(gribmap_OBJECTS) $(stnmap_OBJECTS) \
+$(gribscan_OBJECTS) $(grib2scan_OBJECTS) gaddes.sa.o gautil.sa.o: $(srcdir)/grads.h
+
 gaddes.sa.o: $(srcdir)/gaddes.c
 	$(COMPILE) -DSTNDALN -o gaddes.sa.o -c $(srcdir)/gaddes.c
 

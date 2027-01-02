@@ -1181,6 +1181,7 @@ static gaint noleapdate (gadouble value, utUnit *timeunit, const char *time_unit
 
 static gaint dateof (const struct gafile *pfi, gadouble value, utUnit *unit, const char *units, struct dt *date) {
 gafloat sec;
+  date->ns = 0;
   if (!(fabs(value)<1.0e15)) return (1);
   if (pfi->calendar==1) {
     if (noleapdate(value,unit,units,date)) return (1);
@@ -1246,6 +1247,7 @@ gadouble days=minutes/1440.0;
 
 static void datebydigits (gadouble value, gaint seconds, struct dt *date) {
 long long v=(value>0.0 && value<1.0e15) ? (long long)value : 0;
+  date->ns = 0;
   date->mn = 0;
   if (seconds) {
     date->mn = (v/100)%100;
@@ -1322,7 +1324,7 @@ utUnit unit;
    0000-00-01 00:00:00, or it is the difference of the first two dates. */
 
 static const char *timesbydigits (struct sdf *s, gaint seconds, const gadouble *v, gadouble *tvals) {
-struct dt date,next,step={0,0,0,0,0};
+struct dt date,next,step={0};
 
   datebydigits (v[0],seconds,&date);
   if (date.mo<1 || date.mo>12 || date.dy<1 || date.dy>31 || date.hr>23 || date.mn>59) return ("are no dates");

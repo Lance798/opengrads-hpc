@@ -1147,7 +1147,7 @@ err:
 /* Routine to read a GRIB header and process info */
 
 gaint gribhdr (struct grhdr *ghdr) {
- struct dt atim;
+ struct dt atim={0};
  unsigned char rec[50000],*ch,*gds;
  gaint i,len ,rc,sign,mant,longflg=0;
  off_t cpos;
@@ -1236,6 +1236,7 @@ gaint gribhdr (struct grhdr *ghdr) {
  ghdr->level = gagby(rec,10,2);
  ghdr->l1 = gagby(rec,10,1);
  ghdr->l2 = gagby(rec,11,1);
+ ghdr->btim.ns = ghdr->dtim.ns = 0;
  if (mpiflg) {                 
    /* use initial time from the descriptor file instead of base time from grib header */
    ghdr->btim.yr = *(pfi->abvals[3]);
@@ -1970,7 +1971,7 @@ gaint xsize=0,ysize=0;
    Returns integer value of time axis index if ok, -99 if not */
 gaint g2time_check (gribfield *gfld, g2int *listsec1, struct gafile *pfi, 
 		    gaint r, gaint f, gaint tmin, gaint tmax) {
-  struct dt tref,tfld,tvalid;
+  struct dt tref={0},tfld={0},tvalid={0};
   gaint it,tfield,trui_idx,endyr_idx=0;
   gafloat t;
   gadouble v1,delta;

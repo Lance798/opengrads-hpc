@@ -133,6 +133,7 @@ gaint getbufr (struct gastn *stn) {
 	subsethdr.tvals.mo = msg->month;
 	subsethdr.tvals.dy = msg->day;
 	subsethdr.tvals.hr = msg->hour;
+	subsethdr.tvals.ns = subsethdr.toffvals.ns = 0;
 	subsethdr.tvals.mn = msg->min;
 	toffneg = 0;
 	subsethdr.sec = 0;

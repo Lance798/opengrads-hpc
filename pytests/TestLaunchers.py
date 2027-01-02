@@ -58,6 +58,24 @@ class LauncherTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
                         self.assertEqual(json.loads(result.stdout), expected)
 
+            if kind == 'source':
+                (plugins/'libgxdTerm.so').touch()
+                (plugins/'libgxdCairo.so').touch()
+                (plugins/'libgxpCairo.so').touch()
+                settings = dict(env, OPENGRADS_COLOR='0', GA_TERM_MODE='file')
+                settings.pop('OPENGRADS_TERM')
+                for display, args, expected in [
+                    ('', ['-l'], ['-l', '-d', 'Term']),
+                    (':1', ['-l'], ['-l']),
+                    ('', ['-l', '-d', 'gxdummy'], ['-l', '-d', 'gxdummy']),
+                ]:
+                    with self.subTest(display=display, args=args):
+                        result = subprocess.run([BASH, str(launcher), *args],
+                                                env=dict(settings, DISPLAY=display),
+                                                text=True, capture_output=True, timeout=20)
+                        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                        self.assertEqual(json.loads(result.stdout), expected)
+
     def script_folders(self, kind, name):
         """GASCRP and OPENGRADS_SCRIPTS as the launcher of an install in a folder of this name gives them to GrADS."""
         with tempfile.TemporaryDirectory(prefix='opengrads-launcher-') as directory:
@@ -97,6 +115,40 @@ class LauncherTests(unittest.TestCase):
     def test_no_program_from_a_shared_folder(self):
         """Without a build, the launcher of the sources says so; it does not look under /tmp."""
         self.assertNotIn('/tmp', (ROOT/'opengrads').read_text())
+
+    @unittest.skipUnless(os.uname().sysname == 'Linux' and shutil.which('cc') and
+                         shutil.which('ldd'), 'requires a Linux compiler and ldd')
+    def test_source_cxx_runtime(self):
+        """An older compiler module must not mask the build's C++ runtime."""
+        with tempfile.TemporaryDirectory(prefix='opengrads-cxx-') as directory:
+            root = Path(directory)
+            plugins = root/'src/.libs'
+            plugins.mkdir(parents=True)
+            (plugins/'libgxdummy.so').touch()
+            # Two tiny fixtures with the same SONAME and different ABI versions.
+            for name, version in [('old', '3.4.29'), ('current', '3.4.30')]:
+                lib = root/name
+                lib.mkdir()
+                script = lib/'exports'
+                script.write_text('GLIBCXX_'+version+' { global: probe; };')
+                subprocess.run(['cc', '-shared', '-fPIC', '-x', 'c', '-',
+                                '-Wl,--version-script='+str(script), '-Wl,-soname,libstdc++.so.6',
+                                '-o', str(lib/'libstdc++.so.6')], input='int probe(void){return 0;}',
+                               text=True, check=True)
+            binary = root/'src/grads'
+            subprocess.run(['cc', '-o', str(binary), '-x', 'c', '-', '-x', 'none',
+                            str(root/'current/libstdc++.so.6'), '-Wl,--enable-new-dtags',
+                            '-Wl,-rpath,'+str(root/'current')],
+                           input='int probe(void); int main(void){return probe();}', text=True, check=True)
+            env = dict(os.environ, OPENGRADS_BUILD_ROOT=str(root), LD_LIBRARY_PATH=str(root/'old'),
+                       OPENGRADS_UPDATE_CHECK='0', LC_ALL='C')
+            for key in ('OPENGRADS_BUNDLE_ROOT', 'OPENGRADS_CXX_RUNTIME', 'LD_PRELOAD'):
+                env.pop(key, None)
+            direct = subprocess.run([str(binary)], env=env, text=True, capture_output=True)
+            self.assertIn('GLIBCXX_3.4.30', direct.stderr)
+            launched = subprocess.run([BASH, str(ROOT/'opengrads'), '-d', 'Term'],
+                                      env=env, text=True, capture_output=True, timeout=20)
+            self.assertEqual(launched.returncode, 0, launched.stdout+launched.stderr)
 
     def test_source(self):
         self.check_launcher('source')

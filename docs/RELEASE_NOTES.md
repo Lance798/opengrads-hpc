@@ -1,3 +1,36 @@
+## opengrads-hpc 1.0.19
+
+Open gVVMex cubed-sphere output and switch between the six native faces
+and a global map in one session.
+
+The GrADS baseline remains `2.2.1.oga.1`.
+
+### Cubed-sphere data
+
+- Use `sdfopen cube_000001.h5` for one HDF5 snapshot, `bpopen cube.bp` for
+  a BP5 series, or `open vvm.ctl` for a series of HDF5 snapshots.
+- Try `set csview faces`, then `d theta`. Use `clear`, `set csview map`
+  and `d theta` to plot the same field on a map. See the
+  [cubed-sphere guide](CUBED_SPHERE.md) for projections and interface levels.
+- Model time includes fractional seconds. A run that starts from a restart
+  retains its elapsed model time when the file supplies it.
+
+### Drawing
+
+- Large maps build the nearest-cell lookup in parallel and reuse it across
+  view changes. Shaded plots also prepare colour boundaries in parallel.
+- On Linux, the source launcher can start the Term display when a compiler
+  module on the library path supplies an older C++ runtime.
+
+<!-- end of the release page -->
+
+### Details
+
+The map uses the nearest native cell for each longitude and latitude.
+Use the native data for area integrals. A BP5 file without a usable uniform
+clock opens with a warning and one-minute step labels. A descriptor can
+provide an explicit time axis.
+
 ## opengrads-hpc 1.0.18.1
 
 Several lines can be pasted at the prompt, and all of them run.

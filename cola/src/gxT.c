@@ -18,10 +18,10 @@
              normally libexec/grads-termview, only to keep the pane open) and
              the worker draws each picture into it.
      inline  The picture is printed into the terminal below the command,
-             like a notebook. Needs no tmux, but must be asked for.
+             like a notebook. Default on a terminal outside tmux.
      file    The picture is only written; grads-termview can show it
              elsewhere, started by hand with the command printed at start-up.
-     auto    tmux, inline when no viewer is available. This is the default.
+     auto    tmux, inline when no viewer is available.
              Outside tmux, auto and tmux stop at start-up (files instead
              when the launcher chose the display).
 
@@ -2621,15 +2621,13 @@ gadouble f;
   a = getenv("LC_TERMINAL");
   iterm = (a && !strcmp(a,"iTerm2"));
 
-  m = getenv("GA_TERM_MODE");
-  if (m==NULL || *m=='\0') m = "auto";
-
-  /* The pictures go to a tmux pane beside the prompt, so outside tmux
-     there is no -d Term unless printing them below each command
-     (GA_TERM_MODE=inline) or only writing them (file) is asked for. When
-     the launcher chose this display by itself, write them to files
-     instead; when asked for by name, say so and stop. */
   t = getenv("TMUX");
+  m = getenv("GA_TERM_MODE");
+  /* Draw directly on an interactive terminal outside tmux. Keep the
+     pane requirement for explicit auto/tmux and avoid writing image
+     escape sequences to redirected output by default. */
+  if (m==NULL || *m=='\0') m = (!(t && *t) && isatty(1)) ? "inline" : "auto";
+
   if ((!strcmp(m,"auto") || !strcmp(m,"tmux")) && !(t && *t)) {
     a = getenv("GA_TERM_AUTO");
     if (a && !strcmp(a,"1")) {

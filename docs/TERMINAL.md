@@ -29,12 +29,17 @@ tmux                      # or: tmux attach, tmux -CC
 ```
 
 GrADS splits a pane off to the right and shows the picture there. When
-GrADS quits, the pane closes. The display needs tmux: outside tmux,
-`-d Term` says so and stops. To have each picture printed below the
-command that drew it instead, ask for it with `GA_TERM_MODE=inline`; to
-only write the pictures to files, `GA_TERM_MODE=file`.
+GrADS quits, the pane closes. Outside tmux, run `./opengrads -l -d Term`
+in an interactive terminal to show each picture below its command.
+For redirected output use `GA_TERM_MODE=file` with `GA_TERM_DIR` set to
+a directory where you want to keep the PNG.
 
-The launcher picks the terminal display when there is no `DISPLAY`, GrADS
+On Linux, `./opengrads -l` alone also tries Term in an interactive session
+when `DISPLAY` is empty and the plug-in is installed. If the terminal
+cannot display graphics, this automatic mode prints the location of the
+image files. Explicit display options such as `-d X11` take precedence.
+
+With no arguments the launcher picks the terminal display when there is no `DISPLAY`, GrADS
 runs inside tmux, and the terminal says it shows pictures: iTerm2 sets `LC_TERMINAL`, which ssh
 forwards along with the other `LC_*` variables; WezTerm, kitty, Ghostty,
 mintty, foot and mlterm set `TERM_PROGRAM`, `TERM` or `KITTY_WINDOW_ID`. If
@@ -186,7 +191,7 @@ The picture is redrawn to fit the smaller pane.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `GA_TERM_MODE` | `tmux` (picture pane), `inline` (print under the command), `file` (only write the PNG), or `auto` | `auto`: the picture pane; outside tmux, `auto` and `tmux` stop at start-up |
+| `GA_TERM_MODE` | `tmux` (picture pane), `inline` (print under the command), `file` (only write the PNG), or `auto` | `inline` on a tty outside tmux, otherwise `auto` (the picture pane). Explicit `auto` and `tmux` require tmux |
 | `GA_TERM_PROTOCOL` | `iterm2`, `kitty`, or `sixel`, to use those pictures without asking the terminal; see [Which terminals](#which-terminals) | `auto`: what the terminal shows |
 | `GA_TERM_CELL` | A character cell in pixels, `WxH`, for a sixel picture too small or too large for its pane; see [Which terminals](#which-terminals) | what tmux or the terminal says, else `10x20` |
 | `GA_TERM_PANE` | Width of the picture pane | `50%` |

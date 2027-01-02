@@ -97,6 +97,7 @@ UDPT
 cp -a "$repo_root/cola/data/." "$bundle_root/cola/data/"
 cp -a "$repo_root/lib/scripts/." "$bundle_root/lib/scripts/"
 cp -a "$repo_root/docs/." "$bundle_root/docs/"
+"$repo_root/release/package-udunits.sh" "$bundle_root"
 install -m 0644 "$repo_root/README.md" "$repo_root/COPYING" \
   "$repo_root/COPYRIGHT" "$repo_root/THIRD_PARTY_NOTICES.md" "$bundle_root/"
 
@@ -139,7 +140,7 @@ copy_notice()
   fi
 }
 
-for formula in cairo libgeotiff hdf5 libomp netcdf gcc \
+for formula in cairo libgeotiff hdf5 libomp netcdf udunits gcc \
                libx11 libxcb libxau libxdmcp libxext libxrender; do
   copy_formula_notice "$formula"
 done
@@ -378,6 +379,9 @@ printf 'The Term display drew from the macOS bundle.\n'
 checked bp5-compression 300 -- env OPENGRADS_ADIOS2_ROOT="$adios2_root" \
   OPENGRADS_DEPS_ROOT="$deps_root" OPENGRADS_LAUNCHER="$bundle_root/opengrads" \
   "$repo_root/pytests/TestBP5Compression.sh"
+checked cubed-sphere 300 -- env OPENGRADS_BUILD_ROOT="$build_root" \
+  OPENGRADS_ADIOS2_ROOT="$adios2_root" \
+  "$repo_root/pytests/TestCubedSphere.sh" --package "$bundle_root"
 
 # Where XQuartz is installed, draw in a window on its virtual X server and
 # print from that session.

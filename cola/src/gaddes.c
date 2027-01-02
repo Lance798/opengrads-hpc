@@ -521,8 +521,9 @@ gaint dim=*(d->args.at)-'x';
 static gaint ddftdef (struct ddf *d) {
 struct gafile *pfi=d->pfi;
 struct gaargs *a=&(d->args);
-struct dt none={-1000,-1000,-1000,0,0},start,step;
-gaint months,minutes;
+struct dt none={-1000,-1000,-1000,0,0,0},start,step;
+gaint months;
+gadouble minutes;
 gadouble *vals;
 char *end;
 
@@ -537,7 +538,8 @@ char *end;
   if (!argnext(a)) return (wrong("Time increment missing in tdef\n use 1 for single time data"));
   if (rdtprs(a->at,&step)==NULL) return (wrong("Invalid time increment in tdef\n use 1 for single time data"));
   months = step.yr*12+step.mo;
-  minutes = step.dy*1440+step.hr*60+step.mn;
+  minutes = step.dy*1440.0+step.hr*60.0+step.mn+step.ns/(gadouble)GA_MIN_NS;
+  if (months && step.ns) return wrong("Seconds cannot be combined with a month increment");
   if (months==0 && minutes==0) return (wrong("0 time increment in tdef\n use 1 for single time data"));
   vals = (gadouble *)galloc(8*sizeof(gadouble),"tvals5");
   if (vals==NULL) return (NOMEMORY);
@@ -546,7 +548,7 @@ char *end;
   vals[1] = start.mo;
   vals[2] = start.dy;
   vals[3] = start.hr;
-  vals[4] = start.mn;
+  vals[4] = start.mn+start.ns/(gadouble)GA_MIN_NS;
   vals[5] = months;
   vals[6] = minutes;
   vals[7] = -999.9;
@@ -598,7 +600,7 @@ gaint i,j;
 
 static gaint member (struct ddf *d, struct gaens *ens) {
 struct gaargs *a=&(d->args);
-struct dt none={-1000,-1000,-1000,0,0};
+struct dt none={-1000,-1000,-1000,0,0,0};
 char *ch;
 gaint i;
 
@@ -740,7 +742,12 @@ size_t len;
     while (*ch==' ') ch++;
     if (*ch=='\0' || i>8) return (0);
     dim = strchr(dims,*ch);
-    if (dim) {
+    if (*ch=='f' && pfi->ppflag==GA_CUBED_SPHERE) {
+      ch++;
+      if (*ch!=',' && *ch!=' ') return (0);
+      pvar->units[i] = GA_FACE_DIM;
+      pvar->nh5vardims++;
+    } else if (dim) {
       ch++;
       if (*ch!=',' && *ch!=' ') return (0);
       pvar->units[i] = -100-(dim-dims);
@@ -847,6 +854,16 @@ char name[4096];
 gaint i,j;
 
   if (!argint(a,&(pfi->ppisiz)) || !argint(a,&(pfi->ppjsiz)) || !argnext(a)) return (0);
+  if (argis(a,"cubed_sphere")) {
+    if (pfi->ppisiz<1 || pfi->ppisiz!=pfi->ppjsiz ||
+        pfi->ppisiz>INT_MAX/6/pfi->ppisiz ||
+        !argnext(a) || !argoneof(a,"faces map",&i) || argnext(a)) return (0);
+    pfi->ppflag = GA_CUBED_SPHERE;
+    pfi->ppwrot = 0;
+    pfi->ppvals[0] = i;   /* 0: unfolded faces, 1: lon/lat */
+    pfi->ppjsiz *= 6;     /* one slab holds all six panels */
+    return (1);
+  }
   for (i=0; projections[i].name && !argis(a,projections[i].name); i++);
   if (projections[i].name==NULL) return (0);
   pfi->ppflag = projections[i].kind;
@@ -1373,12 +1390,51 @@ gaint i,j,len,part,n=0;
   }
 }
 
+/* The output grid belongs to XDEF/YDEF. The six source panels are
+   addressed by f in the variable declaration, never by the ensemble. */
+static gaint cubeaxes (struct gafile *pfi) {
+gaint i,n=pfi->ppisiz,nx=pfi->dnum[0],ny=pfi->dnum[1];
+gadouble *x=pfi->grvals[0],*y=pfi->grvals[1];
+struct gavar *v;
+
+  if (pfi->type!=1 || (pfi->ncflg!=3 && !pfi->adios2flg) || pfi->idxflg)
+    return wrong("PDEF cubed_sphere requires DTYPE hdf5_grid or bp5");
+  if (!pfi->linear[0] || !pfi->linear[1] || nx<1 || ny<1 || nx>INT_MAX/ny)
+    return wrong("PDEF cubed_sphere requires valid LINEAR XDEF and YDEF");
+  if (pfi->ppvals[0]) {
+    if (nx<2 || ny<2 || x[0]*(nx-1)>360.000001 ||
+        y[0]+y[1]<-90.000001 || ny*y[0]+y[1]>90.000001)
+      return wrong("PDEF cubed_sphere map requires at most 360 degrees of longitude and latitudes within -90..90");
+  } else {
+    if (nx!=4*n+3 || ny!=3*n+2 || x[0]!=1 || x[1]!=0 || y[0]!=1 || y[1]!=0) {
+      gaprntf(0,"Open Error: C%d faces needs XDEF %d LINEAR 1 1 and YDEF %d LINEAR 1 1\n",n,4*n+3,3*n+2);
+      return BADFILE;
+    }
+    pfi->wrap=0;
+    for (i=0;i<2;i++) pfi->gr2ab[i]=pfi->ab2gr[i]=countconv;
+  }
+  if (!pfi->adios2flg && !pfi->tmplat && (pfi->dnum[3]>1 || pfi->dnum[4]>1))
+    return wrong("PDEF cubed_sphere needs OPTIONS template for multiple snapshots");
+  for (i=0;i<pfi->vnum;i++) {
+    v=pfi->pvar1+i;
+    const gadouble *axes=v->units+(v->levels!=0);
+    if (v->levels<0 || v->levels>pfi->dnum[2] || (v->levels && v->units[0]!=-102) ||
+        axes[0]!=GA_FACE_DIM || axes[1]!=-101 || axes[2]!=-100 || axes[3]!=-999) {
+      gaprntf(0,"Open Error: %s requires 0 f,y,x or 1..%d z,f,y,x for PDEF cubed_sphere\n",
+              v->abbrv,pfi->dnum[2]);
+      return BADFILE;
+    }
+  }
+  return 0;
+}
+
 /* Do the records go together? */
 
 static gaint conflicts (struct ddf *d) {
 struct gafile *pfi=d->pfi;
 gaint i,rc=0;
 
+  if (pfi->ppflag==GA_CUBED_SPHERE && cubeaxes(pfi)) return BADFILE;
   if (pfi->type>1 && d->mflag==1) {
     if (d->mcnt==-1) {
       gaprnt (0,"Open Error: missing STNMAP record\n");
@@ -1395,8 +1451,8 @@ gaint i,rc=0;
     gaprnt (0,"Open Error:  Invalid toff value\n");
     return (BADFILE);
   }
-  if (pfi->adios2flg && (pfi->tmplat || pfi->ppflag)) {
-    gaprnt (0,"Open Error: BP5 currently supports non-templated, non-PDEF grids only\n");
+  if (pfi->adios2flg && (pfi->tmplat || (pfi->ppflag && pfi->ppflag!=GA_CUBED_SPHERE))) {
+    gaprnt (0,"Open Error: BP5 does not support templates or PDEF projections other than cubed_sphere\n");
     return (BADFILE);
   }
   if (pfi->adios2flg && pfi->type!=1) {
@@ -1695,6 +1751,12 @@ char *other;
    calculation of the pdef interpolation values */
 
 gaint gaddes (char *name, struct gafile *pfi, gaint mflag) {
+  return gaddes_stream(name,pfi,mflag,openddf(name,pfi));
+}
+
+/* Also used for a descriptor synthesized from cubed-sphere metadata.
+   Takes ownership of the stream, which finished() closes. */
+gaint gaddes_stream (char *name, struct gafile *pfi, gaint mflag, FILE *stream) {
 struct ddf d;
 gadouble size;
 gaint rc;
@@ -1702,7 +1764,7 @@ gaint rc;
   mfcmn.fullyear = -999;
   pfi->mfile = NULL;
   pdfi = NULL;
-  descr = openddf(name,pfi);
+  descr = stream;
   if (descr==NULL) {
     gaprnt (0,"Open Error:  Can't open description file\n");
     return (1);
@@ -1734,7 +1796,8 @@ gaint rc;
   if (!rc) rc = places(&d);
   if (!rc) rc = samecalendar(pfi);
   if (!rc) rc = buffers(&d);
-  if (!rc && pfi->ppflag && mflag!=2 && gappcn(pfi,d.pdefread,d.pdefbytes)) rc = BADFILE;
+  /* A cube obtains its lookup from the first available HDF5 snapshot. */
+  if (!rc && pfi->ppflag && pfi->ppflag!=GA_CUBED_SPHERE && mflag!=2 && gappcn(pfi,d.pdefread,d.pdefbytes)) rc = BADFILE;
   if (!rc) rc = templates(pfi);
   return (finished(&d,rc));
 }
@@ -1784,6 +1847,60 @@ gaint rc;
   return (finished(&d,rc));
 }
 
+/* Forward and inverse coefficients share one allocation for a linear axis. */
+static void linvals (gadouble *vals, gadouble start, gadouble step) {
+  vals[0] = step;
+  vals[1] = start-step;
+  vals[2] = -999.9;
+  vals[3] = 1.0/step;
+  vals[4] = -((start-step)/step);
+  vals[5] = -999.9;
+}
+
+/* Switch the two horizontal axes without changing the file or its time
+   template. Cubed-sphere PDEF uses ppvals[0] for the active view and
+   [1..3] for map sizes and wrap, [4..15] for both linear map axes.
+   ppi[0] is the active lookup and ppi[1] is the other view's cache. */
+gaint gacubeview (struct gafile *pfi, gaint map) {
+  gaint n=pfi->ppisiz, i, nx=4*n+3, ny=3*n+2, *offset;
+  gadouble *saved=pfi->ppvals;
+  if (saved[0]==map) return 0;
+  if (!map && nx>INT_MAX/ny) {
+    gaprnt(0,"SET CSVIEW error: six-face grid too large.\n");
+    return 1;
+  }
+  if (!map) {
+    saved[1]=pfi->dnum[0];
+    saved[2]=pfi->dnum[1];
+    saved[3]=pfi->wrap;
+    for (i=0;i<2;i++) memcpy(saved+4+6*i,pfi->grvals[i],6*sizeof(gadouble));
+  } else if (!saved[1]) {
+    /* A faces descriptor has no map axes. Use the csopen map defaults. */
+    saved[1]=4*n;
+    saved[2]=2*n+1;
+    saved[3]=1;
+    linvals(saved+4,0,360.0/saved[1]);
+    linvals(saved+10,-90,180.0/(saved[2]-1));
+  }
+  if (map && saved[1]*saved[2]>INT_MAX) {
+    gaprnt(0,"SET CSVIEW error: map grid too large.\n");
+    return 1;
+  }
+  pfi->dnum[0]=map ? (gaint)saved[1] : nx;
+  pfi->dnum[1]=map ? (gaint)saved[2] : ny;
+  pfi->wrap=map ? (gaint)saved[3] : 0;
+  for (i=0;i<2;i++) {
+    if (map) memcpy(pfi->grvals[i],saved+4+6*i,6*sizeof(gadouble));
+    else linvals(pfi->grvals[i],1,1);
+    pfi->gr2ab[i]=pfi->ab2gr[i]=map ? liconv : countconv;
+  }
+  offset=pfi->ppi[0];
+  pfi->ppi[0]=pfi->ppi[1];
+  pfi->ppi[1]=offset;
+  saved[0]=map;
+  return 0;
+}
+
 /* Process linear scaling args */
 
 gaint deflin (char *ch, struct gafile *pfi, gaint dim, gaint flag) {
@@ -1802,13 +1919,8 @@ size_t sz;
     if (getdbl(ch,&v2)==NULL || !isfinite(v2)) goto err2;
   }
   if (dim!=3 && v2<=0.0) goto err2;
-  *(vals)   = v2;
-  *(vals+1) = v1 - v2;
-  *(vals+2) = -999.9;
+  linvals(vals,v1,v2);
   pfi->grvals[dim] = vals;
-  *(vals+4) = -1.0 * ( (v1-v2)/v2 );
-  *(vals+3) = 1.0/v2;
-  *(vals+5) = -999.9;
   pfi->abvals[dim] = vals+3;
   pfi->ab2gr[dim] = liconv;
   pfi->gr2ab[dim] = liconv;

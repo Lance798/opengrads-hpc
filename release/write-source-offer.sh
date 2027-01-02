@@ -13,7 +13,7 @@ bundle_root="$1"
 dist_version="$2"
 grads_version="$3"
 
-repo_url="${OPENGRADS_SOURCE_REPO:-https://github.com/Aaron-Hsieh-0129/opengrads-hpc}"
+repo_url="${OPENGRADS_SOURCE_REPO:-https://github.com/Lance798/opengrads-hpc}"
 contact="${OPENGRADS_SOURCE_CONTACT:-$repo_url/issues}"
 
 # The commit is what makes the offer answerable, so fall back through every
