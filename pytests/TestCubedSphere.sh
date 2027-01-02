@@ -45,8 +45,12 @@ fi
 ./large large.h5 0
 if [[ "${1:-}" == --package ]]; then
     mkdir term
+    cp "$repo_root/pytests/data/model.nc" .
     "${runner[@]}" HOME="$work" GA_TERM_MODE=file GA_TERM_DIR="$work/term" GA_TERM_SYNC=1 \
         "$launcher" -lu -d Term >term.log 2>&1 <<'GRADS'
+sdfopen model.nc
+q time
+reinit
 sdfopen Cube.h5 faces
 set gxout shaded
 d theta
@@ -57,7 +61,8 @@ set gxout shaded
 d theta
 quit
 GRADS
-    if [[ ! -s term/plot.png ]] || grep -Eq '<RC> [1-9]|GX Package Error' term.log; then
+    if [[ ! -s term/plot.png ]] || ! grep -q 'Time = 00Z01JAN1987' term.log ||
+       grep -Eq '<RC> [1-9]|GX Package Error' term.log; then
         cat term.log >&2
         exit 1
     fi

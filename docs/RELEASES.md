@@ -16,8 +16,9 @@ environment. They check model time, both views, the bundled example
 script and the Term display.
 
 When UDUNITS is supplied by a cluster module, set `UDUNITS2_XML_PATH` to
-that installation's `udunits2.xml` when packaging. The packager copies its
-database directory into the archive, and the launcher selects that copy.
+that installation's `udunits2.xml` when packaging. Linux and macOS packages require a copy
+of the UDUNITS XML database and select it by default. Linux packages also
+ship the ncurses terminfo database for the interactive prompt.
 Non-glibc library resolution is checked for every executable, graphics
 plug-in, and bundled shared library; a path outside the archive fails the
 package build.

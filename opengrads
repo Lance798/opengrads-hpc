@@ -161,6 +161,9 @@ fi
 # resort. An explicit TERMINFO or TERMINFO_DIRS from the caller always wins.
 if [[ -z "${TERMINFO:-}" && -z "${TERMINFO_DIRS:-}" ]]; then
   export TERMINFO_DIRS="/usr/share/terminfo:/lib/terminfo:/etc/terminfo:"
+  if [[ -d "$repo_root/share/terminfo" ]]; then
+    export TERMINFO_DIRS="$repo_root/share/terminfo:$TERMINFO_DIRS"
+  fi
 fi
 
 platform="$(uname -s)"

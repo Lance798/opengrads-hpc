@@ -49,26 +49,20 @@ cp -a "$repo_root/cola/data/." "$bundle_root/cola/data/"
 cp -a "$repo_root/lib/scripts/." "$bundle_root/lib/scripts/"
 cp -a "$repo_root/docs/." "$bundle_root/docs/"
 
-# UDUNITS-2 reads its unit database from a compiled-in path at runtime, so a
-# machine without udunits2 installed fails sdfopen with "UDUNITS package
-# initialization failure". Bundle the database and point the launcher at it.
-udunits_xml=""
-udunits_candidates=(/usr/share/udunits /usr/local/share/udunits)
-if [[ -n "${UDUNITS2_XML_PATH:-}" ]]; then
-  udunits_candidates=("$(dirname -- "$UDUNITS2_XML_PATH")" "${udunits_candidates[@]}")
-fi
-for candidate in "${udunits_candidates[@]}"; do
-  if [[ -r "$candidate/udunits2.xml" ]]; then
-    udunits_xml="$candidate"
+"$repo_root/release/package-udunits.sh" "$bundle_root"
+# Ship the database installed by the pinned ncurses build. External
+# dependency prefixes may use the distribution's terminfo instead.
+for terminfo in "$deps_root/share/terminfo" /usr/share/terminfo /lib/terminfo; do
+  if [[ -r "$terminfo/x/xterm" || -r "$terminfo/78/xterm" ]]; then
+    cp -RL "$terminfo" "$bundle_root/share/terminfo"
     break
   fi
 done
-if [[ -n "$udunits_xml" ]]; then
-  mkdir -p "$bundle_root/share/udunits"
-  cp -a "$udunits_xml/." "$bundle_root/share/udunits/"
-else
-  printf 'UDUNITS-2 database not found; sdfopen will need it on the host.\n' >&2
+if [[ ! -d "$bundle_root/share/terminfo" ]]; then
+  printf 'Cannot bundle the ncurses terminfo database.\n' >&2
+  exit 1
 fi
+
 install -m 0644 "$repo_root/README.md" "$repo_root/COPYING" \
   "$repo_root/COPYRIGHT" "$repo_root/THIRD_PARTY_NOTICES.md" "$bundle_root/"
 
