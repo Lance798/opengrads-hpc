@@ -8,6 +8,16 @@ trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 read -r -a cflags <<<"$(pkg-config --cflags hdf5)"
 read -r -a libs <<<"$(pkg-config --libs hdf5)"
+adios_config="$(command -v adios2-config || true)"
+if [[ -n "${OPENGRADS_ADIOS2_ROOT:-}" ]]; then
+    adios_config="$OPENGRADS_ADIOS2_ROOT/bin/adios2-config"
+fi
+if [[ -x "$adios_config" ]] && "${OPENGRADS_LAUNCHER:-$repo/opengrads}" -bl </dev/null 2>&1 | grep 'adios2-bp5' >/dev/null; then
+    read -r -a flags <<<"$("$adios_config" --serial --c-flags)"
+    cflags+=(-DCUBE_BP5 "${flags[@]}")
+    read -r -a flags <<<"$("$adios_config" --serial --c-libs)"
+    libs+=("${flags[@]}")
+fi
 "${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror "${cflags[@]}" "$repo/pytests/cubed_sphere_writer.c" "${libs[@]}" -lm -o writer
 ./writer
 ./writer cube_000000.h5 0
@@ -210,6 +220,36 @@ out,_=run('open map.ctl','open faces.ctl','set csview faces','set dfile 2',
 assert 'File 1 C5 cubed sphere view: faces (23 x 17)' in out and 'File 2 C5 cubed sphere view: map (20 x 11)' in out,out
 for name in ('switched_map.png','switched_net.png'):
     assert Path(name).read_bytes().startswith(b'\x89PNG'),out
+
+# Both command paths must agree with the independently checked native net.
+out,reference=run('sdfopen Cube.h5','q csview','q time',*pr,'d theta',
+                  'set csview faces','d theta','d packed','close 1',
+                  'sdfopen Cube.h5 faces interface','set x 7','set y 7','d w','d w_integral','d lev')
+assert 'view: map (20 x 11)' in out and 'Time = 00:00:00.025Z02JAN2000' in out,out
+assert reference[1:]==[net,[None if v in (None,0,1) else 2*v+5 for v in net],
+                       [0],[1000],[200]],out
+if Path('cube.bp').is_dir():
+    out,grids=run('bpopen cube.bp','q csview','q ctlinfo',*pr,'d theta',
+                   'set csview faces','d theta','set t 3','d packed','q time',
+                   'set x 7','set y 7','set t 1 3','d theta','set t 2',
+                   'set z 1 2','d lev','d theta','set z 1','d ave(theta,t=1,t=3)',
+                   'set csview map','set lon 0 360','d theta','close 1',
+                   'bpopen cube.bp faces interface','set x 7','set y 7',
+                   'set t 3','d w','d w_integral','d lev')
+    assert 'dtype bp5' in out and 'dtype hdf5_grid' not in out and 'restart_theta' not in out,out
+    assert 'tdef 3 linear 00:00:00.025Z02JAN2000 0.025sec' in out,out
+    assert 'Time = 00:00:00.075Z02JAN2000' in out,out
+    assert grids[:3]==reference[:3],out
+    assert grids[3:]==[[0,200,400],[100,350],[200,1200],[200],
+                       [v+200 for v in reference[0]],[400],[1400],[200]],out
+    Path('steps.ctl').write_text(descriptor.replace('cube_%tm6.h5','cube.bp')
+        .replace('hdf5_grid','bp5').replace('OPTIONS template','').replace('Step0/','')
+        .replace('TDEF 4','TDEF 3'))
+    out,grids=run('open steps.ctl','set x 7','set y 7','set t 1 3',*pr,'d temp')
+    assert grids==[[0,200,400]],out
+    print('BP5 cube checks passed for automatic and CTL opens, views, steps and interface heights')
+else:
+    print('SKIP: BP5 cube checks need ADIOS2 and a BP5-enabled GrADS')
 
 # A single file needs no OPTIONS template. Reject a descriptor with a
 # different native shape before selecting a hyperslab. Recover on reopen.

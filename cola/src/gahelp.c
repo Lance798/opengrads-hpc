@@ -34,8 +34,8 @@ struct gahelp {
 };
 
 static const struct gahelp cmds[] = {
-  {"bpopen",   "bpopen path.bp", "bpopen ~/run/output.bp", NULL,
-               "Open an ADIOS2 BP5 dataset without a descriptor file.",
+  {"bpopen",   "bpopen path.bp <faces|map> <interface>", "bpopen ~/run/output.bp", NULL,
+               "Open an ADIOS2 BP5 dataset without a descriptor file. Cubed spheres default to map and cell levels.",
                "docs/BP5.md"},
   {"c",        "clear <canvas|norset|graphics|events|hbuff|button n|rband n|dropmenu n|sdfwrite|mask|shp>", NULL,
                "canvas norset graphics events hbuff button rband dropmenu sdfwrite mask shp",
@@ -145,8 +145,8 @@ static const struct gahelp cmds[] = {
   {"screen",   "screen save|show|free number", NULL, "save show free",
                "Keep a copy of the window and show it again (X window only).",
                "gradcomdscreen"},
-  {"sdfopen",  "sdfopen file.nc", "sdfopen ~/data/t2m.nc", NULL,
-               "Open a NetCDF or HDF file without a descriptor file. An axis that the file has no values for counts grid points. file.nc/group opens a group in it. For many files as one: xdfopen.",
+  {"sdfopen",  "sdfopen file <faces|map> <interface>", "sdfopen ~/data/t2m.nc", NULL,
+               "Open NetCDF or HDF data. Use file.nc/group for a group or xdfopen for a series. Cubed-sphere HDF5 snapshots default to a map at cell levels. Use interface for w.",
                "gradcomdsdfopen"},
   {"sdfwrite", "sdfwrite name", "define tm = ave(ts,t=1,t=12)  then  sdfwrite tm", NULL,
                "Write a defined variable to a NetCDF file, whose name set sdfwrite gives.",

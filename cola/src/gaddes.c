@@ -1397,8 +1397,8 @@ gaint i,n=pfi->ppisiz,nx=pfi->dnum[0],ny=pfi->dnum[1];
 gadouble *x=pfi->grvals[0],*y=pfi->grvals[1];
 struct gavar *v;
 
-  if (pfi->type!=1 || pfi->ncflg!=3 || pfi->idxflg || pfi->adios2flg)
-    return wrong("PDEF cubed_sphere requires DTYPE hdf5_grid");
+  if (pfi->type!=1 || (pfi->ncflg!=3 && !pfi->adios2flg) || pfi->idxflg)
+    return wrong("PDEF cubed_sphere requires DTYPE hdf5_grid or bp5");
   if (!pfi->linear[0] || !pfi->linear[1] || nx<1 || ny<1 || nx>INT_MAX/ny)
     return wrong("PDEF cubed_sphere requires valid LINEAR XDEF and YDEF");
   if (pfi->ppvals[0]) {
@@ -1413,7 +1413,7 @@ struct gavar *v;
     pfi->wrap=0;
     for (i=0;i<2;i++) pfi->gr2ab[i]=pfi->ab2gr[i]=countconv;
   }
-  if (!pfi->tmplat && (pfi->dnum[3]>1 || pfi->dnum[4]>1))
+  if (!pfi->adios2flg && !pfi->tmplat && (pfi->dnum[3]>1 || pfi->dnum[4]>1))
     return wrong("PDEF cubed_sphere needs OPTIONS template for multiple snapshots");
   for (i=0;i<pfi->vnum;i++) {
     v=pfi->pvar1+i;
@@ -1451,8 +1451,8 @@ gaint i,rc=0;
     gaprnt (0,"Open Error:  Invalid toff value\n");
     return (BADFILE);
   }
-  if (pfi->adios2flg && (pfi->tmplat || pfi->ppflag)) {
-    gaprnt (0,"Open Error: BP5 currently supports non-templated, non-PDEF grids only\n");
+  if (pfi->adios2flg && (pfi->tmplat || (pfi->ppflag && pfi->ppflag!=GA_CUBED_SPHERE))) {
+    gaprnt (0,"Open Error: BP5 does not support templates or PDEF projections other than cubed_sphere\n");
     return (BADFILE);
   }
   if (pfi->adios2flg && pfi->type!=1) {

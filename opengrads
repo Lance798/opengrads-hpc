@@ -123,6 +123,8 @@ fi
 # bundled copy when the archive carries one.
 if [[ -z "${UDUNITS2_XML_PATH:-}" && -r "$repo_root/share/udunits/udunits2.xml" ]]; then
   export UDUNITS2_XML_PATH="$repo_root/share/udunits/udunits2.xml"
+elif [[ -z "${UDUNITS2_XML_PATH:-}" && -r "$build_root/local/usr/share/xml/udunits/udunits2.xml" ]]; then
+  export UDUNITS2_XML_PATH="$build_root/local/usr/share/xml/udunits/udunits2.xml"
 fi
 export GADDIR="$support_dir"
 if [[ -r "$extension_table" ]]; then

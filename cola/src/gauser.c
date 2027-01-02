@@ -868,27 +868,73 @@ static gaint cmdopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
   return (opened(a,pcm,gaopen,"OPEN error:  missing data description file name\n"));
 }
 
+/* Only cubed-sphere files have a second vertical grid. Ordinary files
+   still go through their existing discovery and coordinate handling. */
+static gaint selfopen(struct gaargs *a, struct gacmn *pcm, gaint bp) {
+  char *name;
+  gaint map=1,interfaces=0,rc=1;
+  if (!argnext(a)) {
+    gaprnt(0,bp ? "BPOPEN error: missing BP5 dataset pathname\n" :
+                  "SDFOPEN error:  missing self-describing file pathname\n");
+    return 1;
+  }
+  name=argword(a);
+  if (!name) return 1;
+  if (argnext(a)) {
+    if (argoneof(a,"faces map",&map) && !argnext(a)) goto ready;
+    if (!argis(a,"interface") || argnext(a)) {
+      gaprntf(0,"Usage: %s path [faces|map] [interface]\n",bp ? "bpopen" : "sdfopen");
+      goto done;
+    }
+    interfaces=1;
+  }
+ready:
+  gacalfree(pcm);
+  if (bp) {
+#if USEADIOS2==1
+    rc=gaadios_bpopen_view(name,pcm,map,interfaces);
+#endif
+  } else {
+#if USEHDF5==1
+    if (gacube_probe(name)) {
+      rc=gacube_open(name,pcm,map,0,0,interfaces);
+      goto done;
+    }
+#endif
+    if (interfaces || !map) {
+      gaprnt(0,"SDFOPEN error: expected a cubed-sphere snapshot.\n");
+      goto done;
+    }
+#if USENETCDF==1 || USEHDF==1
+    rc=gasdfopen(name,pcm);
+#else
+    gaprnt(0,"SDFOPEN error: this build has no NetCDF or HDF4 support.\n");
+#endif
+  }
+done:
+  gree(name,"argtext");
+  return rc;
+}
+
 #if USEADIOS2 == 1
 static gaint cmdbpopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  return (opened(a,pcm,gaadios_bpopen,"BPOPEN error: missing BP5 dataset pathname\n"));
+  return selfopen(a,pcm,1);
 }
 #endif
 
-#if (USENETCDF==1 || USEHDF==1)
 static gaint cmdsdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  return (opened(a,pcm,gasdfopen,"SDFOPEN error:  missing self-describing file pathname\n"));
+  return selfopen(a,pcm,0);
 }
 
+#if USENETCDF==1 || USEHDF==1
 static gaint cmdxdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
   return (opened(a,pcm,gaxdfopen,"XDFOPEN error:  missing data descriptor file name\n"));
 }
 #else
-static gaint cmdsdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
-  gaprntf (0,"%s error: this GrADS build has no NetCDF or HDF4 support.\n",argis(a,"sdfopen") ? "SDFOPEN" : "XDFOPEN");
-  gaprnt (0,"Reconfigure with NetCDF and UDUNITS development libraries installed.\n");
-  return (1);
+static gaint cmdxdfopen (struct gaargs *a, struct gacmn *pcm, gaint exflg) {
+  gaprnt(0,"XDFOPEN error: this build has no NetCDF or HDF4 support.\n");
+  return 1;
 }
-#define cmdxdfopen cmdsdfopen
 #endif
 
 /* Close all that is open of a file, and give its memory back */

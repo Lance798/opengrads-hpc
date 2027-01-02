@@ -1,8 +1,50 @@
-# Cubed-sphere HDF5 data
+# Cubed-sphere HDF5 and BP5 data
 
-Use a CTL descriptor for a series of snapshots or to choose variable names,
-axes and the output grid. Use `csopen` for quick inspection of one file.
-Both methods need HDF5 support in `q config`.
+## Open gVVMex output directly
+
+Choose the command that matches your output. Run `q config` to check
+for `hdf5` or `adios2-bp5` support.
+
+| Output | Command | Time axis |
+| --- | --- | --- |
+| One HDF5 snapshot, including SST output | `sdfopen cube_000001.h5` | The snapshot's model time |
+| Several HDF5 snapshots | `open vvm.ctl` | The series defined by `TDEF` |
+| One BP5 dataset | `bpopen cube.bp` | All recorded BP steps |
+
+Both direct commands detect the pair of `lon` and `lat` arrays shaped
+`[6,N,N]` and start on a global map of 4N by 2N + 1 points. The
+optional arguments are `[faces|map] [interface]`. The following example
+starts on the six faces, selects the second BP step and draws that same
+step on a Robinson map.
+
+```text
+bpopen cube.bp faces
+q file
+set t 2
+q time
+set gxout shaded
+d theta
+clear
+set csview map
+set mproj robinson
+set gxout shaded
+d theta
+```
+
+For a single snapshot, use `sdfopen cube_000001.h5 faces` and omit
+`set t 2`. To display vertical velocity, open the interface levels
+in a fresh session with `bpopen cube.bp interface` or
+`sdfopen cube_000001.h5 interface`, then use `d w`. Run `q csview`
+for the active view and `q ctlinfo` for the inferred descriptor.
+
+The BP5 reader uses the scalar `model_time_s` at each step, including
+a nonzero restart time. It also recognizes `time` in seconds. The axis
+must increase with a uniform spacing representable in nanoseconds. If
+the time coordinate is missing or uneven, the reader warns and labels
+steps at one-minute intervals. These fallback labels are indices.
+A BP5 descriptor can set explicit times and map resolution with
+`DTYPE bp5` and `PDEF N N cubed_sphere map`. Use one BP5 dataset per
+descriptor. Each step holds a slab for each requested height.
 
 ## Switch views with one open file
 
@@ -25,7 +67,7 @@ q csview
 ```
 
 Use `clear`, `set csview faces`, and another display command to return to
-the six native panels. The same commands work after `csopen`. The choice
+the six native panels. The same commands work after `sdfopen`, `bpopen` and `csopen`. The choice
 applies to the default file. Inspect it with `q csview` or `q csview 2` for
 file 2. Each view keeps its own lookup until the file closes.
 
@@ -239,7 +281,7 @@ integrals. Each read uses one native horizontal slab at a time.
 ## Input and vertical coordinates
 
 - Supply datasets at the HDF5 root or under `Step0`. The latter takes
-  precedence. `csopen` reads the scalar `model_time_s` as seconds since
+  precedence. `sdfopen` and `csopen` read the scalar `model_time_s` as seconds since
   `00Z01JAN2000`. Without that scalar the time defaults to `00Z01JAN2000`.
 - `lon` and `lat` must have shape `[6,N,N]`. Angles default to radians.
   Units starting with `deg` select degrees. The map uses these positions
@@ -256,10 +298,15 @@ integrals. Each read uses one native horizontal slab at a time.
   increasing physical heights when present. Otherwise Z counts layers.
 - The reader skips restart buffers and unstructured edge and vertex
   arrays. It does not reconstruct wind vectors from edge integrals.
-  Cubed-sphere BP5 files and multiple time steps inside one file are unsupported.
+- Each HDF5 file holds one snapshot. A BP5 dataset may contain many
+  steps on a fixed mesh. The BP5 reader uses root-level variable names
+  and global arrays. Fields written once are shared across steps.
 
 ## Verification
 
 `pytests/TestCubedSphere.sh` uses the HDF5 development library and Cairo.
 It creates a C5 fixture, checks every native and projected grid point,
 exercises masks, height selection, time templates, DEFINE and AVE, and renders both views.
+With a BP5-enabled build and `adios2-config` on PATH or under
+`$OPENGRADS_ADIOS2_ROOT/bin`, it also compares direct HDF5 and BP5
+reads, including fractional times and interface heights.

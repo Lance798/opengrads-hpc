@@ -937,6 +937,7 @@ void gagrel (struct gacmn *);
 gaint gaopen (char *, struct gacmn *);
 #if USEADIOS2==1
 gaint gaadios_bpopen (char *, struct gacmn *);
+gaint gaadios_bpopen_view (char *, struct gacmn *, gaint, gaint);
 #endif
 void cleanup (char *);
 void gafirstdims (struct gafile *, struct gacmn *, gaint);
@@ -997,7 +998,21 @@ gaint gaddes (char *, struct gafile *, gaint);
 gaint gaddes_stream (char *, struct gafile *, gaint, FILE *);
 #if USEHDF5==1
 gaint gacube_open (char *, struct gacmn *, gaint, gaint, gaint, gaint);
+gaint gacube_probe (const char *);
+#endif
+#if USEHDF5==1 || USEADIOS2==1
+struct cube_plane {
+  double *values,fill,missing,scale,add;
+};
+void gacube_axes(FILE *, gaint, gaint, gaint, gaint);
+gaint gacube_time(char *, size_t, const double *, size_t);
+gaint gacube_field(const char *, const char *, gaint, gaint);
+gaint gacube_angles(double *, size_t, const char *);
 gaint gacube_read (struct gagrid *);
+#if USEADIOS2==1
+gaint gaadios_cube_coords(struct gafile *, double **, double **);
+gaint gaadios_cube_plane(struct gagrid *, gaint, gaint, struct cube_plane *);
+#endif
 #endif
 gaint gamapfits (struct gafile *);
 gaint gadxdf (char *, struct gafile *, struct xdf *);

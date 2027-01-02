@@ -42,10 +42,11 @@ libraries are available.
   missing-value metadata are discovered where available. See
   [BP5 documentation](docs/BP5.md).
 
-- **Cubed-sphere HDF5 data.** Open one CTL with `PDEF N N cubed_sphere map`.
-  Switch between six native panels and a map with `set csview faces` and
-  `set csview map`. Use `OPTIONS template` for time series or `csopen`
-  to inspect one snapshot. See [examples and usage](docs/CUBED_SPHERE.md).
+- **Cubed-sphere HDF5 and BP5 data.** Use `sdfopen cube_000001.h5` for one
+  snapshot or `bpopen cube.bp` for all steps in a BP5 dataset. Switch
+  between native panels and a global map with `set csview faces` and
+  `set csview map`. A CTL with `OPTIONS template` joins HDF5 snapshots
+  into a time series. See [examples and usage](docs/CUBED_SPHERE.md).
 
 - **OpenMP calculation engine.** Common grid arithmetic, functions, and
   reductions can use multiple CPU cores. The default is four calculation

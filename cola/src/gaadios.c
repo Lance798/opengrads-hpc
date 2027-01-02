@@ -39,6 +39,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -438,6 +439,10 @@ static gaint gaadios_is_missing(struct gafile *pfi, struct gavar *pvar,
 
 static gaint gaadios_expected_size (struct gafile *pfi, struct gavar *pvar,
                                     gadouble unit) {
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    if (unit==GA_FACE_DIM) return 6;
+    if (unit==-100 || unit==-101) return pfi->ppisiz;
+  }
   if (unit==-100) return pfi->dnum[0];
   if (unit==-101) return pfi->dnum[1];
   if (unit==-102) return pvar->levels;
@@ -823,9 +828,11 @@ static gaint gaadios_parse_time_units(const char *units, gadouble *unit_seconds,
  * for the message printed after the open.
  */
 static gaint gaadios_time_axis(adios2_io *io, adios2_engine *engine,
-                               size_t steps, char *tdef, size_t tdef_size,
+                               size_t steps, gaint cube, char *tdef, size_t tdef_size,
                                char *note, size_t note_size) {
-  const char **names = gaadios_time_names;
+  static const char *model_names[]={"model_time_s","time",NULL};
+  const char **names = cube ? model_names : gaadios_time_names;
+  int model=0;
   static const char *months[] = {
     "JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"
   };
@@ -855,8 +862,11 @@ static gaint gaadios_time_axis(adios2_io *io, adios2_engine *engine,
   }
   name = names[i];
 
-  if (!gaadios_string_attribute(io,name,"units",units,sizeof(units)) ||
-      !gaadios_parse_time_units(units,&unit_seconds,&epoch)) {
+  units[0]=0;
+  gaadios_string_attribute(io,name,"units",units,sizeof(units));
+  model=cube && (!strcmp(name,"model_time_s") || !strcasecmp(units,"s") ||
+                 !strcasecmp(units,"sec") || !strcasecmp(units,"seconds"));
+  if (!model && !gaadios_parse_time_units(units,&unit_seconds,&epoch)) {
     snprintf(note,note_size,
              "Time variable '%.100s' has no units of the form '<unit> since "
              "<date>'; T counts steps, labelled in 1-minute intervals from "
@@ -892,7 +902,7 @@ static gaint gaadios_time_axis(adios2_io *io, adios2_engine *engine,
     n = shape[0];
   }
   else goto unusable;
-  if (n==0) goto unusable;
+  if (n==0 || (model && (n!=steps || n>INT_MAX))) goto unusable;
   if (n>steps) n = steps;
 
   native = galloc(n*gaadios_type_size(type),"adios2timenative");
@@ -912,6 +922,17 @@ static gaint gaadios_time_axis(adios2_io *io, adios2_engine *engine,
   if (adios2_get(engine,variable,native,adios2_mode_sync)!=adios2_error_none)
     goto unusable;
   for (i=0;i<n;i++) values[i] = gaadios_value(native,type,i);
+
+  if (model) {
+    if (gacube_time(tdef,tdef_size,values,n)) {
+      snprintf(note,note_size,"Invalid or uneven model_time_s. T counts steps from 00Z01JAN2000 at 1-minute intervals.\n");
+      goto fallback;
+    }
+    snprintf(note,note_size,"T from '%s' in model seconds since 00Z01JAN2000.\n",name);
+    gree(native,"adios2timenative");
+    gree(values,"adios2time");
+    return 1;
+  }
 
   /* A single step has no interval; any increment labels it the same. */
   interval = n>1 ? (values[1]-values[0])*unit_seconds : 60.0;
@@ -1036,6 +1057,30 @@ static gaint gaadios_is_axis_name(const char *name, const char **xnames,
  * soon as gaopen has populated the normal GrADS structures.
  */
 gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
+  return gaadios_bpopen_view(args,pcm,1,0);
+}
+
+/* Detect the face dimension before choosing a Cartesian reference field.
+   A non-cube keeps the original 1-D to 3-D discovery rules. */
+static gaint gaadios_cube_size(adios2_io *io) {
+  const char *coords[]={"lon","lat"};
+  size_t shape[3],rank,n=0;
+  adios2_shapeid id;
+  for (int i=0;i<2;i++) {
+    adios2_variable *v=adios2_inquire_variable(io,coords[i]);
+    char axes[128]={0};
+    if (!v || adios2_variable_shapeid(&id,v) || id!=adios2_shapeid_global_array ||
+        adios2_variable_ndims(&rank,v) || rank!=3 || adios2_variable_shape(shape,v) ||
+        shape[0]!=6 || !shape[1] || shape[1]!=shape[2] ||
+        shape[1]>INT_MAX/6/shape[1] || (i && shape[1]!=n)) return 0;
+    gaadios_string_attribute(io,coords[i],"dimensions",axes,sizeof(axes));
+    if (*axes && strncmp(axes,"face ",5)) return 0;
+    n=shape[1];
+  }
+  return (gaint)n;
+}
+
+gaint gaadios_bpopen_view(char *args, struct gacmn *pcm, gaint map, gaint interfaces) {
   static const char *xnames[] = {
     "coordinates/x", "x", "lon", "longitude", NULL
   };
@@ -1065,7 +1110,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   char onednames[512];
   gaint matches;
   int fd;
-  gaint rc, have_reference;
+  gaint rc, have_reference,cube;
 
   adios = NULL;
   io = NULL;
@@ -1121,6 +1166,11 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   }
   memset(vars,0,name_count*sizeof(struct gaadios_meta_var));
 
+  cube=gaadios_cube_size(io);
+  if (!cube && (!map || interfaces)) {
+    gaprnt(0,"BPOPEN error: expected a cubed-sphere dataset.\n");
+    goto cleanup;
+  }
   reference = 0;
   best_elements = 0;
   have_reference = 0;
@@ -1140,13 +1190,13 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     }
     if (shapeid!=adios2_shapeid_global_array ||
         adios2_variable_ndims(&vars[i].rank,variable)!=adios2_error_none ||
-        vars[i].rank<1 || vars[i].rank>3 ||
+        vars[i].rank<1 || vars[i].rank>(cube ? 4 : 3) ||
         adios2_variable_shape(vars[i].shape,variable)!=adios2_error_none) {
       vars[i].rank = 0;
       continue;
     }
     adios2_variable_steps(&vars[i].steps,variable);
-    if (vars[i].rank==1) continue;   /* matched to an axis once the grid is known */
+    if (cube || vars[i].rank==1) continue;   /* matched to an axis once the grid is known */
     elements = 1;
     for (j=0;j<vars[i].rank;j++) elements *= vars[i].shape[j];
     if (!have_reference ||
@@ -1157,7 +1207,12 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
       have_reference = 1;
     }
   }
-  if (have_reference) {
+  if (cube) {
+    xsize=map ? 4*cube : 4*cube+3;
+    ysize=map ? 2*cube+1 : 3*cube+2;
+    zsize=0;
+  }
+  else if (have_reference) {
     xsize = vars[reference].shape[vars[reference].rank-1];
     ysize = vars[reference].shape[vars[reference].rank-2];
     zsize = vars[reference].rank==3 ? vars[reference].shape[0] : 1;
@@ -1184,7 +1239,19 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   oned = 0;
   onednames[0] = '\0';
   for (i=0;i<name_count;i++) {
-    if (vars[i].rank==2 &&
+    if (cube) {
+      size_t r=vars[i].rank,*shape=vars[i].shape;
+      char axes[128]={0};
+      if (r<3 || shape[r-3]!=6 || shape[r-2]!=(size_t)cube ||
+          shape[r-1]!=(size_t)cube || (r==4 && (!shape[0] || shape[0]>INT_MAX/sizeof(double)))) continue;
+      gaadios_string_attribute(io,names[i],"dimensions",axes,sizeof(axes));
+      if (!gacube_field(names[i],axes,r,interfaces)) continue;
+      vars[i].included=1;
+      vars[i].levels=r==4 ? shape[0] : 0;
+      vars[i].dims=r==4 ? "z,f,y,x" : "f,y,x";
+      if (vars[i].levels>zsize) zsize=vars[i].levels;
+    }
+    else if (vars[i].rank==2 &&
         vars[i].shape[0]==ysize && vars[i].shape[1]==xsize) {
       vars[i].included = 1;
       vars[i].dims = "y,x";
@@ -1236,8 +1303,9 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
                  vars[i].name);
         continue;
       }
-      gaadios_old_alias(vars,i);
-      if (gaadios_make_alias(vars,i)) {
+      if (!cube) gaadios_old_alias(vars,i);
+      if (cube && !strcmp(names[i],"W")) vars[i].alias="w_integral";
+      else if (gaadios_make_alias(vars,i)) {
         gaprnt(0,"BPOPEN error: Unable to allocate memory for a name\n");
         goto cleanup;
       }
@@ -1253,6 +1321,10 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
       }
     }
   }
+  if (cube && (!included || (interfaces && !zsize))) {
+    gaprnt(0,"BPOPEN error: no matching cubed-sphere fields.\n");
+    goto cleanup;
+  }
   if (!included) {
     if (have_reference)
       gaprnt(0,"BPOPEN error: no fields match the inferred horizontal grid\n");
@@ -1262,9 +1334,25 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     goto cleanup;
   }
 
-  xvalues = gaadios_read_axis(io,engine,xnames,xsize,&xname);
-  yvalues = gaadios_read_axis(io,engine,ynames,ysize,&yname);
-  if (zsize>1) zvalues = gaadios_read_axis(io,engine,znames,zsize,&zname);
+  if (cube) {
+    const char *axis[]={interfaces ? "interface" : "level",NULL};
+    if (zsize && adios2_inquire_variable(io,axis[0])) {
+      zvalues=gaadios_read_axis(io,engine,axis,zsize,&zname);
+      if (!zvalues) {
+        gaprntf(0,"BPOPEN error: invalid cubed-sphere %s axis.\n",axis[0]);
+        goto cleanup;
+      }
+    }
+    if (!zsize) zsize=1;
+    adios2_variable *clock=adios2_inquire_variable(io,"model_time_s");
+    size_t nt;
+    if (clock && !adios2_variable_steps(&nt,clock) && nt>steps) steps=nt;
+    if (steps>INT_MAX) goto metadata_error;
+  } else {
+    xvalues = gaadios_read_axis(io,engine,xnames,xsize,&xname);
+    yvalues = gaadios_read_axis(io,engine,ynames,ysize,&yname);
+    if (zsize>1) zvalues = gaadios_read_axis(io,engine,znames,zsize,&zname);
+  }
 
   /* Z stays in the dataset's own units, as a descriptor writes it; X and Y
      in a length unit become degrees, as a descriptor for a Cartesian model
@@ -1274,7 +1362,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   if (xmetres>0.0) gaadios_map_cartesian(xvalues,xsize,xmetres);
   if (ymetres>0.0) gaadios_map_cartesian(yvalues,ysize,ymetres);
 
-  havetime = gaadios_time_axis(io,engine,steps,tdefline,sizeof(tdefline),
+  havetime = gaadios_time_axis(io,engine,steps,cube,tdefline,sizeof(tdefline),
                                timenote,sizeof(timenote));
 
   if (gaadios_string_attribute(io,NULL,"title",title,sizeof(title)))
@@ -1292,8 +1380,11 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   if (title[0]) fprintf(descriptor,"title %.4000s\n",title);
   else fprintf(descriptor,"title Self-describing ADIOS2 BP5 dataset: %s\n",pathname);
   fprintf(descriptor,"undef -9.99e33 _FillValue missing_value\n");
-  gaadios_write_axis(descriptor,"x",xsize,xvalues);
-  gaadios_write_axis(descriptor,"y",ysize,yvalues);
+  if (cube) gacube_axes(descriptor,cube,map,xsize,ysize);
+  else {
+    gaadios_write_axis(descriptor,"x",xsize,xvalues);
+    gaadios_write_axis(descriptor,"y",ysize,yvalues);
+  }
   gaadios_write_axis(descriptor,"z",zsize,zvalues);
   if (havetime) fprintf(descriptor,"%s\n",tdefline);
   else fprintf(descriptor,"tdef %lu linear 00z01jan2000 1mn\n",
@@ -1317,7 +1408,7 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
   engine = NULL;
   adios2_finalize(adios);
   adios = NULL;
-  gaopcounts (!xvalues && xsize>1,!yvalues && ysize>1);
+  gaopcounts (!cube && !xvalues && xsize>1,!cube && !yvalues && ysize>1);
   rc = gaopen(temporary,pcm);
   gaopcounts (0,0);
   if (!rc) {
@@ -1335,8 +1426,8 @@ gaint gaadios_bpopen(char *args, struct gacmn *pcm) {
     gaprntf (2,"BP5 dataset opened without a descriptor: %lu fields, %lux%lux%lu, %lu steps\n",
              (unsigned long)included,(unsigned long)xsize,(unsigned long)ysize,
              (unsigned long)zsize,(unsigned long)steps);
-    if (!xvalues && xsize>1) gaprntf (2,"No values for X -- X counts grid points, 1 to %lu\n",(unsigned long)xsize);
-    if (!yvalues && ysize>1) gaprntf (2,"No values for Y -- Y counts grid points, 1 to %lu\n",(unsigned long)ysize);
+    if (!cube && !xvalues && xsize>1) gaprntf (2,"No values for X -- X counts grid points, 1 to %lu\n",(unsigned long)xsize);
+    if (!cube && !yvalues && ysize>1) gaprntf (2,"No values for Y -- Y counts grid points, 1 to %lu\n",(unsigned long)ysize);
     if (xmetres>0.0 || ymetres>0.0) {
       gaprntf (2,"%s %s Cartesian; mapped to degrees on GrADS's %.0f km sphere, "
                "centred on 0, as a descriptor for a Cartesian model writes them\n",
@@ -1530,6 +1621,12 @@ static void gaadios_note_static (struct gafile *pfi, struct gaadios_state *state
         adios2_variable_steps(&steps,variable)!=adios2_error_none) continue;
     if (steps>state->maxsteps) state->maxsteps = steps;
   }
+  /* The only fields on one vertical grid may all be static. */
+  if (pfi->ppflag==GA_CUBED_SPHERE) {
+    variable=adios2_inquire_variable(state->io,"model_time_s");
+    if (variable && !adios2_variable_steps(&steps,variable) && steps>state->maxsteps)
+      state->maxsteps=steps;
+  }
   if (state->maxsteps<2 || pfi->dnum[3]<2) return;
 
   names[0] = '\0';
@@ -1658,6 +1755,76 @@ static adios2_error gaadios_perform (struct gaadios_state *state) {
   adios2_error error = adios2_perform_gets(state->engine);
   if (error!=adios2_error_none) state->failed = 1;
   return error;
+}
+
+/* One spatial slab at one BP step. A rank-four field has a leading
+   height index. Neither the face dimension nor the height is a BP step. */
+static gaint gaadios_cube_slab(struct gaadios_state *state, const char *name,
+                              size_t n, gaint z, gaint t, double *values) {
+  size_t rank=z ? 4 : 3,ndims,shape[4],start[4]={0},count[]={1,6,n,n};
+  size_t cells=6*n*n,steps;
+  adios2_variable *v=adios2_inquire_variable(state->io,name);
+  adios2_type type;
+  adios2_shapeid id;
+  if (!v || adios2_variable_shapeid(&id,v) || id!=adios2_shapeid_global_array ||
+      adios2_variable_ndims(&ndims,v) || ndims!=rank ||
+      adios2_variable_type(&type,v) || !gaadios_numeric_type(type) ||
+      adios2_variable_steps(&steps,v) || !steps ||
+      adios2_set_step_selection(v,steps==1 ? 0 : t-1,1) ||
+      adios2_variable_shape(shape,v) || shape[rank-3]!=6 ||
+      shape[rank-2]!=n || shape[rank-1]!=n || (z && (size_t)z>shape[0])) return 1;
+  if (z) start[0]=z-1;
+  if (adios2_set_selection(v,rank,start,count+(4-rank))) return 1;
+  void *native=type==adios2_type_double ? values : galloc(cells*gaadios_type_size(type),"csnative");
+  if (!native) return 1;
+  adios2_error error=gaadios_get(state,v,native,adios2_mode_sync);
+  if (native!=values) {
+    if (!error) for (size_t i=0;i<cells;i++) values[i]=gaadios_value(native,type,i);
+    gree(native,"csnative");
+  }
+  return error!=adios2_error_none;
+}
+
+gaint gaadios_cube_coords(struct gafile *file, double **lon, double **lat) {
+  struct gaadios_state *state=gaadios_ready(file);
+  const char *names[]={"lon","lat"};
+  double **out[]={lon,lat};
+  size_t n=file->ppisiz,cells=6*n*n;
+  if (!state) return 1;
+  for (int i=0;i<2;i++) {
+    char units[64]={0};
+    gaadios_string_attribute(state->io,names[i],"units",units,sizeof(units));
+    *out[i]=galloc(cells*sizeof(double),"cscoord");
+    if (!*out[i] || gaadios_cube_slab(state,names[i],n,0,1,*out[i]) ||
+        gacube_angles(*out[i],cells,units)) return 1;
+  }
+  return 0;
+}
+
+gaint gaadios_cube_plane(struct gagrid *grid, gaint z, gaint t, struct cube_plane *plane) {
+  struct gafile *file=grid->pfile;
+  struct gavar *var=grid->pvar;
+  struct gaadios_state *state=gaadios_ready(file);
+  const char *name=gaadios_varname(var);
+  if (!state) return 1;
+  adios2_variable *v=adios2_inquire_variable(state->io,name);
+  gaint available=v ? gaadios_time_available(file,var,v,t) : -1;
+  if (!available) {
+    size_t cells=(size_t)6*file->ppisiz*file->ppisiz;
+    for (size_t k=0;k<cells;k++) plane->values[k]=NAN;
+    return 0;
+  }
+  if (!var->levels) z=0;
+  else if (file->zrflg) z=var->levels-z+1;
+  if (available<0 || gaadios_cube_slab(state,name,file->ppisiz,z,t,plane->values)) {
+    gaprntf(0,"Cubed sphere BP5 error reading %s at T=%d.\n",name,t);
+    return 1;
+  }
+  plane->fill=var->undef;
+  plane->missing=var->undef2;
+  gaadios_numeric_attribute(state->io,name,"scale_factor",&plane->scale);
+  gaadios_numeric_attribute(state->io,name,"add_offset",&plane->add);
+  return 0;
 }
 
 gaint gaadios_read_row (struct gafile *pfi, struct gavar *pvar,

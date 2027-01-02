@@ -1,9 +1,9 @@
-/* Cubed-sphere HDF5 snapshots and CTL templates. GPL-2.0-only, see COPYING. */
+/* Cubed-sphere HDF5 snapshots, BP5 steps and CTL templates. GPL-2.0-only, see COPYING. */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
 #include "grads.h"
-#if USEHDF5==1
+#if USEHDF5==1 || USEADIOS2==1
 #include "gatime.h"
 #include <ctype.h>
 #include <limits.h>
@@ -79,6 +79,61 @@ done:
   return rc;
 }
 
+/* Helpers shared by the HDF5 and BP5 metadata readers. */
+void gacube_axes(FILE *ctl, gaint n, gaint map, gaint nx, gaint ny) {
+  fprintf(ctl,"pdef %d %d cubed_sphere %s\n",n,n,map ? "map" : "faces");
+  fprintf(ctl,"xdef %d linear %d %.17g\nydef %d linear %d %.17g\n",
+          nx,map ? 0 : 1,map ? 360.0/nx : 1.,ny,map ? -90 : 1,map ? 180.0/(ny-1) : 1.);
+}
+
+/* Model seconds since 2000-01-01. GrADS requires a uniform time axis. */
+gaint gacube_time(char *line, size_t room, const double *times, size_t steps) {
+  struct dt zero={2000,1,1,0,0,0},offset={0};
+  char label[GA_TIME_LEN],increment[64]="1hr";
+  if (!steps || steps>INT_MAX || !(times[0]>=0 && times[0]<9.e9)) return 1;
+  long long ns=llround(times[0]*1.e9);
+  offset.mn=ns/GA_MIN_NS;
+  offset.ns=ns%GA_MIN_NS;
+  timadd(&zero,&offset);
+  gat2ch(&offset,5,label,sizeof(label));
+  if (steps>1) {
+    double delta=(times[steps-1]-times[0])/(steps-1);
+    if (!(delta>=1.e-9 && delta<9.e9)) return 1;
+    long long step=llround(delta*1.e9);
+    for (size_t i=1;i<steps;i++) {
+      double expected=times[0]+(double)i*step/1.e9;
+      if (!(times[i]>times[i-1] && times[i]<9.e9 &&
+            fabs(times[i]-expected)<=fmax(1.e-9,expected*1.e-14))) return 1;
+    }
+    long long seconds=step/1000000000LL;
+    char tail[32];
+    snprintf(tail,sizeof(tail),"%lld.%09lld",seconds%86400,step%1000000000LL);
+    char *end=tail+strlen(tail);
+    while (end[-1]=='0') *--end=0;
+    if (end[-1]=='.') *--end=0;
+    if (seconds>=86400) snprintf(increment,sizeof(increment),"%llddy%ssec",seconds/86400,tail);
+    else snprintf(increment,sizeof(increment),"%ssec",tail);
+  }
+  snprintf(line,room,"tdef %zu linear %s %s",steps,label,increment);
+  return 0;
+}
+
+gaint gacube_field(const char *name, const char *axes, gaint rank, gaint interfaces) {
+  if (!strcmp(name,"lat") || !strcmp(name,"lon") || !strncmp(name,"restart_",8) ||
+      !strncmp(name,"ab2_previous_",13)) return 0;
+  if (rank==3) return !axes[0] || !strncmp(axes,"face ",5);
+  return interfaces ? !strncmp(axes,"interface ",10) : !axes[0] || !strncmp(axes,"level ",6);
+}
+
+gaint gacube_angles(double *values, size_t cells, const char *units) {
+  if (!strncasecmp(units,"deg",3)) {
+    for (size_t i=0;i<cells;i++) values[i]*=PI_CS/180;
+  } else if (units[0] && strncasecmp(units,"rad",3)) return 1;
+  return 0;
+}
+
+#if USEHDF5==1
+#include <sys/stat.h>
 /* Only scalar strings. Handle both fixed ADIOS2 and variable HDF5 text. */
 static void attribute(hid_t ds, const char *key, char *text, size_t size) {
   hid_t a=-1,t=-1,s=-1;
@@ -115,7 +170,7 @@ static gaint coordinate(hid_t group, const char *name, gaint *n, double **values
   hid_t ds;
   hsize_t dims[4];
   char units[64];
-  gaint i,cells,rc=1;
+  gaint cells,rc=1;
   if (H5Lexists(group,name,H5P_DEFAULT)<=0) return 1;
   ds=H5Dopen2(group,name,H5P_DEFAULT);
   if (ds<0) return 1;
@@ -127,21 +182,64 @@ static gaint coordinate(hid_t group, const char *name, gaint *n, double **values
   *values=galloc((size_t)cells*sizeof(double),"cscoord");
   if (!*values || H5Dread(ds,H5T_NATIVE_DOUBLE,H5S_ALL,H5S_ALL,H5P_DEFAULT,*values)<0) goto done;
   attribute(ds,"units",units,sizeof(units));
-  if (!strncasecmp(units,"deg",3)) {
-    for (i=0;i<cells;i++) (*values)[i]*=PI_CS/180;
-  } else if (units[0] && strncasecmp(units,"rad",3)) goto done;
-  rc=0;
+  rc=gacube_angles(*values,cells,units);
 done:
   H5Dclose(ds);
   return rc;
 }
 
-/* A descriptor describes a fixed mesh. Build its lookup once, when the
-   first readable time supplies coordinates. A missing time cannot poison it. */
+/* Probe only local, regular files. Ordinary NetCDF grids (including a
+   time-dependent lon/lat pair with six records) stay with the SDF reader. */
+gaint gacube_probe(const char *path) {
+  struct stat st;
+  hid_t file=-1,group=-1,ds=-1;
+  hsize_t dims[4],n=0;
+  gaint match=0;
+  if (stat(path,&st) || !S_ISREG(st.st_mode)) return 0;
+  H5E_BEGIN_TRY {
+    if (H5Fis_hdf5(path)>0) file=H5Fopen(path,H5F_ACC_RDONLY,H5P_DEFAULT);
+    if (file>=0) {
+      int step=H5Lexists(file,"Step0",H5P_DEFAULT)>0;
+      group=H5Gopen2(file,step ? "Step0" : "/",H5P_DEFAULT);
+      if (group>=0) {
+        int face=step || H5Lexists(group,"face",H5P_DEFAULT)>0 ||
+                 H5Lexists(group,"model_time_s",H5P_DEFAULT)>0;
+        for (int i=0;i<2;i++) {
+          char axes[128];
+          ds=H5Dopen2(group,i ? "lat" : "lon",H5P_DEFAULT);
+          if (ds<0) break;
+          int rank=shape(ds,dims);
+          attribute(ds,"dimensions",axes,sizeof(axes));
+          H5Dclose(ds);
+          if (rank!=3 || dims[0]!=6 || !dims[1] || dims[1]!=dims[2] ||
+              (i && dims[1]!=n) || (axes[0] && strncmp(axes,"face ",5))) break;
+          if (axes[0]) face=1;
+          n=dims[1];
+          if (i) match=face || H5Aexists(file,"_NCProperties")==0;
+        }
+        H5Gclose(group);
+      }
+      H5Fclose(file);
+    }
+  } H5E_END_TRY;
+  return match;
+}
+
+static gaint h5_coordinates(struct gafile *file, double **lon, double **lat) {
+  gaint n=file->ppisiz;
+  hid_t group=H5Gopen2(file->h5id,H5Lexists(file->h5id,"Step0",H5P_DEFAULT)>0 ? "Step0" : "/",H5P_DEFAULT);
+  if (group<0) return 1;
+  gaint rc=coordinate(group,"lon",&n,lon) || coordinate(group,"lat",&n,lat);
+  H5Gclose(group);
+  return rc;
+}
+#endif
+
+/* Each view keeps a lookup for the fixed mesh, independent of the time step. */
 static gaint cube_lookup(struct gafile *file, double *lon, double *lat) {
   gaint nx=file->dnum[0],ny=file->dnum[1],n=file->ppisiz,rc=1;
   gaint *offset;
-  hid_t group=-1;
+  int owned=!lon;
   if (file->ppi[0]) return 0;
   if ((double)nx*ny*(sizeof(gaint)+sizeof(double))>ga_available_memory() ||
       (double)n*n*6*sizeof(double)>ga_available_memory()/2) {
@@ -154,26 +252,31 @@ static gaint cube_lookup(struct gafile *file, double *lon, double *lat) {
     net_offsets(offset,n,nx,ny);
     rc=0;
   } else {
-    if (!lon) {
-      group=H5Gopen2(file->h5id,H5Lexists(file->h5id,"Step0",H5P_DEFAULT)>0 ? "Step0" : "/",H5P_DEFAULT);
-      if (group<0 || coordinate(group,"lon",&n,&lon) || coordinate(group,"lat",&n,&lat)) {
-        gaprntf(0,"Cubed sphere error: expected lon and lat with shape [6,%d,%d] in Step0 or the root group.\n",n,n);
+    if (owned) {
+#if USEADIOS2==1
+      if (file->adios2flg) rc=gaadios_cube_coords(file,&lon,&lat);
+#endif
+#if USEHDF5==1
+      if (file->ncflg==3) rc=h5_coordinates(file,&lon,&lat);
+#endif
+      if (rc) {
+        gaprntf(0,"Cubed sphere error: expected lon and lat with shape [6,%d,%d].\n",n,n);
         goto done;
       }
     }
     rc=map_offsets(file,offset,lon,lat);
   }
 done:
-  if (group>=0) {
+  if (owned) {
     if (lon) gree(lon,"cscoord");
     if (lat) gree(lat,"cscoord");
-    H5Gclose(group);
   }
   if (rc) gree(offset,"csoffsets");
   else file->ppi[0]=offset;
   return rc;
 }
 
+#if USEHDF5==1
 struct field {
   char name[257],units[64];
   gaint levels;
@@ -197,8 +300,7 @@ static gaint fields(hid_t group, gaint n, gaint interfaces, struct field **list,
     v=*list+count;
     len=H5Lget_name_by_idx(group,".",H5_INDEX_NAME,H5_ITER_INC,i,v->name,sizeof(v->name),H5P_DEFAULT);
     if (len<=0 || (size_t)len>=sizeof(v->name) || !isalpha((unsigned char)v->name[0]) ||
-        strspn(v->name,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")!=(size_t)len ||
-        !strcmp(v->name,"lat") || !strcmp(v->name,"lon") || !strncmp(v->name,"restart_",8)) continue;
+        strspn(v->name,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")!=(size_t)len) continue;
     H5E_BEGIN_TRY { ds=H5Dopen2(group,v->name,H5P_DEFAULT); } H5E_END_TRY;
     if (ds<0) continue;
     rank=shape(ds,dims);
@@ -208,8 +310,7 @@ static gaint fields(hid_t group, gaint n, gaint interfaces, struct field **list,
       t=H5Dget_type(ds);
       type=t<0 ? H5T_NO_CLASS : H5Tget_class(t);
       if (t>=0) H5Tclose(t);
-      matched=rank==3 || (interfaces ? !strncmp(axes,"interface ",10)
-                                      : (!axes[0] || !strncmp(axes,"level ",6)));
+      matched=gacube_field(v->name,axes,rank,interfaces);
       if (matched && (type==H5T_FLOAT || type==H5T_INTEGER)) {
         v->levels=rank==3 ? 0 : dims[0];
         if (v->levels>*nz) *nz=v->levels;
@@ -253,8 +354,7 @@ static gaint vertical(FILE *ctl, hid_t group, const char *axis, gaint nz) {
 /* gVVMex stores elapsed seconds, including the time before a restart.
    A standalone snapshot has the same model clock as its series descriptor. */
 static gaint snapshot_time(FILE *ctl, hid_t group) {
-  struct dt zero={2000,1,1,0,0,0}, offset={0};
-  char label[GA_TIME_LEN];
+  char line[128];
   double seconds=0;
   if (H5Lexists(group,"model_time_s",H5P_DEFAULT)>0) {
     hid_t ds=H5Dopen2(group,"model_time_s",H5P_DEFAULT);
@@ -266,12 +366,8 @@ static gaint snapshot_time(FILE *ctl, hid_t group) {
     H5Dclose(ds);
     if (!valid || !(seconds>=0 && seconds<9.e9)) return 1;
   }
-  long long ns=llround(seconds*1.e9);
-  offset.mn=ns/GA_MIN_NS;
-  offset.ns=ns%GA_MIN_NS;
-  timadd(&zero,&offset);
-  gat2ch(&offset,5,label,sizeof(label));
-  fprintf(ctl,"tdef 1 linear %s 1hr\n",label);
+  if (gacube_time(line,sizeof(line),&seconds,1)) return 1;
+  fprintf(ctl,"%s\n",line);
   return 0;
 }
 
@@ -297,6 +393,10 @@ gaint gacube_open(char *path, struct gacmn *pcm, gaint map, gaint nx, gaint ny, 
     gaprnt(0,"CSOPEN error: expected lon and lat with shape [6,N,N] in Step0 or the root group.\n");
     goto done;
   }
+  if (*prefix && H5Lexists(file->h5id,"Step1",H5P_DEFAULT)>0) {
+    gaprnt(0,"Cubed sphere error: expected a single HDF5 snapshot, found multiple steps.\n");
+    goto done;
+  }
   if (!nx) { nx=map ? 4*n : 4*n+3; ny=map ? 2*n+1 : 3*n+2; }
   if (nx>INT_MAX/ny || (double)nx*ny*(sizeof(gaint)+sizeof(double))>ga_available_memory()) {
     gaprnt(0,"CSOPEN error: output grid too large.\n");
@@ -316,9 +416,7 @@ gaint gacube_open(char *path, struct gacmn *pcm, gaint map, gaint nx, gaint ny, 
   }
   fprintf(ctl,"dset cube.h5\ndtype hdf5_grid\ntitle C%d cubed sphere (%s, %s)\nundef -9.99e8\n",
           n,map ? "map" : "faces",axis);
-  fprintf(ctl,"pdef %d %d cubed_sphere %s\n",n,n,map ? "map" : "faces");
-  fprintf(ctl,"xdef %d linear %d %.17g\nydef %d linear %d %.17g\n",
-          nx,map ? 0 : 1,map ? 360.0/nx : 1.,ny,map ? -90 : 1,map ? 180.0/(ny-1) : 1.);
+  gacube_axes(ctl,n,map,nx,ny);
   if (vertical(ctl,group,axis,nz)) {
     gaprntf(0,"CSOPEN error: invalid %s axis.\n",axis);
     goto done;
@@ -361,25 +459,20 @@ done:
   return rc;
 }
 
-/* Read one slab at a time. No open dataset or dataspace survives a call
-   to gaopfn, which can close the previous file in a template. */
-struct cube_plane {
-  double *values,fill,missing,scale,add;
-};
+/* No open dataset or dataspace survives a template file switch. */
 
 static gaint optional_number(hid_t ds, const char *name, char *key, double *value) {
   if (!key || !strcmp(key,"NULL") || !strcmp(key,"null") || H5Aexists(ds,key)<=0) return 0;
   return h5attr(ds,name,key,value);
 }
 
-static gaint read_plane(struct gagrid *grid, gaint z, struct cube_plane *plane) {
+static gaint h5_plane(struct gagrid *grid, gaint z, struct cube_plane *plane) {
   struct gafile *file=grid->pfile;
   struct gavar *var=grid->pvar;
   const char *name=ganameinfile(var);
   gaint n=file->ppisiz,rank,rc=1;
   hsize_t dims[4],start[4]={0},count[4]={1,6,n,n};
   hid_t ds=-1,space=-1,mem=-1;
-  if (gaqsig() || cube_lookup(file,NULL,NULL)) return 1;
   H5E_BEGIN_TRY { ds=H5Dopen2(file->h5id,name,H5P_DEFAULT); } H5E_END_TRY;
   if (ds<0) goto done;
   rank=shape(ds,dims);
@@ -393,9 +486,6 @@ static gaint read_plane(struct gagrid *grid, gaint z, struct cube_plane *plane) 
   space=H5Dget_space(ds);
   mem=H5Screate_simple(3,count+1,NULL);
   if (space<0 || mem<0) goto done;
-  plane->fill=plane->missing=NAN;
-  plane->scale=1;
-  plane->add=0;
   if (optional_number(ds,name,file->undefattr ? file->undefattr : "_FillValue",&plane->fill) ||
       optional_number(ds,name,file->undefattr2 ? file->undefattr2 : "missing_value",&plane->missing) ||
       optional_number(ds,name,file->scattr ? file->scattr : "scale_factor",&plane->scale) ||
@@ -411,6 +501,23 @@ done:
   if (rc && !gaqsig()) gaprntf(0,"Cubed sphere I/O error reading %s in %s\n",name,
                                file->tmplat ? file->tempname : file->name);
   return rc;
+}
+
+#endif
+
+static gaint read_plane(struct gagrid *grid, gaint z, gaint t, struct cube_plane *plane) {
+  if (gaqsig() || cube_lookup(grid->pfile,NULL,NULL)) return 1;
+  plane->fill=plane->missing=NAN;
+  plane->scale=1;
+  plane->add=0;
+#if USEADIOS2==1
+  if (grid->pfile->adios2flg) return gaadios_cube_plane(grid,z,t,plane);
+#endif
+#if USEHDF5==1
+  return h5_plane(grid,z,plane);
+#else
+  return 1;
+#endif
 }
 
 gaint gacube_read(struct gagrid *grid) {
@@ -455,7 +562,7 @@ gaint gacube_read(struct gagrid *grid) {
       }
       if (missing) continue;
       if (last_z!=z) {
-        if (read_plane(grid,z,&plane)) goto done;
+        if (read_plane(grid,z,t,&plane)) goto done;
         last_z=z;
       }
       y=coord[1]-1;

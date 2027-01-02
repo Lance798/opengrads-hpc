@@ -893,7 +893,7 @@ gaint number,i;
   if (pfi->ncflg==1) gaprnt (2,"dtype netcdf\n");
   if (pfi->ncflg==2) gaprnt (2,"dtype hdfsds\n");
   if (pfi->ppflag==GA_CUBED_SPHERE) {
-    gaprnt(2,"dtype hdf5_grid\n");
+    if (!pfi->adios2flg) gaprnt(2,"dtype hdf5_grid\n");
     if (pfi->tmplat) gaprnt(2,"options template\n");
     gaprntf(2,"pdef %d %d cubed_sphere %s\n",pfi->ppisiz,pfi->ppisiz,pfi->ppvals[0] ? "map" : "faces");
   }
